@@ -1,0 +1,225 @@
+# MoneyMind 2.0 implementation plan
+
+Implementation is pending approval. Work in dependency order P0 through P7. Independent work inside a phase can proceed once its listed prerequisites are met and its scope is approved. Validate migrations on disposable synthetic PostgreSQL. Preserve audited evidence and record phase outcomes in [PROGRESS.md](docs/engineering/PROGRESS.md).
+
+Path keys used below refer to existing directories. B is `backend/src/`, M is `backend/src/modules/`, and F is `frontend/src/`. Each PR boundary is a proposed review unit. Where schema and application compatibility require staged changes, land the expansion and compatibility code before switching reads or enforcing constraints.
+
+## P0 — Safe releases and security containment
+
+### P0.1 — Database-independent build and safe release
+
+- **Objective and files.** Separate artifact assembly, migration, startup, and demo fixtures. Review `backend/package.json`, `backend/prisma/schema.prisma`, `backend/prisma/seed.js`, B/bootstrap.js, B/loadEnv.js, `.gitignore`, CI and README.
+- **Dependencies, scope and non-goals.** Start at the audited schema. Replace mutating build/start scripts, track a reviewed baseline migration, define a release-only migration command and role, and isolate demo seeding. Existing environment adoption requires a verified schema comparison and separate release authorization. Financial schema redesign and live execution are outside this subphase.
+- **Security and financial correctness.** Runtime role lacks DDL privileges. Require explicit disposable seed configuration and protect balances, row counts, and ownership during adoption.
+- **Tests and acceptance.** Backend builds with absent database URL. Startup performs zero schema mutations and seed writes. On disposable PostgreSQL, migrate from empty and rehearse adoption from a synthetic equivalent, preserving all fixture data. CI rejects reintroduction of mutating build/start scripts.
+- **Migration, rollback and PRs.** First PR isolates build/start/seed and documents release entry points. Second tracks migration baseline and adoption procedure. Verify backup and schema compatibility before rollout. Roll back to a safe compatible artifact or restore into an isolated instance. Keep old mutating scripts out of rollback paths.
+
+### P0.2 — Sessions, CSRF and OAuth
+
+- **Objective and files.** Make session lifecycle and authorization enforceable. Review M/auth, B/shared/middleware/auth.js, B/config/passport.js, B/index.js, the User model, F/features/auth and F/utils/auth.js.
+- **Dependencies, scope and non-goals.** P0.1 for session storage changes. Choose same-origin HttpOnly sessions, preferably opaque browser credentials. If access/refresh tokens coexist during transition, validate separate purposes and use hashed per-session refresh state with atomic rotation and reuse detection. Add revocation, CSRF and OAuth request binding and explicit account linking. SSO expansion and household roles are deferred.
+- **Security and financial correctness.** Authenticate every protected resource and derive ownership server-side. Preserve existing user identifiers and financial associations. Redact authentication telemetry.
+- **Tests and acceptance.** Verify expiry, logout, revoked/replayed credentials, refresh concurrency, purpose mismatch, OAuth binding and cookie-CSRF rejection. Prove two-user isolation on representative financial routes. Browser session flows contain zero bearer persistence in localStorage.
+- **Migration, rollback and PRs.** Add session storage and server support, then migrate browser flow and remove legacy trust in separate PRs. Plan forced reauthentication and keep a secure compatibility window short. Rollback uses a compatible secure flow or temporarily gates login.
+
+### P0.3 — Restricted webhook delivery
+
+- **Objective and files.** Contain SSRF and protect signing credentials. Review M/webhooks, transaction and notification event emitters, `backend/prisma/schema.prisma` and `docs/WEBHOOKS.md`.
+- **Dependencies, scope and non-goals.** Can begin containment independently. P0.1 precedes secret storage migration. Define an HTTPS destination and egress policy, redirect handling, time and concurrency bounds, secret rotation and minimized versioned fields. Durable dispatch belongs to P2.1.
+- **Security and financial correctness.** Validate resolved destinations and restrict network egress. Return secrets only during issuance and redact URLs. Preserve event meaning while excluding unnecessary financial details and keep delivery failures independent of posting.
+- **Tests and acceptance.** Use stubbed DNS and network policy tests for allowed and disallowed destinations, verify timeout and event signing, verify list/update omit secrets, and confirm dispatch failure leaves the canonical posting intact.
+- **Migration, rollback and PRs.** First gate delivery and enforce destination policy. Then migrate encrypted secrets and payload contracts. Quarantine legacy destinations pending revalidation. Rollback pauses affected delivery and preserves subscriptions and event data.
+
+### P0.4 — Dependency and test environment hygiene
+
+- **Objective and files.** Produce repeatable clean checkouts. Review package manifests and lockfiles, both tracked dependency trees, `.gitignore`, B/loadEnv.js, `backend/run-tests.js`, tests and CI.
+- **Dependencies, scope and non-goals.** Coordinate with P0.1 build changes. Untrack generated and dependency artifacts, pin supported runtime, use lockfile installation, generate Prisma from the source schema, and require explicit disposable test configuration. Major framework migrations are deferred.
+- **Security and financial correctness.** Prevent local or production credentials from entering test processes. Ensure schema fixtures represent the same financial constraints as the generated client.
+- **Tests and acceptance.** Clean checkout installs from locks and produces all source-schema Prisma delegates. Zero tracked dependency-tree files. Database tests refuse unsafe configuration before writes. CI reports actual skips and coverage runs.
+- **Migration, rollback and PRs.** Separate index cleanup from test-environment guards and advisory-driven version updates. No schema changes. Roll back dependency versions through lockfiles and rebuild artifacts.
+
+## P1 — Financial correctness and reliable ingestion
+
+### P1.1 — Money, dates, enums and validation
+
+- **Objective and files.** Enforce exact money and calendar semantics across `backend/prisma/schema.prisma`, B/shared validation/date utilities, M/transactions, budgets, goals, subscriptions and analytics, and F/utils/formatters.js.
+- **Dependencies, scope and non-goals.** P0.1. Add typed dates, currency, finite decimal-safe amounts and domain enums. Centralize boundary validation and exact serialization. FX trading and automatic conversion are outside scope.
+- **Security and financial correctness.** Reject ambiguous amounts and calendar dates on each entry path and enforce database constraints. Preserve exact values by currency. Quarantine invalid legacy values for review.
+- **Tests and acceptance.** Verify rounding boundaries, invalid dates, precision limits, timezone boundaries and all write paths. Reconcile row counts and totals exactly per owner and currency. Document legacy currency policy before backfill.
+- **Migration, rollback and PRs.** Add nullable typed columns and backfill with exception reports, then switch consumers and enforce constraints. Review schema/backfill separately from API/UI conversion. Keep original columns through rollback window.
+
+### P1.2 — Posting, accounts, transfers and terminology
+
+- **Objective and files.** Centralize postings in M/transactions and integrate M/subscriptions, analytics, budgets, source schema and F/features/analytics.
+- **Dependencies, scope and non-goals.** P1.1. Introduce accounts, opening balances, atomic paired transfers and posting identities. Define cash flow and the evidence required for net worth. Live bank connectivity is outside scope.
+- **Security and financial correctness.** Authorize both transfer sides and enforce currency policy. Transfers conserve value and are excluded from income and spend. Maintain traceable manual corrections.
+- **Tests and acceptance.** Reconcile synthetic balances exactly by account and currency. Prove both sides commit together and repeat submission preserves a single transfer. Verify cross-owner transfer rejection and accurate dashboard labels.
+- **Migration, rollback and PRs.** Land accounts and a compatible historical projection, then posting/transfer APIs, then terminology. Preserve legacy source rows and compare balances before switching reads. Rollback uses compatible reads and pauses writes that old code cannot interpret.
+
+### P1.3 — Recurrence semantics and concurrency
+
+- **Objective and files.** Make schedule processing repeatable. Review M/subscriptions, M/transactions, the schema and F/features/subscriptions.
+- **Dependencies, scope and non-goals.** P1.1 and P1.2. Define timezone, month-end anchoring, leap years, cancellation and bounded catch-up. Enforce unique occurrence keys and atomic claims. Independent scheduler comes in P2.1.
+- **Security and financial correctness.** Scope claims to owners, validate backfill horizons, and preserve original schedule intent and posted amounts.
+- **Tests and acceptance.** Verify month-end, leap-year, ending/cancellation boundaries and backlog processing. Concurrent attempts for one occurrence produce exactly one posting and a consistent next date.
+- **Migration, rollback and PRs.** Add occurrence lineage and quarantine ambiguous historic matches. One PR for recurrence policy and schema, one for processor switching. Pause processing to roll back while retaining occurrence identities.
+
+### P1.4 — Staged import and reconciliation
+
+- **Objective and files.** Make preview and confirmation reliable in M/transactions/adapters, transaction routes/services, schema and F/features/transactions.
+- **Dependencies, scope and non-goals.** P1.1 and P1.2. Stage normalized rows under an immutable owner-scoped preview, show errors and duplicate candidates, and commit accepted rows atomically with idempotency and reconciliation. PDF extraction belongs to P1.5.
+- **Security and financial correctness.** Bound bytes and rows, authorize previews, harden spreadsheet exports and reject client modifications to approved rows. Distinguish source identities from similar legitimate purchases.
+- **Tests and acceptance.** Cover quoted fields, malformed rows, duplicate candidates, cross-tenant confirmation, retry and partial failure. Reconcile statement and accepted totals exactly and prove that confirmation failure leaves zero partial postings.
+- **Migration, rollback and PRs.** Add staging schema and compatible adapters, then switch confirmation and UI. Expire staging records by policy. Rollback gates new confirmations while preserving existing receipts and postings.
+
+### P1.5 — Intelligent statement ingestion
+
+- **Objective and files.** Add secure PDF and richer CSV parsing around M/transactions/adapters, import routes and F/features/transactions.
+- **Dependencies, scope and non-goals.** P1.4. Detect format, extract dates/amounts and source locations, suggest mappings with confidence, and present review and reconciliation. Bank login collection and unattended posting are outside scope.
+- **Security and financial correctness.** Isolate parsers, bound size/time and retention, and treat embedded text as untrusted. If a model is used, require approved data handling and validate extracted figures against source totals.
+- **Tests and acceptance.** Use synthetic statements with repeated headers, split pages, ambiguous dates and malformed inputs. Each accepted row has evidence and an exact accounting effect, and ambiguous records remain in review.
+- **Migration, rollback and PRs.** Deliver extraction contracts and fixtures, then PDF processing, then review UI. Keep additive source metadata and disable individual adapters on rollback.
+
+## P2 — Production delivery and verification
+
+### P2.1 — Transactional outbox and worker
+
+- **Objective and files.** Make dispatch durable across M/transactions, subscriptions, notifications and webhooks, B/bootstrap.js and the schema.
+- **Dependencies, scope and non-goals.** P0.3 and shared posting with occurrence keys. Commit events alongside domain mutations. Add PostgreSQL-backed claims, backoff, dead-letter handling and run inspection. External broker migration is deferred.
+- **Security and financial correctness.** Restrict worker credentials and egress, recheck job tenant scope, and minimize queued data. Separate repeated delivery attempts from financial posting.
+- **Tests and acceptance.** Crash/restart and concurrent-worker tests demonstrate durable delivery attempts and one posting per recurrence. Failed jobs become visible and replay preserves domain effects.
+- **Migration, rollback and PRs.** Add schema and dual-path compatibility first, then worker, then switch each producer. Avoid duplicate emissions during cutover. Pause workers and retain queued events for rollback.
+
+### P2.2 — Bounded reads and shared throttling
+
+- **Objective and files.** Bound cost in M/analytics, ai, transactions and budgets, B/index.js and the schema indexes.
+- **Dependencies, scope and non-goals.** P1.1 for exact SQL aggregation and P0.2 for user quotas. Cap queries and payloads, implement stable pagination, move totals to SQL, and share expiring throttles across replicas. A warehouse is deferred.
+- **Security and financial correctness.** Enforce tenant predicates, proxy policy, public auth limits and per-user AI limits. Compare aggregates against deterministic reference calculations.
+- **Tests and acceptance.** Prove pagination bounds, correct ordering and aggregate equivalence. Multiple replicas observe one quota. Record workload size and meet a predeclared latency budget under a synthetic load.
+- **Migration, rollback and PRs.** Add indexes safely, ship read-path improvements separately from throttling, and keep a bounded compatible query path for rollback.
+
+### P2.3 — Integration, frontend and browser tests
+
+- **Objective and files.** Exercise real entry points through B/tests, `backend/run-tests.js`, frontend package scripts, F/features and CI.
+- **Dependencies, scope and non-goals.** P0.4 and relevant P1 contracts. Provision isolated PostgreSQL, add service and HTTP integration, component testing and browser journeys. Coverage quotas without behavioral evidence are outside scope.
+- **Security and financial correctness.** Use synthetic fixtures and separate roles and databases. Test cross-user access, reconciliation, retries and exact amounts.
+- **Tests and acceptance.** Required CI jobs execute database isolation and webhook CRUD without skips. Browser tests cover sign-in, posting, import review and failure states. Report coverage with denominator and environment.
+- **Migration, rollback and PRs.** Use disposable schema migrations only. Separate harness, backend regressions and browser flows. Fix failures at their source and keep required security checks enforced.
+
+### P2.4 — CI/CD and runtime observability
+
+- **Objective and files.** Make releases and incidents observable through CI, B/bootstrap.js, B/index.js, B/routes.js, error handlers and worker entry points.
+- **Dependencies, scope and non-goals.** P0 release gates and P2.1 worker architecture. Add immutable artifacts, staged promotion, distinct health probes, graceful shutdown, structured redacted logs, metrics and traces. Automatic public deployment is outside planning scope.
+- **Security and financial correctness.** Minimize CI privileges and scrub sensitive payloads. Drain writes and jobs safely, recording partial failures and retry counts.
+- **Tests and acceptance.** A synthetic staging deployment verifies readiness gating, rollback, log correlation and bounded shutdown. Health and telemetry expose failures without exposing credentials or financial details.
+- **Migration, rollback and PRs.** Deliver lifecycle and telemetry separately from pipeline promotion. Account for migration compatibility in artifact rollback. Support disabling telemetry export without dropping required audit records.
+
+### P2.5 — Deployment, backup, restore and rollback
+
+- **Objective and files.** Produce executable operating instructions around README, CI, Prisma migrations and engineering architecture docs.
+- **Dependencies, scope and non-goals.** P0.1 and P2.4. Specify roles, deployment order, backup cadence, restore drills, rollback choices and escalation ownership. Production operation requires separate approval.
+- **Security and financial correctness.** Protect backup access and encryption. Verify restored counts, totals, tenancy and outbox consistency before considering recovery.
+- **Tests and acceptance.** A reviewer rehearses deployment and restore on a disposable environment and records observed recovery time, data loss window and checks against declared objectives.
+- **Migration, rollback and PRs.** One runbook PR with timed rehearsal evidence. Keep instructions versioned with the artifact and document forward fixes and restoration for incompatible migrations.
+
+## P3 — Read-only agentic financial copilot
+
+### P3.1 — Typed financial tools
+
+- **Objective and files.** Expose budgets, cash flow, bills and anomaly evidence through M/ai and relevant domain services.
+- **Dependencies, scope and non-goals.** P1.1 and P1.2, plus P0.2. Specify schemas, error semantics and evidence IDs. Mutation tools and arbitrary SQL are outside scope.
+- **Security and financial correctness.** Bind tenant identity server-side and authorize each call. Use exact versioned domain outputs and explicit date ranges.
+- **Tests and acceptance.** Contract fixtures verify exact amounts and reject invalid ranges or unauthorized references. Cross-tenant reads return zero records.
+- **Migration, rollback and PRs.** Version tool contracts. Deliver contracts and per-tool implementations in reviewable PRs. Disable a tool without altering persisted finance data.
+
+### P3.2 — Bounded orchestration
+
+- **Objective and files.** Route tool calls via M/ai/aiService.js, aiController.js, providers and F/features/ai.
+- **Dependencies, scope and non-goals.** P3.1 and P2.2. Add allowlisted tool execution, time/call/token budgets and fallback. General-purpose agents and autonomous actions are deferred.
+- **Security and financial correctness.** Validate each invocation and reject undeclared tools. Keep model-generated numbers outside authoritative domain computation.
+- **Tests and acceptance.** Hanging and invalid providers terminate within configured budgets. Tool loops are bounded and deterministic fallback returns supported facts.
+- **Migration, rollback and PRs.** Introduce orchestrator behind a configurable rollout, preserve existing advisor contract during migration, and switch back to the deterministic advisor if needed.
+
+### P3.3 — Evidence-backed response
+
+- **Objective and files.** Structure answers across M/ai, M/budgets and F/features/ai/FinanceChatPanel.jsx.
+- **Dependencies, scope and non-goals.** P3.1 and P3.2. Validate amount claims, period, references, assumptions and uncertainty. Investment recommendations are outside scope.
+- **Security and financial correctness.** Render evidence through tenant-scoped access. Match every reported amount and driver to verified tool output.
+- **Tests and acceptance.** Meet the flagship criteria below. Unknown references or mismatched amounts are rejected or replaced with a deterministic response.
+- **Migration, rollback and PRs.** Land versioned API response and fallback first, then UI. Preserve a compatible text response during transition. Gate evidence UI independently.
+
+### P3.4 — Privacy and prompt injection defense
+
+- **Objective and files.** Minimize provider data and trace exposure across M/ai, M/transactions/categorization, logs and `docs/AI_PRIVACY.md`.
+- **Dependencies, scope and non-goals.** P3.1 contracts and P2.4 redacted telemetry. Define data policy and consent, limit context, validate outputs, and treat all imported text and model calls as untrusted. Raw prompt archives are outside scope.
+- **Security and financial correctness.** Avoid sending identifiers and notes by default. Keep prompt text unable to change authorization, tool policy or calculations.
+- **Tests and acceptance.** Synthetic PII and instruction-like transaction text do not appear in disallowed output, traces or tool executions. Disabled consent prevents provider calls, with local advice still available.
+- **Migration, rollback and PRs.** Ship policy and outbound minimization separately from trace infrastructure. Version retention rules, remove expired traces, and fall back to local-only processing.
+
+### P3.5 — Reproducible AI evaluation
+
+- **Objective and files.** Establish repeatable tests around M/ai, backend tests, CI and engineering evidence docs.
+- **Dependencies, scope and non-goals.** P3.1–P3.4. Version synthetic scenarios, repeatable scoring and provider budgets. Measure numerical correctness, selection, isolation, abstention, latency and cost. Vendor leaderboards are outside scope.
+- **Security and financial correctness.** Use synthetic data only and score quantities against deterministic fixtures. Tests exercise authorization without targeting live infrastructure.
+- **Tests and acceptance.** Required fixtures show exact money, zero cross-tenant disclosures, expected tools and abstention. Report sample size, model and tool versions, p50/p95 latency, cost and all failures against predeclared gates.
+- **Migration, rollback and PRs.** Separate fixtures and scoring from CI and report integration. No finance migration. Version datasets and keep previous reports comparable.
+
+## P4 — Predictive financial intelligence
+
+### P4.1 — Explainable categorization and subscription discovery
+
+- **Objective and files.** Improve reviewable predictions in M/transactions/categorization, M/subscriptions, rules and F/features/transactions and subscriptions.
+- **Dependencies, scope and non-goals.** P1.2 and P3.5 evaluation practices. Record rule/model provenance, confidence, feedback and recurring merchant candidates. Automatic reclassification of historical records is deferred.
+- **Security and financial correctness.** Isolate personalization and minimize model inputs. Suggestions preserve original amounts and can be corrected by the user.
+- **Tests and acceptance.** Report macro F1, abstention and subscription precision on labeled synthetic fixtures against rule baselines. Use explanations tied to source observations and require review for ambiguous recommendations.
+- **Migration, rollback and PRs.** Add suggestion/provenance metadata, then implement and compare strategies, then expose UI. Roll back to existing rules with confirmations preserved.
+
+### P4.2 — Personalized anomalies and cash-flow forecasts
+
+- **Objective and files.** Improve M/analytics, budgets, transactions and subscriptions and dashboard widgets.
+- **Dependencies, scope and non-goals.** P1 exact postings and P3.5 evaluation. Compare personalized robust anomaly and time-based forecasting methods to existing z-score and spend-rate baselines. Real-time trading predictions are outside scope.
+- **Security and financial correctness.** Enforce tenant isolation, avoid future data leakage, and include recurrence and sparse-data policy. Publish uncertainty and backtest windows.
+- **Tests and acceptance.** Reproducible time-ordered split reports forecast MAE and interval coverage and anomaly precision/recall with declared thresholds. Retain the baseline when the candidate misses promotion gates.
+- **Migration, rollback and PRs.** Ship reference backtests, then versioned metrics and algorithm, then UI. Store method version and roll back to a prior version without changing the ledger.
+
+## P5 — Financial digital twin
+
+### P5.1 — Deterministic simulation and copilot integration
+
+- **Objective and files.** Add a simulation domain alongside M/analytics, budgets, goals and subscriptions, with read-only integration in M/ai and F/features.
+- **Dependencies, scope and non-goals.** P1 accounts and P3 tool contracts, plus P4 forecast evidence where used. Model purchase affordability, emergency funds, income and expense scenarios and constrained savings optimization. Real-money execution is excluded.
+- **Security and financial correctness.** Require authorized snapshots and explicit hypothetical assumptions. Simulations use exact arithmetic, preserve currency and leave the ledger intact.
+- **Tests and acceptance.** Versioned identical inputs produce identical outputs, zero-rate and income-shock fixtures match independent expectations, and the copilot labels hypothetical conclusions and cites inputs. Database tests verify zero changes to financial postings.
+- **Migration, rollback and PRs.** Land the pure engine and fixtures, then API/tool and simulator integration. Saved scenario metadata is additive. Disable tools and UI without removing historical scenarios.
+
+## P6 — Premium frontend and product experience
+
+### P6.1 — Design system, dashboard and core flows
+
+- **Objective and files.** Deliver consistent responsive fintech screens through F/components, styles, locales and features for analytics, AI, transactions, auth and simulation.
+- **Dependencies, scope and non-goals.** Reuse P2.3 harness and deliver against stable P1, P3 and P5 contracts. Cover dashboard, copilot, simulations, import review and synthetic demo. Branding changes never alter financial semantics.
+- **Security and financial correctness.** Keep sensitive data out of browser logs and ensure demo data lives in an isolated environment. Display units, periods, assumptions and errors consistently.
+- **Tests and acceptance.** Browser tests cover core flows at mobile and desktop sizes. Manual keyboard and screen-reader review plus automated WCAG 2.2 AA checks are documented. Verify empty, loading, error and permission states and synthetic demo reproducibility.
+- **Migration, rollback and PRs.** Ship accessible foundations first, then pages by feature, then demo fixtures. Roll back individual screens through compatible route contracts. Keep synthetic setup separate from normal startup.
+
+## P7 — Production validation and portfolio release
+
+### P7.1 — Release evidence and demonstration
+
+- **Objective and files.** Prepare reviewer-ready evidence in README, CI, test suites and engineering documentation.
+- **Dependencies, scope and non-goals.** P0–P6 gates. Commission independent defensive security review, run invariants and benchmarks, publish AI evaluation report, threat model, architecture, deploy guide, real screenshots and verified resume bullets. Public release requires separate approval.
+- **Security and financial correctness.** Use synthetic screenshots and benchmark inputs. Resolve release-blocking findings and validate backup recovery and ledger invariants before external exposure.
+- **Tests and acceptance.** Clean checkout reproduces the demo. Report commands, environment, scales, measured results and limits. Independent findings are tracked with disposition. Every portfolio claim links to reproducible or directly observed evidence.
+- **Migration, rollback and PRs.** Separate verification fixes, release documentation and evidence packages. Record compatibility matrix and verified rollback rehearsal. Version reports with the exact candidate commit.
+
+## Flagship demonstration
+
+**“Why am I projected to exceed my budget this month?”**
+
+1. Authenticate the caller and select the authorized budget and period, asking for clarification when multiple budgets fit. A second synthetic user with overlapping data contributes zero facts.
+2. Show budget limit, currency, as-of date, and exact actual spend from eligible posted expenses. Reconcile all amounts with deterministic fixtures and exclude transfers according to policy.
+3. Show the versioned reproducible forecast, input window, projected deficit, relevant recurring expenses, assumptions and uncertainty. The same snapshot and method produce the same result.
+4. Explain primary spending drivers with dated transaction or aggregate references. Every numeric statement matches the source trace. Suggest understandable, non-executing steps supported by the evidence.
+5. Exercise exceeded, on-track, sparse-history, missing-budget, and unavailable-provider cases. A sparse or missing case explains the uncertainty. Verify the user can open source references, and publish evaluation results from synthetic data.
+
+MCP and approval-bound financial record changes are optional later milestones. Require demonstrated value, a fresh threat review, evaluated tenant and tool boundaries, and explicit scope approval.

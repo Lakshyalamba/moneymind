@@ -1,0 +1,63 @@
+# MoneyMind 2.0 architecture
+
+The [contributor guide](../ARCHITECTURE.md) documents the existing source layout. The [audit](AUDIT.md) describes source-level findings. The target below is approved direction for planning.
+
+## Current
+
+The React/Vite SPA uses React Router, feature-local state and a shared fetch helper. Express mounts domain routers under both API prefixes. Routes handle authentication and validation, controllers translate requests and responses, and services implement domain logic using Prisma. Several modules instantiate their own client. Advisor calls assemble a per-user snapshot, send a redacted prompt through the Gemini provider abstraction, and fall back to deterministic local advice. Recurrence and alerts run from request paths, and webhook retries live in process memory.
+
+```mermaid
+flowchart LR
+    UI["React/Vite features"] --> API["Express middleware and domain routes"]
+    API --> CT["Controllers"]
+    CT --> SVC["Domain services"]
+    SVC --> DB["Prisma clients and PostgreSQL"]
+    SVC --> AI["Gemini provider and local fallback"]
+    SVC --> WH["In-process webhook delivery"]
+```
+
+## Target
+
+```mermaid
+flowchart LR
+    UI["React/Vite SPA"] --> API["Same-origin Express API and secure browser sessions"]
+    API --> DOMAIN["Financial domain services"]
+    API --> AGENT["Bounded read-only orchestration"]
+    AGENT --> TOOLS["Typed authorized financial tools"]
+    TOOLS --> DOMAIN
+    AGENT --> MODEL["Gemini abstraction and deterministic fallback"]
+    AGENT --> EVAL["Redacted run evidence and reproducible evaluation"]
+    DOMAIN --> DB["PostgreSQL ledger and outbox"]
+    DB --> WORKER["PostgreSQL-backed worker"]
+    WORKER --> DOMAIN
+    WORKER --> EGRESS["Restricted notification and webhook delivery"]
+```
+
+- Retain the route/controller/service boundaries, React feature modules, categorization strategies, import/export adapters and notification provider interfaces. Give each API or worker process a shared Prisma client and a defined connection budget.
+- Put browser sessions behind a same-origin boundary with secure HttpOnly cookies, CSRF protection, explicit OAuth request binding and revocation. Select the detailed session design in P0.2. Enforce tenant access on HTTP requests, jobs, and tool calls.
+- Own exact money, typed dates, posting, transfers and reconciliation in financial domain services. Apply deterministic, versioned rules and save outbox events in the same commit as financial changes.
+- Run bounded PostgreSQL-backed jobs with durable claims, retry state and idempotency. Enforce destination policies in a restricted delivery path. Retain existing event contracts where compatible.
+- Give the AI typed read-only tools. The application resolves user identity, authorizes each call and validates evidence references and amounts. Track redacted tool decisions, method and model versions, latency, cost, and failures. Evaluate offline on versioned synthetic fixtures.
+
+```mermaid
+sequenceDiagram
+    participant U as Browser
+    participant A as Session and agent API
+    participant T as Authorized budget tool
+    participant D as Financial service
+    participant P as PostgreSQL
+    participant G as Provider gateway
+    U->>A: Ask why this month's budget may be exceeded
+    A->>T: Request permitted budget facts with server identity
+    T->>D: Compute exact spending and versioned forecast
+    D->>P: Read scoped budget and dated entries
+    P-->>D: Authorized evidence
+    D-->>A: Totals, drivers, forecast and evidence references
+    A->>G: Request explanation from minimized facts
+    G-->>A: Structured answer or fallback
+    A-->>U: Validated explanation with dates and uncertainty
+```
+
+## Rationale
+
+The existing module boundaries already support independent testing and incremental delivery. Preserving them reduces cutover risk and keeps the demo usable as financial semantics evolve. PostgreSQL can commit postings and outbox records together, and a separate worker provides isolation for slow jobs with a single durable store. Revisit service decomposition or an external broker only when measured throughput, queue isolation, or ownership warrants it. Record significant implementation decisions during the relevant phase.
