@@ -9,7 +9,7 @@ import {
   FaCreditCard,
   FaBell
 } from 'react-icons/fa';
-import { apiRequest, API_BASE_URL } from '../utils/auth';
+import { apiRequest, API_BASE_URL, logout } from '../utils/auth';
 import { useState, useEffect } from 'react';
 
 function Sidebar() {
@@ -52,12 +52,9 @@ function Sidebar() {
   };
 
   const handleLogout = async () => {
-    try {
-      await apiRequest(`${API_BASE_URL}/api/auth/logout`, { method: 'POST' });
-    } catch (error) {
-      console.error('Logout error:', error);
-    }
-    navigate('/login');
+    const pending = logout();
+    navigate('/login', { replace: true });
+    await pending;
   };
 
   const getInitial = (name) => {

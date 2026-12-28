@@ -1,8 +1,21 @@
-import { Outlet } from 'react-router-dom';
+import { useEffect, useSyncExternalStore } from 'react';
+import { Navigate, Outlet } from 'react-router-dom';
+import { browserAuth } from '../utils/auth';
 import Sidebar from './Sidebar';
 import '../styles/dashboard.css';
 
 function AppLayout() {
+  const session = useSyncExternalStore(browserAuth.subscribe, browserAuth.getSnapshot);
+  useEffect(() => {
+    if (session === 'loading') browserAuth.verify();
+  }, [session]);
+
+  if (session === 'loading') return <p role="status">Checking your session…</p>;
+  if (session === 'unavailable') {
+    return <p role="alert">Session verification is unavailable. Reload to try again.</p>;
+  }
+  if (session !== 'authenticated') return <Navigate to="/login" replace />;
+
   return (
     <div className="dashboard-layout">
       <Sidebar />

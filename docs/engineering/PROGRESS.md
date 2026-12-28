@@ -7,7 +7,8 @@
 | P0.1A Safe build, startup and database lifecycle separation | Completed and verified |
 | P0.1B Migration baseline and schema adoption | Implemented and verified on disposable PostgreSQL |
 | P0.2A Token purpose, session rotation and revocation | Implemented and verified on disposable PostgreSQL |
-| P0.2B–P0.4 Remaining browser, OAuth, integration and release work | Pending approval |
+| P0.2B Browser cookies, CSRF and coordinated recovery | Implemented and verified locally |
+| P0.2C–P0.4 OAuth, integration and release work | Pending approval |
 | P1 Financial correctness and reliable ingestion | Pending |
 | P2 Production delivery and verification | Pending |
 | P3 Read-only financial copilot | Pending |
@@ -21,7 +22,7 @@
 | Owner phase | Open work |
 |---|---|
 | P0.1B release follow-up | Actual target schema and history, backup evidence, privilege review, and separate deployment approval. The npm release command is blocked. |
-| P0.2B–P0.4 | Browser refresh orchestration, cookie/CSRF policy, OAuth binding and account linking, webhook destinations and secrets, stale generated Prisma client, and tracked dependencies. |
+| P0.2C–P0.4 | OAuth binding and account linking, webhook destinations and secrets, stale generated Prisma client, and tracked dependencies. Hosted HTTPS routing and SPA headers remain unverified. |
 | P1 | Exact money/currency and date constraints, ledger and net-worth semantics, import/CSV validation and atomicity, recurrence races, schedule edge cases and statement reconciliation. |
 | P2 | Durable webhook and notification delivery, monthly alert deduplication, request-triggered jobs, unbounded reads, shared limits, frontend and database test gaps, reproducible CI, observability and recovery. |
 | P3–P5 | AI minimization, grounding, trace and evaluation gaps, forecast/anomaly validity, subscription inference and deterministic simulations. |
@@ -33,7 +34,7 @@
 
 Keep React/Vite, modular Express and PostgreSQL/Prisma. Use a shared client per process, an outbox and a PostgreSQL worker. Implement the first copilot as read-only and evidence-backed. Require evidence and explicit scope before MCP or approval-bound financial writes.
 
-Planning started on the same clean commit as the audit. Hosting commands, topology and production schema are unverified. An authorized owner must establish those facts before an existing-database migration is scheduled. Decide the legacy currency and timezone policy before the financial backfill. Measure workload and set SLOs before performance and infrastructure choices. P0.2B implementation awaits user approval.
+Planning started on the same clean commit as the audit. Hosting commands, topology and production schema are unverified. An authorized owner must establish those facts before an existing-database migration is scheduled. Decide the legacy currency and timezone policy before the financial backfill. Measure workload and set SLOs before performance and infrastructure choices. P0.2C implementation awaits user approval.
 
 ## Update process
 
@@ -75,3 +76,13 @@ Node 26.5.0, Prisma 5.22.0 and disposable PostgreSQL 18.6. From a scratch backen
 `env -i PATH="$PATH" python3 scripts/migration-rehearsal.py --disposable` exited 0. The full backend run passed 51 tests with zero skips or failures. Fresh deployment, populated baseline upgrade, repeat deployment, drift checks, runtime rotation, restricted DDL and backup/restore passed. Existing identity fields and all 19 legacy fixture rows retained the same ordered record digest `182b50b738e18e0885b4c67347d532e2cc4853ac8c7f4ab78ca7fe58e54805e9`. User 1 retained 2500.15 income and 842.36 expense, and user 2 retained 1900.40 income and 89.21 expense. Goal, budget and recurrence totals matched. The restored copy preserved session and refresh history, sequences and migration metadata. The cluster was stopped and removed.
 
 Frontend sources were unchanged. Browser cookie policy, CSRF, centralized refresh and OAuth binding are still open. To roll back, keep a verifier that rejects legacy tokens and consults the durable session registry, or close the authentication entry points pending a forward fix.
+
+## P0.2B verification
+
+P0.2A was independently reviewed and committed locally as `d969310197ff96dd7c6ea629a71d1e2473a3f75d` after the disposable rehearsal passed all 51 tests. P0.2B preserves strict session-family replay revocation.
+
+Final scratch checks used `env -i PATH="$PATH" CI=true npm run <script>`. Backend build, Prisma validation, test, lint and merchant mapping validation returned 0. Backend no-database test run passed 44 with three database-only skips, lint had 25 existing warnings and zero errors, and 36 mappings passed. Frontend test, lint and build returned 0. Frontend passed nine tests without skips, lint had nine existing warnings and zero errors, and build retained the calculator eval and chunk size warnings.
+
+`env -i PATH="$PATH" python3 scripts/migration-rehearsal.py --disposable` returned 0 with 53 backend tests passed, including browser cookie/CSRF checks, refresh replay, cross-user isolation and webhook CRUD. A separate local headless Chrome run used the production-built SPA on an ephemeral HTTP loopback proxy with a disposable PostgreSQL cluster. Signup, login, protected routing, local cookie attributes, legacy storage cleanup, reload, one refresh across two tabs, missing-CSRF rejection and cross-tab logout passed. It simulated expiration by deleting the access cookie. HTTPS production cookie headers were asserted by the backend HTTP suite. No real Google credentials or hosted environment were used.
+
+Release migration still exits 1 before database access. Hosted SPA routing, SPA CSP and production deployment checks remain pending. OAuth state and account linking remain P0.2C. See [browser authentication](AUTHENTICATION.md#browser-authentication-p02b).

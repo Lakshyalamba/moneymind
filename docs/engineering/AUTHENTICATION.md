@@ -1,4 +1,4 @@
-# P0.2A authentication and sessions
+# Authentication and sessions
 
 ## Preflight and decision
 
@@ -16,6 +16,32 @@ A single opaque server-side browser session would simplify token handling, but c
 - Legacy JWTs are rejected immediately, including as refresh cookies. Users must sign in again. The nullable `User.refreshToken` column is retained for the additive migration and existing rows are untouched. New auth paths never consult or populate it. Schedule approved legacy value cleanup and column removal after the cutover window. Avoid rollback to the legacy verifier. A compatible rollback keeps the session checks and new key. Otherwise disable affected authentication entry points until a forward fix is ready.
 - Keep refresh history until its family expires so replay detection remains effective. An approved separate maintenance operation can remove expired sessions in bounded batches, with refresh rows cascading. No automatic purge runs during application startup or in this phase.
 
-## Remaining browser and OAuth work
+## Browser authentication P0.2B
 
-Keep the existing cookie flags, cookie names, bearer fallback, endpoint paths, and successful JSON response shapes. Refresh is cookie-only and never appears in JSON. The browser still retains its existing localStorage bearer behavior and does not orchestrate refresh on expiry. A browser without usable refresh cookies must sign in again after access expiry. Cookie policy, CSRF protection, centralized browser refresh and logout behavior belong to P0.2B. OAuth request binding and safe account linking belong to P0.2C. Do not enable the production migration command on the basis of a disposable rehearsal.
+### Preflight
+
+Login and signup previously wrote bearer credentials to localStorage, and the shared request helper attached them even for cookie-authenticated navigation. The sidebar treated logout as successful despite network failures. Protected routes mounted before session verification. Production cookies used SameSite=None and the origin allowlist included localhost. Theme, language and currency are non-authentication preferences.
+
+### Transport, cookies and origin
+
+The SPA uses relative API URLs and same-origin requests. The development Vite proxy points to loopback Express. Production requires an HTTPS reverse proxy to route both API prefixes to Express ahead of the SPA fallback. Set FRONTEND_URL to the exact public HTTPS origin (or a reviewed comma-separated HTTPS DNS allowlist). Startup rejects missing production origins, localhost/IP origins, paths, wildcard and non-canonical values. For optional Google callbacks use the same public origin as BACKEND_URL. Hosting routing and deployed response headers still need verification.
+
+Production access, refresh and CSRF-nonce cookies use `__Host-` names, Secure, HttpOnly, SameSite=Lax, Path=/ and no Domain. Local HTTP uses unprefixed cookies with the same options except Secure. Access lasts at most 15 minutes, refresh and the session nonce expire with the 30-day family, and a standalone pre-session nonce lasts one hour. Login replaces the pre-session nonce. Logout clears cookies with matching scope, including legacy names. The frontend removes only legacy accessToken and refreshToken storage keys. Users need to sign in again after cookie-name or origin changes.
+
+Browser responses never contain access or refresh credentials in JSON. For intentional non-browser use, a cookie-free login or signup can set `X-MoneyMind-Client: bearer` with no Origin or browser fetch metadata to receive a short-lived access token without cookies. Use Authorization Bearer under the same no-cookie/no-browser-header conditions and sign in again when it expires. Bearer clients have no refresh contract. Mixed bearer and auth cookies are rejected. Credentialed CORS only echoes an exact configured origin, varies on Origin, supports X-CSRF-Token and Content-Type, and blocks untrusted and null origins. Missing Origin is allowed on safe reads, OAuth navigation and the explicit non-browser contract. Browser mutations always require a trusted Origin.
+
+### CSRF and side effects
+
+GET `/api/auth/csrf` (also under v1) returns a no-store HMAC token. The server signs a domain-separated value bound to the HttpOnly nonce and the presented access and refresh cookie values, which are unique to the session. The client sends only the HMAC in X-CSRF-Token. The server compares it in constant time. It never places credentials or tokens in query strings. Login and signup request `?intent=entry`, which selects a separate pre-authentication token namespace. The intent is public and is not itself a token.
+
+Missing or malformed tokens, tokens from other sessions, and bad origins fail before controllers execute. POST, PUT, PATCH, DELETE, refresh and logout are protected on both API prefixes. Safe reads do not need a CSRF token. The budgets and notifications GET paths under both prefixes can generate durable alerts and dispatch webhook events through checkAndGenerateAlerts. Move this work to a worker or explicit mutation before treating those routes as side-effect-free. OAuth initiation and callback remain navigation exceptions. OAuth request binding and safe account linking are P0.2C and are still open. [OWASP CSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
+
+### Recovery, logout and rollout
+
+The shared client sends same-origin cookies, acquires bound CSRF tokens for writes, and only initiates recovery on the middleware's SESSION_REQUIRED response. A single in-tab promise shares work and Web Locks serialize login, recovery and logout across tabs. A waiter probes the server again after acquiring the lock, so it skips refresh if another tab made the cookies usable. A safe read is retried once. An unsafe request is never replayed. Ordinary authorization failures do not refresh.
+
+Automatic recovery requires Web Locks and a writable origin-local store. The client sets a non-secret barrier before sending refresh and removes it after confirmed success. A lost response or closed tab leaves the barrier, requiring interactive sign-in and preventing replay of a potentially consumed cookie. Strict server replay revocation is unchanged. Tabs exchange only state notifications through BroadcastChannel, with storage events as a logout fallback. No credentials or financial records are broadcast or persisted.
+
+Logout removes protected UI immediately and waits for any already-running refresh before sending the CSRF-protected revocation request. A network or server failure displays unconfirmed server sign-out and offers retry. The non-secret logout marker suppresses recovery after reload while storage is available. Confirmation clears cookies on the server. Protected UI stays unmounted until backend verification succeeds. Use a compatible cookie-aware rollback and retain revocation and replay controls. If a rollback cannot preserve those, gate sign-in until a forward fix.
+
+The Express API policy no longer permits unsafe-eval. The SPA calculator still uses eval, and Express headers do not establish hosted SPA policy. Replace that calculator with a bounded arithmetic parser and verify deployed CSP separately. HttpOnly and CSRF protections do not stop malicious scripts already running on the trusted origin.

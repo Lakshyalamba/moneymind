@@ -5,6 +5,7 @@ import { mkdtemp, rm, stat } from 'node:fs/promises';
 import http from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { browserOrigins } from '../modules/auth/browserPolicy.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { PrismaClient } from '@prisma/client';
@@ -14,6 +15,15 @@ import { getAccessSigningKey, issueAccessToken, readAccessToken } from '../modul
 const backend = fileURLToPath(new URL('../../', import.meta.url));
 const signingKey = randomBytes(32).toString('hex');
 process.env.AUTH_ACCESS_TOKEN_KEY = signingKey;
+
+test('production rejects absent, non-HTTPS, loopback and non-canonical origins', () => {
+  for (const value of [undefined, 'http://money.fixture.invalid', 'https://localhost',
+    'https://127.0.0.1', 'https://money.fixture.invalid/', '*', 'null']) {
+    assert.throws(() => browserOrigins({ NODE_ENV: 'production', FRONTEND_URL: value }));
+  }
+  assert.deepEqual([...browserOrigins({ NODE_ENV: 'production', FRONTEND_URL: 'https://money.fixture.invalid' })],
+    ['https://money.fixture.invalid']);
+});
 
 test('access credentials require a configured key and enforce purpose, scope and expiration', () => {
   const session = { id: randomUUID(), userId: 7, expiresAt: new Date(Date.now() + 120_000) };
@@ -43,9 +53,9 @@ test('access credentials require a configured key and enforce purpose, scope and
   }
 });
 
-function request(socketPath, url, { method = 'GET', cookie, bearer, body } = {}) {
+function request(socketPath, url, { method = 'GET', cookie, bearer, body, headers: extraHeaders } = {}) {
   return new Promise((resolve, reject) => {
-    const headers = {};
+    const headers = { ...extraHeaders };
     if (cookie) headers.Cookie = cookie;
     if (bearer) headers.Authorization = 'Bearer ' + bearer;
     if (body) headers['Content-Type'] = 'application/json';
@@ -55,7 +65,7 @@ function request(socketPath, url, { method = 'GET', cookie, bearer, body } = {})
       res.on('data', chunk => { text += chunk; });
       res.on('end', () => {
         try {
-          resolve({ status: res.statusCode, headers: res.headers, body: JSON.parse(text) });
+          resolve({ status: res.statusCode, headers: res.headers, body: text ? JSON.parse(text) : null });
         } catch {
           reject(new Error('Authentication endpoint returned invalid JSON'));
         }
@@ -99,7 +109,8 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
       cwd: backend,
       env: {
         PATH: process.env.PATH,
-        NODE_ENV: 'test',
+        NODE_ENV: 'production',
+        FRONTEND_URL: 'https://money.fixture.invalid',
         MONEYMIND_SKIP_ENV_FILE: '1',
         DATABASE_URL: process.env.DATABASE_URL,
         AUTH_ACCESS_TOKEN_KEY: signingKey,
@@ -126,16 +137,38 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
     await rm(temp, { recursive: true, force: true });
     assert.ok(credentials.every(value => !output.join('').includes(value)), 'server logs must omit credentials');
   });
-  const post = (url, options) => request(socketPath, url, { ...options, method: 'POST' });
+  const trusted = 'https://money.fixture.invalid';
+  const accessName = '__Host-mm_access';
+  const refreshName = '__Host-mm_refresh';
+  const nonceName = '__Host-mm_csrf';
+  const csrf = async (cookie, entry = false, prefix = '/api') => {
+    const response = await request(socketPath, prefix + '/auth/csrf' + (entry ? '?intent=entry' : ''), {
+      cookie, headers: { Origin: trusted }
+    });
+    assert.equal(response.status, 200);
+    return {
+      cookie: [cookie, nonceName + '=' + cookieValue(response, nonceName)].filter(Boolean).join('; '),
+      headers: { Origin: trusted, 'X-CSRF-Token': response.body.csrfToken }
+    };
+  };
+  const post = async (url, options = {}) => {
+    if (options.bearer) return request(socketPath, url, { ...options, method: 'POST' });
+    const setup = await csrf(options.cookie, /\/(login|signup)$/.test(url), url.startsWith('/api/v1/') ? '/api/v1' : '/api');
+    return request(socketPath, url, { ...options, ...setup, method: 'POST' });
+  };
   const profile = (prefix, bearer) => request(socketPath, prefix + '/profile', { bearer });
   const refresh = (token, prefix = '/api') =>
-    post(prefix + '/auth/refresh-token', { cookie: 'refreshToken=' + token });
+    post(prefix + '/auth/refresh-token', { cookie: refreshName + '=' + token });
   const readCredentials = result => {
-    const access = result.body.token;
-    const refreshToken = cookieValue(result, 'refreshToken');
-    assert.ok(typeof access === 'string' && cookieValue(result, 'accessToken') === access);
+    const access = cookieValue(result, accessName);
+    const refreshToken = cookieValue(result, refreshName);
+    for (const name of [accessName, refreshName]) {
+      const cookie = result.headers['set-cookie'].find(value => value.startsWith(name + '='));
+      assert.ok(cookie.includes('; Path=/') && cookie.includes('; Secure') && cookie.includes('; SameSite=Lax'));
+      assert.ok(!cookie.includes('; Domain=') && cookie.includes('; Max-Age='));
+    }
     credentials.push(access, refreshToken);
-    assert.ok(!JSON.stringify(result.body).includes(refreshToken), 'refresh credential must remain cookie-only');
+    assert.ok(!JSON.stringify(result.body).includes(refreshToken) && !('token' in result.body));
     assert.equal(result.headers['cache-control'], 'no-store');
     return { access, refreshToken };
   };
@@ -164,6 +197,56 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
       assert.equal((await profile(prefix, legacy)).status, 403);
       assert.equal((await refresh(legacy, prefix)).status, 401);
     }
+  });
+
+  await t.test('browser cookies, origins and CSRF enforce both prefixes', async () => {
+    const firstCookies = accessName + '=' + first.access + '; ' + refreshName + '=' + first.refreshToken;
+    const otherCookies = accessName + '=' + independent.access + '; ' + refreshName + '=' + independent.refreshToken;
+    for (const prefix of ['/api', '/api/v1']) {
+      const profileUrl = prefix + '/profile';
+      assert.equal((await request(socketPath, profileUrl, { cookie: firstCookies })).status, 200);
+      const seed = await csrf(firstCookies, false, prefix);
+      const nonce = seed.cookie.split('; ').at(-1);
+      const send = (url, options) => request(socketPath, url, { method: 'POST', ...options });
+      const update = { method: 'PUT', cookie: seed.cookie, body: { bio: 'synthetic' } };
+      const updateProfile = options => request(socketPath, profileUrl, { ...update, ...options });
+      assert.equal((await updateProfile({ headers: { Origin: trusted } })).status, 403);
+      assert.equal((await updateProfile({ headers: { ...seed.headers, 'X-CSRF-Token': 'invalid' } })).status, 403);
+      assert.equal((await updateProfile({ headers: { ...seed.headers, Origin: 'https://untrusted.invalid' } })).status, 403);
+      assert.equal((await updateProfile({ headers: { ...seed.headers, Origin: 'null' } })).status, 403);
+      assert.equal((await updateProfile({ headers: { 'X-CSRF-Token': seed.headers['X-CSRF-Token'] } })).status, 403);
+      assert.equal((await updateProfile({ cookie: otherCookies + '; ' + nonce, headers: seed.headers })).status, 403);
+      assert.equal((await updateProfile({ bearer: independent.access, headers: seed.headers })).status, 400);
+      assert.equal((await updateProfile({ headers: seed.headers })).status, 200);
+      for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+        assert.equal((await request(socketPath, prefix + '/unmatched', {
+          method, cookie: seed.cookie, headers: { Origin: trusted }
+        })).status, 403);
+      }
+      for (const action of ['/auth/refresh-token', '/auth/logout']) {
+        assert.equal((await send(prefix + action, { cookie: firstCookies, headers: { Origin: trusted } })).status, 403);
+      }
+      for (const action of ['/login', '/signup']) {
+        assert.equal((await send(prefix + action, { headers: { Origin: trusted } })).status, 403);
+      }
+      const preflight = await request(socketPath, profileUrl, { method: 'OPTIONS', headers: {
+        Origin: trusted, 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'x-csrf-token'
+      }});
+      assert.equal(preflight.status, 204);
+      assert.equal(preflight.headers['access-control-allow-origin'], trusted);
+      assert.match(preflight.headers.vary, /Origin/i);
+      assert.match(preflight.headers['access-control-allow-headers'], /X-CSRF-Token/i);
+      assert.equal((await request(socketPath, profileUrl, {
+        method: 'PUT', bearer: first.access, body: { bio: 'bearer' }
+      })).status, 200);
+    }
+    const cli = await request(socketPath, '/api/login', { method: 'POST',
+      headers: { 'X-MoneyMind-Client': 'bearer' }, body: { email, password }
+    });
+    assert.equal(cli.status, 200);
+    assert.ok(typeof cli.body.token === 'string' && !cli.headers['set-cookie']);
+    credentials.push(cli.body.token);
+    assert.equal((await profile('/api', cli.body.token)).status, 200);
   });
 
   await t.test('rotation stores only digests and replay revokes the family', async () => {
@@ -209,15 +292,15 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
     const survivor = await login();
     const logout = await post('/api/v1/auth/logout', { bearer: independent.access });
     assert.equal(logout.status, 200);
-    assert.equal(logout.headers['set-cookie'].length, 2);
+    assert.ok(logout.headers['set-cookie'].some(value => value.startsWith(accessName + '=') && /Expires=/.test(value)));
     assert.ok(logout.headers['set-cookie'].every(value => /Expires=/i.test(value)));
-    assert.equal((await post('/api/auth/logout', { cookie: 'refreshToken=' + independent.refreshToken })).status, 200);
+    assert.equal((await post('/api/auth/logout', { cookie: refreshName + '=' + independent.refreshToken })).status, 200);
     await stop(server);
     await start();
     assert.equal((await profile('/api/v1', independent.access)).status, 403);
     assert.equal((await refresh(independent.refreshToken)).status, 401);
     assert.equal((await profile('/api', survivor.access)).status, 200);
-    const refreshOnlyLogout = await post('/api/auth/logout', { cookie: 'refreshToken=' + survivor.refreshToken });
+    const refreshOnlyLogout = await post('/api/auth/logout', { cookie: refreshName + '=' + survivor.refreshToken });
     assert.equal(refreshOnlyLogout.status, 200);
     assert.equal((await profile('/api', survivor.access)).status, 403);
     assert.equal((await refresh(survivor.refreshToken)).status, 401);

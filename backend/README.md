@@ -19,7 +19,7 @@ On normal startup and local development the app loads `backend/.env` with proces
 
 ## Authentication setup
 
-Generate a fresh per-environment key with `openssl rand -hex 32` and provide it privately as `AUTH_ACCESS_TOKEN_KEY`. Production processes fail to start without a valid 64-digit hexadecimal key. Configure the key and provision the session migration before exercise of sign-in. Existing credentials require reauthentication. See [authentication and sessions](../docs/engineering/AUTHENTICATION.md) for expiry, refresh conflicts and rollback.
+Generate a fresh per-environment key with `openssl rand -hex 32` and provide it privately as `AUTH_ACCESS_TOKEN_KEY`. Production processes fail to start without a valid 64-digit hexadecimal key. Configure the key and provision the session migration before exercise of sign-in. Legacy browser tokens require reauthentication. The Vite development proxy and the production HTTPS reverse proxy must expose the API under the SPA origin. See [authentication and sessions](../docs/engineering/AUTHENTICATION.md) for expiry, refresh conflicts and rollback.
 
 ## Demo seed
 

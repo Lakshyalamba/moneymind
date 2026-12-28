@@ -1,4 +1,5 @@
 import express from 'express';
+import { issueCsrf } from '../../shared/middleware/browserSecurity.js';
 import { authenticateToken } from '../../shared/middleware/auth.js';
 import { validateBody } from '../../shared/middleware/validation.js';
 import * as authController from './authController.js';
@@ -21,6 +22,7 @@ router.get('/auth/google', authController.handleGoogleAuth);
 router.get('/auth/google/callback', authController.handleGoogleCallback);
 
 // Token / Session management
+router.get('/auth/csrf', issueCsrf);
 router.post('/auth/refresh-token', authController.refreshTokens);
 router.post('/auth/logout', authController.logout);
 

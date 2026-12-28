@@ -13,10 +13,13 @@ import Subscriptions from './features/subscriptions/Subscriptions';
 import NotificationsPage from './features/notifications/NotificationsPage';
 import AIFloatingWidget from './features/ai/AIFloatingWidget';
 import AppLayout from './components/AppLayout';
+import { useSyncExternalStore } from 'react';
+import { browserAuth } from './utils/auth';
 import './App.css';
 
 function AppContent() {
   const location = useLocation();
+  const session = useSyncExternalStore(browserAuth.subscribe, browserAuth.getSnapshot);
 
   const hideFloatingChat = ['/', '/login', '/signup', '/chat', '/dashboard'].includes(location.pathname);
 
@@ -38,7 +41,7 @@ function AppContent() {
           <Route path="/notifications" element={<NotificationsPage />} />
         </Route>
       </Routes>
-      {!hideFloatingChat && <AIFloatingWidget />}
+      {session === 'authenticated' && !hideFloatingChat && <AIFloatingWidget />}
     </div>
   );
 }

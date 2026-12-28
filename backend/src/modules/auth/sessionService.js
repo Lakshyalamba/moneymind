@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
+import { bearerRequest, browserCredentials, cookieNames, cookieOptions } from './browserPolicy.js';
 import { ACCESS_SECONDS, issueAccessToken, readAccessToken } from './accessToken.js';
 
 const prisma = new PrismaClient();
@@ -70,8 +71,8 @@ export async function authenticateAccess(token) {
 }
 
 export function accessFromRequest(req) {
-  const header = req.headers.authorization;
-  return req.cookies?.accessToken || (header?.startsWith('Bearer ') ? header.slice(7) : undefined);
+  return browserCredentials(req).access ||
+    (bearerRequest(req) ? req.headers.authorization.slice(7) : undefined);
 }
 
 export async function revokeSession(accessToken, refreshToken) {
@@ -93,20 +94,18 @@ export async function revokeSession(accessToken, refreshToken) {
   }
 }
 
-function cookieOptions() {
-  const isProduction = process.env.NODE_ENV === 'production';
-  return { httpOnly: true, secure: isProduction, sameSite: isProduction ? 'none' : 'lax' };
-}
-
-export function setTokenCookies(res, { accessToken, refreshToken, expiresAt }) {
+export function setTokenCookies(res, { accessToken, refreshToken, expiresAt }, { newSession = false } = {}) {
   const remaining = Math.max(0, expiresAt.getTime() - Date.now());
-  res.cookie('accessToken', accessToken, {
+  const names = cookieNames();
+  res.cookie(names.access, accessToken, {
     ...cookieOptions(), maxAge: Math.min(ACCESS_SECONDS * 1000, remaining)
   });
-  res.cookie('refreshToken', refreshToken, { ...cookieOptions(), maxAge: remaining });
+  res.cookie(names.refresh, refreshToken, { ...cookieOptions(), maxAge: remaining });
+  if (newSession) res.cookie(names.csrf, randomBytes(32).toString('hex'), { ...cookieOptions(), maxAge: remaining });
 }
 
 export function clearTokenCookies(res) {
-  res.clearCookie('accessToken', cookieOptions());
-  res.clearCookie('refreshToken', cookieOptions());
+  for (const name of new Set([...Object.values(cookieNames()), 'accessToken', 'refreshToken', 'mm_csrf'])) {
+    res.clearCookie(name, cookieOptions());
+  }
 }
