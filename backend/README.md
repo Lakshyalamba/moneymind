@@ -43,3 +43,5 @@ Provision the separate WEBHOOK_ENCRYPTION_KEY via secret management before produ
 P0.1B adds the Prisma baseline and a disposable rehearsal for fresh deployment, adoption, drift detection, privileges and restore. For a fresh local schema use reviewed baseline migration SQL through Prisma Migrate on a verified disposable database, following the [migration guide](../docs/engineering/DATABASE_MIGRATIONS.md). The rehearsal command provisions its own isolated databases and removes them afterward.
 
 Production approval requires verification of the actual schema, history, backups and release privileges. Keep runtime credentials separate from migration credentials. Roll back to an application artifact compatible with the deployed schema and safe startup contract. See the [backup and restore guide](../docs/engineering/DATABASE_BACKUP_RESTORE.md).
+
+See the [financial transaction API and currency contract](../docs/engineering/FINANCIAL_CORE.md) for accepted amount strings, date ranges, and unavailable legacy posting paths.

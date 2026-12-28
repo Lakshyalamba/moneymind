@@ -22,6 +22,8 @@ Webhook requests now use a direct, validated and pinned TLS path with bounded be
 
 P0.4 uses a bounded parser for the dashboard calculator and loads protected feature routes on demand. The SPA requires same-origin API routing and host-level CSP. Express uses a restrictive default with a nonce policy for Swagger HTML. See the [security policy](SECURITY_HARDENING.md) and [CI quality gates](CI_QUALITY_GATES.md).
 
+The [financial transaction core](FINANCIAL_CORE.md) adds exact, per-denomination cash-flow aggregation, typed calendar dates, and explicit quarantine of ambiguous history.
+
 ## Target
 
 ```mermaid

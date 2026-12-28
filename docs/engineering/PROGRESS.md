@@ -12,7 +12,7 @@
 | P0.3 Webhook containment and secret protection | Implemented and verified with mocked network and disposable PostgreSQL |
 | P0.4 Dependency hygiene and security hardening | Implemented locally. Hosted verification and independent review pending |
 | Independent P0 review | Conditional local pass. Production blocked |
-| P1 Financial correctness and reliable ingestion | Pending owner approval |
+| P1.1 Financial transaction core | Implemented and verified locally. Production release remains blocked |
 | P2 Production delivery and verification | Pending |
 | P3 Read-only financial copilot | Pending |
 | P4 Predictive financial intelligence | Pending |
@@ -157,3 +157,12 @@ The independent P0 review should verify the complete patch and staged dependency
 The reviewed branch began at `c42f05daf8f20f2001d9039d3b5572babbc8b566`. The independent rerun reproduced the P0.4 baseline of 66 backend integration cases and 14 frontend cases passing, with 48 database-free backend cases passing and 5 skipped. The review contained throttling state, removed raw request and provider exception disclosure from the affected paths, bounded advisor input, and added HTTP checks on both API prefixes. Production migrations remain blocked.
 
 The [release readiness review](RELEASE_READINESS.md) records exact regression results, scanner findings, ownership and recommended P1.1 scope. Historical credential exposure remains open under the [credential incident runbook](CREDENTIAL_INCIDENT.md). Local P0 and P1 development received a conditional pass. Production release is blocked. P1 implementation awaits approval.
+
+
+## P1.1 financial transaction core
+
+Started from the verified foundation checkpoint `a96c04023ff02998a8a79a9e904cc500eda4f8e9` on the local `feat/moneymind-financial-core` branch. Native transactions now validate decimal strings and explicit supported currencies, use an exact PostgreSQL date and enum kind, and report per-currency cash flow with legacy exclusions. Legacy currency confirmation is owner-scoped and preserves the original record. Import preview remains available. Bulk and recurring posting are blocked until their write contracts can be safely completed. Legacy reports fail closed for unresolved or non-INR transactions.
+
+The [financial core](FINANCIAL_CORE.md) and [legacy reconciliation](LEGACY_RECONCILIATION.md) document the contracts, original financial findings, and affected consumers. Disposable PostgreSQL rehearsals preserved prior fixture totals, session and OAuth data, webhook secrets and migration history, and restored the additional synthetic financial fixture. Both original security and new financial regressions ran through the same suite.
+
+The database-free backend suite passed 55 tests and skipped 6 database-only cases. PostgreSQL 18.6 and 16.15 each passed 76 with zero skips. The PostgreSQL 18 coverage run reported 63.40% application lines, 78.41% branches and 70.93% functions. Frontend tests passed 15 with zero skips. Clean installation, offline Prisma build and validation, frontend build and artifact checks, merchant rules, and lint all exited 0. Local Chrome passed exact USD form, list and cash-flow checks under CSP, plus the controlled OAuth and calculator checks. Both npm audits reported zero findings on 2026-12-28. The existing CodeQL CSRF finding remains a failing gate. Production migration refusal still exits 1. No release or P1.2 action was taken.

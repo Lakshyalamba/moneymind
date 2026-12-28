@@ -58,6 +58,8 @@ Local engineering and P1 development received a conditional pass for synthetic w
 
 ### P1.1 — Money, dates, enums and validation
 
+The approved implementation covers the transaction slice. See the [financial core](docs/engineering/FINANCIAL_CORE.md) and [legacy reconciliation](docs/engineering/LEGACY_RECONCILIATION.md) contracts. Accounts, posting and transfers remain in P1.2.
+
 - **Objective and files.** Enforce exact money and calendar semantics across `backend/prisma/schema.prisma`, B/shared validation/date utilities, M/transactions, budgets, goals, subscriptions and analytics, and F/utils/formatters.js.
 - **Dependencies, scope and non-goals.** P0.1. Add typed dates, currency, finite decimal-safe amounts and domain enums. Centralize boundary validation and exact serialization. FX trading and automatic conversion are outside scope.
 - **Security and financial correctness.** Reject ambiguous amounts and calendar dates on each entry path and enforce database constraints. Preserve exact values by currency. Quarantine invalid legacy values for review.

@@ -71,3 +71,8 @@ The rehearsal provisions the previous two revisions and synthetic financial reco
 ## P0.3 additive webhook secret storage
 
 [3_webhook_secret_encryption](../../backend/prisma/migrations/3_webhook_secret_encryption/migration.sql) makes the legacy secret nullable and adds encryptedSecret. It does not rewrite subscriptions, prior schemas, financial records, accounts, sessions or Google associations. The extended rehearsal matches the expected upgrade diff, verifies record preservation, and owner-rotates one synthetic plaintext subscription. It restores the archive and decrypts the restored ciphertext with the separate rehearsal key. Missing and incorrect keys fail. Actual production rotation and key recovery remain separately gated. See [webhook security](WEBHOOK_SECURITY.md).
+
+
+## P1.1 additive transaction financial core
+
+Migration `4_transaction_financial_core` adds the denomination and kind enums, normalized PostgreSQL date, a legacy marker, an owner/date index and the contract constraint. The first four migrations are SHA-256-verified in the disposable rehearsal. See [legacy reconciliation](LEGACY_RECONCILIATION.md) for preservation, quiescing incompatible writers and recovery. Production migration remains blocked.
