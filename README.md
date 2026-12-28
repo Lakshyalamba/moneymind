@@ -46,6 +46,6 @@ MoneyMind is built to be modular and highly extensible. Contributors can read th
 - **[Transaction Categorization Mappings](file:///Users/lakshyachoudhary/My%20Projects/moneymind/docs/CATEGORIZATION.md)**: Add rules or strategies for transaction description categorizers.
 - **[Format Importers / Exporters](file:///Users/lakshyachoudhary/My%20Projects/moneymind/docs/IMPORT_EXPORT.md)**: Support alternative CSV/JSON file ingestion.
 - **[Notification Plugs](file:///Users/lakshyachoudhary/My%20Projects/moneymind/docs/NOTIFICATIONS.md)**: Integrate email/SMS warning alerts.
-- **[Webhook Pipelines](file:///Users/lakshyachoudhary/My%20Projects/moneymind/docs/WEBHOOKS.md)**: Dispatch real-time financial triggers to third-party endpoints.
+- **[Webhook Pipelines](docs/engineering/WEBHOOK_SECURITY.md)**: Configure destination safety, v2 signatures, and secret rotation.
 - **[Theme Customization](file:///Users/lakshyachoudhary/My%20Projects/moneymind/docs/THEMES.md)**: Customize Light / Dark styling design tokens.
 

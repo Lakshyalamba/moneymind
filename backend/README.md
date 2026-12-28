@@ -32,6 +32,10 @@ Pass all settings explicitly in the invoking process environment. The seed does 
 - Supply `MONEYMIND_DEMO_PASSWORD` of at least 12 characters for the synthetic login.
 - Run `npm run db:seed` after the disposable database has the expected schema. The command creates `demo@moneymind.invalid` and its sample records in one transaction. An existing account is left intact. The old delete-and-recreate behavior was removed. Use a fresh disposable database if you need a fresh fixture.
 
+## Webhook delivery
+
+Provision the separate WEBHOOK_ENCRYPTION_KEY via secret management before production startup. Enable outbound connectivity only after reviewing the [webhook security and egress requirements](../docs/engineering/WEBHOOK_SECURITY.md). Rotation reissues a v2 secret and clears the owner’s legacy plaintext. Legacy delivery remains quarantined until then.
+
 ## Release and rollback
 
 P0.1B adds the Prisma baseline and a disposable rehearsal for fresh deployment, adoption, drift detection, privileges and restore. For a fresh local schema use reviewed baseline migration SQL through Prisma Migrate on a verified disposable database, following the [migration guide](../docs/engineering/DATABASE_MIGRATIONS.md). The rehearsal command provisions its own isolated databases and removes them afterward.

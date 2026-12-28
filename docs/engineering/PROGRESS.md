@@ -9,7 +9,8 @@
 | P0.2A Token purpose, session rotation and revocation | Implemented and verified on disposable PostgreSQL |
 | P0.2B Browser cookies, CSRF and coordinated recovery | Implemented and verified locally |
 | P0.2C Google OAuth binding and explicit linking | Implemented and verified with a controlled provider |
-| P0.3–P0.4 Webhook containment and dependency hygiene | Pending approval |
+| P0.3 Webhook containment and secret protection | Implemented and verified with mocked network and disposable PostgreSQL |
+| P0.4 Dependency hygiene and security hardening | Pending approval |
 | P1 Financial correctness and reliable ingestion | Pending |
 | P2 Production delivery and verification | Pending |
 | P3 Read-only financial copilot | Pending |
@@ -24,11 +25,12 @@
 |---|---|
 | P0.1B release follow-up | Actual target schema and history, backup evidence, privilege review, and separate deployment approval. The npm release command is blocked. |
 | P0.2C release follow-up | Verify actual Google Cloud client, production HTTPS callback behavior, historical association provenance and gateway log redaction. |
-| P0.3–P0.4 | Webhook destinations and secrets, tracked dependencies, and hosted HTTPS routing and SPA headers. |
+| P0.3 release follow-up | Production DNS and egress policy, proxy routing, separate encryption-key provisioning and owner rotation of legacy subscriptions. |
+| P0.4 | Tracked dependency artifacts, calculator eval, and hosted HTTPS routing and SPA headers. |
 | P1 | Exact money/currency and date constraints, ledger and net-worth semantics, import/CSV validation and atomicity, recurrence races, schedule edge cases and statement reconciliation. |
 | P2 | Durable webhook and notification delivery, monthly alert deduplication, request-triggered jobs, unbounded reads, shared limits, frontend and database test gaps, reproducible CI, observability and recovery. |
 | P3–P5 | AI minimization, grounding, trace and evaluation gaps, forecast/anomaly validity, subscription inference and deterministic simulations. |
-| Required P0 hardening | Replace the SPA calculator eval, verify hosted CSP, and move notification writes and outbound webhook side effects out of budgets and notifications GET routes. |
+| P2 alert scheduling and outbox | Durable delivery, retry scheduling, and scheduled alert evaluation. Budget and notification GETs are now read-only. |
 | P6–P7 | Accessibility, localization, documentation links and unsupported usage claims. |
 
 [AUDIT.md](AUDIT.md) records severity and file evidence. The audit is historical. P0.1A resolved automatic build/start schema changes and startup seeding in the local checkout.
@@ -37,7 +39,7 @@
 
 Keep React/Vite, modular Express and PostgreSQL/Prisma. Use a shared client per process, an outbox and a PostgreSQL worker. Implement the first copilot as read-only and evidence-backed. Require evidence and explicit scope before MCP or approval-bound financial writes.
 
-Planning started on the same clean commit as the audit. Hosting commands, topology and production schema are unverified. An authorized owner must establish those facts before an existing-database migration is scheduled. Decide the legacy currency and timezone policy before the financial backfill. Measure workload and set SLOs before performance and infrastructure choices. P0.3 implementation awaits user approval.
+Planning started on the same clean commit as the audit. Hosting commands, topology and production schema are unverified. An authorized owner must establish those facts before an existing-database migration is scheduled. Decide the legacy currency and timezone policy before the financial backfill. Measure workload and set SLOs before performance and infrastructure choices. P0.4 implementation awaits user approval.
 
 ## Update process
 
@@ -101,3 +103,15 @@ Backend build, Prisma validation, unit-only tests, lint and merchant-rule valida
 `env -i PATH="$PATH" python3 scripts/migration-rehearsal.py --disposable` passed all 62 backend tests with no failures or skips. The fresh deployment, upgrade, drift and restore checks preserved all 19 financial and user fixture records and the existing session and refresh metadata. The before, after and restored financial/user digest for this run was `9203cf362c61a40cb6e77144528ee829e9e63c72ae5b3dbb77a1d9b8dc3df229`. The disposable synthetic dump and restore took 0.048 s and 0.040 s respectively. A separate headless Chrome run intercepted the authorization redirect and supplied a controlled token and UserInfo fixture. It passed invalid-state rejection, existing-email collision, explicit linking, provider-subject sign-in, new-account creation, reload, cookie-only session and logout. No live Google credentials, production database, or hosted environment were used.
 
 Both prior migrations are byte-for-byte intact. The production release command still refuses before opening a datasource. Hosted verification remains pending. P0.2C is uncommitted.
+
+## P0.3 verification
+
+Independently reviewed the full P0.2C snapshot and reran the controlled-provider suite with 62 passing tests, all 10 frontend tests, and the controlled Chrome scenario. The local approved checkpoint is `f4670445dd6f2752e507db538d2479f27f20501d`. No live Google provider was used. The previous migration files remain byte-for-byte unchanged.
+
+P0.3 implements pinned HTTPS, bounded best-effort delivery, AES-GCM secret wrapping and owner rotation, minimized v2 payloads, and explicit alert refresh. See [webhook security and deployment](WEBHOOK_SECURITY.md). Budget and notification GETs are read-only.
+
+In a scratch checkout without dotenv files, backend build, Prisma validation, unit tests, lint and merchant-rule validation exited 0. Backend passed 50 with four database-only skips, lint reported 25 existing warnings, and all 36 mappings passed. Frontend passed ten tests without skips, lint had nine existing warnings and zero errors, and build passed with the existing calculator eval and chunk warnings. Production bootstrap with a synthetic access key and missing webhook key exited 1 before serving. Production migration execution still exits 1 before opening a datasource.
+
+The final disposable PostgreSQL rehearsal passed 66 tests, zero failures and zero skips, with mocked DNS and TLS. An earlier run caught a service return-contract mismatch for cross-user deletion. Restoring null-on-missing fixed it without modifying the existing authorization test. All 19 existing application rows retained their pre-upgrade digest `7748d7c06f1ce8827de15eb793a6e4c3419dc29f900fcf1b3e158ac9cc1e8a2b`. Prior session and OAuth records matched. Both subscription rows survived, and the owner-rotation rehearsal replaced one synthetic plaintext secret in place. Backup and restore preserved the post-rotation snapshot and ciphertext. Recovery succeeded with the separately held key and failed without it or with a different key. Tenant routes remained isolated under both prefixes. Repeated reads produced neither alerts nor outbound attempts, while the explicit POST reached only the synthetic TLS adapter.
+
+No external receiver or hosted egress path was exercised. P0.4 still owns calculator eval and dependency hygiene. Durable delivery and scheduled alerts remain P2 work. P0.3 verification is limited to controlled fixtures and disposable PostgreSQL.

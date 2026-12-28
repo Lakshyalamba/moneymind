@@ -18,6 +18,8 @@ flowchart LR
 
 Authenticated requests now validate purpose-bound access JWTs against PostgreSQL session state. Sign-in creates independent session families, and refresh uses opaque rotating credentials whose digests are persisted. See [authentication](AUTHENTICATION.md) for expiry, parallel refresh and revocation behavior.
 
+Webhook requests now use a direct, validated and pinned TLS path with bounded best-effort dispatch. Legacy credentials are quarantined until rotation. Notification reads are read-only and evaluation is explicit pending scheduled P2 processing. See [webhook security](WEBHOOK_SECURITY.md).
+
 ## Target
 
 ```mermaid

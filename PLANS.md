@@ -28,9 +28,11 @@ P0.2A introduces purpose-bound access credentials and durable session rotation a
 
 ### Required P0 browser and GET hardening
 
-Replace the SPA calculator eval with a bounded arithmetic parser and verify CSP at the hosted SPA origin before rollout. Move durable alert generation and webhook side effects out of budgets and notifications GET routes into explicit authorized operations or a worker. These findings remain open after P0.2C.
+Replace the SPA calculator eval with a bounded arithmetic parser and verify CSP at the hosted SPA origin before rollout. P0.3 moved budget and notification GET side effects to an explicit authenticated refresh action. Scheduled evaluation depends on P2. Calculator eval removal remains required for P0.4.
 
 ### P0.3 — Restricted webhook delivery
+
+P0.3 implements pinned HTTPS delivery, encrypted signing credentials, owner rotation and v2 minimized payloads. See [webhook security](docs/engineering/WEBHOOK_SECURITY.md).
 
 - **Objective and files.** Contain SSRF and protect signing credentials. Review M/webhooks, transaction and notification event emitters, `backend/prisma/schema.prisma` and `docs/WEBHOOKS.md`.
 - **Dependencies, scope and non-goals.** Can begin containment independently. P0.1 precedes secret storage migration. Define an HTTPS destination and egress policy, redirect handling, time and concurrency bounds, secret rotation and minimized versioned fields. Durable dispatch belongs to P2.1.
