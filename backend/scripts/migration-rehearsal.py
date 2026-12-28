@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import tempfile
@@ -158,7 +159,7 @@ class Rehearsal:
             REVOKE ALL ON TABLE "_prisma_migrations" FROM app_runtime, PUBLIC;
         ''', label="grant runtime access to application objects only")
 
-    def rehearse(self):
+    def rehearse(self, *, coverage):
         require(hashlib.sha256(BASELINE.read_bytes()).hexdigest() == BASELINE_SHA256,
                 "The previously approved baseline changed")
 
@@ -372,22 +373,29 @@ class Rehearsal:
         self.grant_runtime("integration")
         self.sql("integration", 'GRANT DELETE ON "User" TO app_runtime;',
                  label="grant user cleanup only in disposable integration database")
-        results = self.run(["npm", "run", "test"], label="npm run test (disposable integration database)",
+        task = "test:coverage" if coverage else "test"
+        results = self.run(["npm", "run", task], label=f"npm run {task} (disposable integration database)",
                            extra_env={"MONEYMIND_TEST_DATABASE_URL": self.url("integration", "app_runtime")})
-        print(results.stdout, end="", flush=True)
+        output = results.stdout
+        for password in self.passwords.values():
+            output = output.replace(password, "[redacted]")
+        print(output, end="", flush=True)
+        require(re.search(r"^# pass [1-9][0-9]*$", output, re.MULTILINE), "No passing tests reported")
+        require(re.search(r"^# skipped 0$", output, re.MULTILINE), "Integration tests were skipped")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--disposable", action="store_true", required=True,
                         help="authorize a new synthetic cluster with no existing target")
-    parser.parse_args()
+    parser.add_argument("--coverage", action="store_true", help="instrument application source during the test suite")
+    args = parser.parse_args()
     # A short path keeps the Unix socket inside PostgreSQL's platform-specific length limit.
     with tempfile.TemporaryDirectory(prefix="mm-p01b-", dir="/tmp") as directory:
         rehearsal = Rehearsal(Path(directory))
         try:
             rehearsal.boot()
-            rehearsal.rehearse()
+            rehearsal.rehearse(coverage=args.coverage)
         finally:
             if (rehearsal.cluster / "postmaster.pid").exists():
                 rehearsal.run(["pg_ctl", "-D", str(rehearsal.cluster), "-m", "fast", "-w", "stop"],

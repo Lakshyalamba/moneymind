@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import express from 'express';
 import { PrismaClient } from '@prisma/client';
 import authRoutes from './modules/auth/authRoutes.js';
@@ -92,6 +93,20 @@ router.get('/openapi.json', (req, res) => {
 
 // GET /api/docs - Serve Swagger-UI HTML page using CDN
 router.get('/docs', (req, res) => {
+  const nonce = randomBytes(18).toString('base64');
+  res.set('Cache-Control', 'no-store');
+  res.set('Content-Security-Policy', [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}' https://cdn.jsdelivr.net`,
+    "script-src-attr 'none'",
+    'style-src https://cdn.jsdelivr.net',
+    "style-src-attr 'unsafe-inline'",
+    "connect-src 'self'",
+    "img-src 'self' data:",
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "form-action 'none'"
+  ].join('; '));
   res.send(`
 <!DOCTYPE html>
 <html lang="en">
@@ -99,15 +114,16 @@ router.get('/docs', (req, res) => {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>MoneyMind API Specs</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui.css" integrity="sha384-z/AtSaOHGn5MJ5auAHXUypohywlIWLBZo1jeGmhdpVIbCnFhxAH92cwdV41oyINc" crossorigin="anonymous" />
 </head>
 <body>
   <div id="swagger-ui"></div>
-  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
-  <script>
+  <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.36.0/swagger-ui-bundle.js" integrity="sha384-fUpRgC19yPykTqzdrUbdAg8NTiu16NEKf9U12J+IJWCg8/1mEI8f2+PEIz60Wyd+" crossorigin="anonymous"></script>
+  <script nonce="${nonce}">
     window.onload = () => {
       window.ui = SwaggerUIBundle({
         url: '/api/openapi.json',
+        validatorUrl: null,
         dom_id: '#swagger-ui',
         deepLinking: true,
         presets: [

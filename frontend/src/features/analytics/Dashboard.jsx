@@ -1,3 +1,4 @@
+import { applyCalculatorKey, calculatorKeyboardKey } from './calculator';
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
@@ -278,19 +279,13 @@ function Dashboard() {
   };
 
   // Calculator Handlers
-  const handleCalcButtonClick = (value) => {
-    if (value === 'C') {
-      setCalcDisplay('');
-    } else if (value === '=') {
-      try {
-        const result = eval(calcDisplay.replace(/×/g, '*').replace(/÷/g, '/'));
-        setCalcDisplay(result.toString());
-      } catch {
-        setCalcDisplay('Error');
-      }
-    } else {
-      setCalcDisplay(calcDisplay + value);
-    }
+  const handleCalcButtonClick = (key) => setCalcDisplay(current => applyCalculatorKey(current, key));
+
+  const handleCalcKeyDown = (event) => {
+    const key = calculatorKeyboardKey(event);
+    if (key === null) return;
+    event.preventDefault();
+    handleCalcButtonClick(key);
   };
 
   // SIP Calculator Handler
@@ -893,7 +888,8 @@ function Dashboard() {
           <div className="tool-card">
             <h3>Calculator</h3>
             <div className="calculator">
-              <input type="text" value={calcDisplay} className="calc-display" readOnly />
+              <input type="text" value={calcDisplay} className="calc-display" aria-label="Calculator expression"
+                onKeyDown={handleCalcKeyDown} readOnly />
               <div className="calc-buttons">
                 <button className="calc-btn clear" onClick={() => handleCalcButtonClick('C')}>C</button>
                 <button className="calc-btn" onClick={() => handleCalcButtonClick('±')}>±</button>

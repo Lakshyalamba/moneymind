@@ -65,7 +65,8 @@ function request(socketPath, url, { method = 'GET', cookie, bearer, body, header
       res.on('data', chunk => { text += chunk; });
       res.on('end', () => {
         try {
-          resolve({ status: res.statusCode, headers: res.headers, body: text ? JSON.parse(text) : null });
+          const isHtml = res.headers['content-type']?.startsWith('text/html');
+          resolve({ status: res.statusCode, headers: res.headers, body: text && !isHtml ? JSON.parse(text) : text || null });
         } catch {
           reject(new Error('Authentication endpoint returned invalid JSON'));
         }
@@ -105,10 +106,11 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
   let serverNumber = 0;
   const start = async () => {
     socketPath = join(temp, 'server-' + ++serverNumber + '.sock');
-    server = spawn(process.execPath, ['src/bootstrap.js'], {
+    server = spawn(process.execPath, ['--import', './src/tests/fixtures/coverageOnExit.mjs', 'src/bootstrap.js'], {
       cwd: backend,
       env: {
         PATH: process.env.PATH,
+        ...(process.env.NODE_V8_COVERAGE && { NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE }),
         NODE_ENV: 'production',
         WEBHOOK_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
         FRONTEND_URL: 'https://money.fixture.invalid',
@@ -174,6 +176,25 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
     return { access, refreshToken };
   };
   await start();
+  await t.test('API and Swagger responses have separate CSPs and nonce isolation', async () => {
+    const spec = await request(socketPath, '/api/openapi.json');
+    assert.equal(spec.status, 200);
+    assert.match(spec.headers['content-security-policy'], /default-src 'none'/);
+    assert.equal(spec.headers['x-content-type-options'], 'nosniff');
+    let previous;
+    for (const path of ['/api/docs', '/api/v1/docs']) {
+      const docs = await request(socketPath, path);
+      assert.equal(docs.status, 200);
+      assert.equal(docs.headers['cache-control'], 'no-store');
+      const policy = docs.headers['content-security-policy'];
+      const nonce = /script-src 'nonce-([A-Za-z0-9+/]+)'/.exec(policy)?.[1];
+      assert.ok(nonce && nonce !== previous);
+      assert.ok(docs.body.includes(`<script nonce="${nonce}">`));
+      assert.ok(!policy.includes("'unsafe-eval'"));
+      previous = nonce;
+    }
+  });
+
   const signup = await post('/api/signup', { body: { email, name: 'Synthetic', password } });
   assert.equal(signup.status, 201);
   const userId = signup.body.user.id;

@@ -20,7 +20,7 @@ const getTestFiles = (dir) => {
 const testFiles = getTestFiles(path.resolve('src/tests'));
 if (testFiles.length === 0) {
   console.log('No test files found.');
-  process.exit(0);
+  process.exit(1);
 }
 
 // Convert absolute paths to relative paths for cleaner output
@@ -30,7 +30,7 @@ console.log(`Running ${relativeTestFiles.length} test files:`);
 console.log(relativeTestFiles.map(f => `  - ${f}`).join('\n'));
 
 const result = spawnSync(process.execPath, [
-  ...process.execArgv,
+  '--test-reporter=tap',
   '--test',
   ...relativeTestFiles
 ], {

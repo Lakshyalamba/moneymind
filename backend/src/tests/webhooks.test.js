@@ -218,10 +218,11 @@ test('Webhook Pipeline - CRUD operations, legacy rotation, tenant routes and rea
   const socket = join(temp, 'api.sock');
   const attempts = join(temp, 'outbound');
   const emails = [];
-  const server = spawn(process.execPath, ['--import', './src/tests/fixtures/webhookNetworkMock.mjs', 'src/bootstrap.js'], {
+  const server = spawn(process.execPath, ['--import', './src/tests/fixtures/webhookNetworkMock.mjs', '--import', './src/tests/fixtures/coverageOnExit.mjs', 'src/bootstrap.js'], {
     cwd: backend, stdio: 'ignore',
     env: {
-      PATH: process.env.PATH, NODE_ENV: 'production', FRONTEND_URL: 'https://app.fixture.invalid',
+      PATH: process.env.PATH,
+      ...(process.env.NODE_V8_COVERAGE && { NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE }), NODE_ENV: 'production', FRONTEND_URL: 'https://app.fixture.invalid',
       MONEYMIND_SKIP_ENV_FILE: '1', DATABASE_URL: process.env.DATABASE_URL, PORT: socket,
       AUTH_ACCESS_TOKEN_KEY: randomBytes(32).toString('hex'), WEBHOOK_ENCRYPTION_KEY: testKey,
       WEBHOOK_TEST_ATTEMPTS: attempts

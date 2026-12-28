@@ -74,10 +74,11 @@ test('Google flow uses actual routes, persistent state and a controlled provider
   const clientSecret = randomBytes(24).toString('hex');
   secrets.push(clientSecret);
   await writeFile(fixtureFile, '{}');
-  const server = spawn(process.execPath, ['--import', './src/tests/fixtures/googleMock.mjs', 'src/bootstrap.js'], {
+  const server = spawn(process.execPath, ['--import', './src/tests/fixtures/googleMock.mjs', '--import', './src/tests/fixtures/coverageOnExit.mjs', 'src/bootstrap.js'], {
     cwd: backend, stdio: ['ignore', 'pipe', 'pipe'],
     env: {
-      PATH: process.env.PATH, NODE_ENV: 'production', FRONTEND_URL: origin, BACKEND_URL: origin,
+      PATH: process.env.PATH,
+      ...(process.env.NODE_V8_COVERAGE && { NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE }), NODE_ENV: 'production', FRONTEND_URL: origin, BACKEND_URL: origin,
       MONEYMIND_SKIP_ENV_FILE: '1', PORT: socket, DATABASE_URL: process.env.DATABASE_URL,
       AUTH_ACCESS_TOKEN_KEY: randomBytes(32).toString('hex'), WEBHOOK_ENCRYPTION_KEY: randomBytes(32).toString('hex'), GOOGLE_CLIENT_ID: 'synthetic-client',
       GOOGLE_CLIENT_SECRET: clientSecret, MONEYMIND_GOOGLE_MOCK_FILE: fixtureFile

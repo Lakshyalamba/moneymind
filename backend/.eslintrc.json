@@ -8,6 +8,9 @@
     "sourceType": "module"
   },
   "rules": {
+    "no-eval": "error",
+    "no-new-func": "error",
+    "no-implied-eval": "error",
     "no-unused-vars": ["warn", { "argsIgnorePattern": "^_" }],
     "no-console": "off",
     "semi": ["error", "always"],
