@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert';
+import { GeminiProvider } from '../modules/ai/providers/GeminiProvider.js';
+import { buildLocalFinancialAdvice, sanitizePII } from '../modules/ai/aiService.js';
+import { chatWithAI } from '../modules/ai/aiController.js';
 import { aiRateLimiter } from '../modules/ai/aiRoutes.js';
 
 // Mock Express request and response to test the rate-limiter middleware
@@ -59,14 +62,33 @@ test('AI Advice Fallback - Clean Context Mapping', () => {
         subscriptions: []
     };
     
-    // Test that fallback triggers clean rule-based responses
-    const normalizedMessage = 'give me saving tips';
-    const balance = financialContextEmpty.currentMonth.savings;
-    
-    const advice = [];
-    if (financialContextEmpty.currentMonth.income === 0) {
-        advice.push('I do not see any financial activity yet. Start by adding your income and usual monthly expenses.');
+    assert.match(buildLocalFinancialAdvice('give me saving tips', financialContextEmpty),
+        /^I do not see any financial activity yet/);
+});
+
+test('AI sanitizes full email local parts and rejects oversized or nonstring questions before database access', async () => {
+    assert.equal(sanitizePII('Contact a.long+tag@example.invalid for details.'), 'Contact [EMAIL] for details.');
+    for (const message of [null, [], {}, ' ', 'a'.repeat(4097)]) {
+        const { res, getStatus } = createMockReqRes('192.0.2.1');
+        await chatWithAI({ body: { message }, user: { userId: 1 } }, res);
+        assert.equal(getStatus(), 400);
     }
-    
-    assert.strictEqual(advice[0], 'I do not see any financial activity yet. Start by adding your income and usual monthly expenses.');
+});
+
+
+test('Gemini failures keep SDK messages and unsolicited model output out of errors and logs', async t => {
+    const provider = new GeminiProvider('synthetic-fixture-key');
+    const log = t.mock.method(console, 'error', () => {});
+    const sdk = t.mock.method(provider.genAI, 'getGenerativeModel', () => ({
+        generateContent: async () => { throw new Error('synthetic private SDK details'); }
+    }));
+    await assert.rejects(provider.generateResponse('fixture'), { message: 'AI request failed' });
+    assert.equal(log.mock.callCount(), 2);
+    assert.ok(log.mock.calls.every(call => call.arguments.length === 1));
+    sdk.mock.restore();
+
+    t.mock.method(provider, 'generateResponse', async () => 'unexpected private model text');
+    await assert.rejects(provider.categorizeTransaction('fixture', ['Food']), {
+        message: 'AI response is not an allowed category.'
+    });
 });

@@ -74,7 +74,7 @@ function request(socketPath, url, { method = 'GET', cookie, bearer, body, header
     });
     req.on('error', reject);
     req.setTimeout(5000, () => req.destroy(new Error('Authentication request timed out')));
-    req.end(body && JSON.stringify(body));
+    req.end(typeof body === 'string' ? body : body && JSON.stringify(body));
   });
 }
 
@@ -195,6 +195,16 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
     }
   });
 
+  await t.test('malformed JSON does not enter application handlers or leak request content', async () => {
+    for (const prefix of ['/api', '/api/v1']) {
+      const response = await request(socketPath, prefix + '/login', {
+        method: 'POST', headers: { Origin: trusted }, body: '{"password":"' + password
+      });
+      assert.equal(response.status, 400);
+      assert.deepEqual(response.body, { error: 'Invalid JSON body' });
+    }
+  });
+
   const signup = await post('/api/signup', { body: { email, name: 'Synthetic', password } });
   assert.equal(signup.status, 201);
   const userId = signup.body.user.id;
@@ -244,6 +254,17 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
         assert.equal((await request(socketPath, prefix + '/unmatched', {
           method, cookie: seed.cookie, headers: { Origin: trusted }
         })).status, 403);
+      }
+      for (const [method, path] of [
+        ['POST', '/auth/google'], ['POST', '/auth/google/link'],
+        ['POST', '/webhooks'], ['POST', '/webhooks/1/rotate'],
+        ['PUT', '/webhooks/1'], ['DELETE', '/webhooks/1']
+      ]) {
+        const response = await request(socketPath, prefix + path, {
+          method, cookie: firstCookies, headers: { Origin: trusted }
+        });
+        assert.equal(response.status, 403);
+        assert.equal(response.body.code, 'CSRF_INVALID');
       }
       for (const action of ['/auth/refresh-token', '/auth/logout']) {
         assert.equal((await send(prefix + action, { cookie: firstCookies, headers: { Origin: trusted } })).status, 403);

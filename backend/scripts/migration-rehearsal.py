@@ -53,7 +53,8 @@ class Rehearsal:
             message = result.stdout + result.stderr
             if command[0] == "pg_ctl" and (self.root / "server.log").exists():
                 message += (self.root / "server.log").read_text()
-            message = message[-4000:]
+            failed_tests = re.findall(r"^\s*not ok .*", result.stdout, re.MULTILINE) if command[0] == "npm" else []
+            message = "\n".join(failed_tests[-15:] + [message[-4000:]])
             for password in self.passwords.values():
                 message = message.replace(password, "[redacted]")
             raise RuntimeError(f"{label}: expected exit {expected}\n{message}")

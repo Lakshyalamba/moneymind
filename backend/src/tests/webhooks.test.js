@@ -71,7 +71,7 @@ function fixtureTransport({ statusCode = 204, responseHeaders = {}, chunks = [],
     });
     return outbound;
   };
-  return { state, connect, request, resolve: publicDNS, connectMs: 25, totalMs: 100 };
+  return { state, connect, request, resolve: publicDNS, connectMs: 1000, totalMs: 5000 };
 }
 
 test('direct TLS pins one approved address, verifies peer and refuses redirects, stale DNS and proxy diversion', async () => {
@@ -109,10 +109,10 @@ test('direct TLS pins one approved address, verifies peer and refuses redirects,
 
 test('transport enforces connect timeout, overall deadline, request and response bounds and cleanup', async () => {
   const slow = fixtureTransport({ wait: true });
-  await assert.rejects(deliverWebhook(url, '{}', {}, slow), { code: 'delivery-connect-timeout' });
+  await assert.rejects(deliverWebhook(url, '{}', {}, { ...slow, connectMs: 25 }), { code: 'delivery-connect-timeout' });
   assert.equal(slow.state.cleaned, 2);
   const deadline = fixtureTransport({ wait: true });
-  await assert.rejects(deliverWebhook(url, '{}', {}, { ...deadline, connectMs: 100, totalMs: 10 }),
+  await assert.rejects(deliverWebhook(url, '{}', {}, { ...deadline, connectMs: 2000, totalMs: 10 }),
     { code: 'delivery-deadline' });
   assert.equal(deadline.state.cleaned, 2);
   const noCall = fixtureTransport();

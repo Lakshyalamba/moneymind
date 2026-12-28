@@ -15,7 +15,7 @@ export function sanitizePII(text) {
   if (typeof text !== 'string') return text;
   
   // Strip emails
-  let clean = text.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[EMAIL]');
+  let clean = text.replace(/(?<![a-zA-Z0-9._%+-])[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[EMAIL]');
   // Strip standard phone numbers (6-15 digits with optional symbols)
   clean = clean.replace(/(\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4,}/g, '[PHONE]');
   
@@ -48,7 +48,6 @@ export function sanitizeFinancialContext(obj) {
 }
 
 export function buildLocalFinancialAdvice(userMessage, financialContext) {
-  const fallback = new FallbackAIProvider();
   // Call synchronous contextual advisor
   // We use this logic directly
   const cur = financialContext.currentMonth;
@@ -129,8 +128,8 @@ INSTRUCTIONS & CONSTRAINTS:
     if (textResponse) {
       return textResponse;
     }
-  } catch (err) {
-    console.error('[aiService]: Provider failed, falling back to local advisor:', err.message);
+  } catch {
+    console.error('[aiService]: Provider failed, falling back to local advisor.');
   }
 
   // Fallback to local advisor if anything failed
