@@ -1,0 +1,93 @@
+# Independent P0 release-readiness review
+
+Review date: 2026-12-28. Baseline: `c42f05daf8f20f2001d9039d3b5572babbc8b566`, plus the uncommitted P0.4 snapshot. The starting index contained 8,499 dependency-only deletions, with 25 modified tracked files and 14 untracked implementation files.
+
+| Decision | Verdict | Basis |
+| --- | --- | --- |
+| Local engineering foundation | **CONDITIONAL PASS** | Clean installs, local security fixes, disposable recovery, and controlled browser checks passed. The local CodeQL gate still reports the custom CSRF middleware. |
+| Begin P1 development | **CONDITIONAL PASS** | With owner approval, use synthetic fixtures and develop P1.1 locally while production blockers remain isolated. |
+| Production release | **BLOCKED** | Historical credential containment, actual database adoption, hosted verification, and CI approval are open. |
+
+## Independent findings and verification
+
+- **CSRF.** CodeQL `js/missing-token-validation` reports the Express cookie parser in `backend/src/index.js` and downstream unsafe handlers. The SARIF includes 57 related handler locations in the baseline. The pinned query recognizes named framework guards and certain direct reads/checks of CSRF-named cookie properties. MoneyMind reads a configurable cookie name and verifies an HMAC using a computed session credential input. Inspection of the query and code supports category C, a modeling limitation. Both route prefixes use CORS, body parsing, cookie parsing and the same guard before all mounted routers. The guard rejects mixed transports, validates exact origins and fetch metadata for cookie mutations, and uses constant-time token comparison. The nonbrowser bearer branch requires absence of cookies and browser origin metadata, and protected handlers still verify the bearer and durable session. Google initiation and linking go through the guard. Its GET callback uses single-use, browser-bound state and S256, with session ownership rechecked for linking. HTTP coverage includes cross-session tokens, browser entry and session operations, Google initiation, webhook mutations, malformed input, and both prefixes.
+- **CodeQL disposition.** The built-in query uses an internal guard-recognition predicate. A data-flow model does not provide an evident hook for classifying this middleware. Replacing the guard with a recognized package would change the signed, session-bound token design and require a separate compatibility review. The gate remains intact and failing. Seek an alert-specific review against the exact finding with the source and integration evidence. [CodeQL rule](https://codeql.github.com/codeql-query-help/javascript/js-missing-token-validation/) · [OWASP CSRF prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
+- **Rate limits and error handling.** Both former per-IP stores accumulated rejected-request timestamps and retained inactive keys indefinitely. A shared bounded fixed window now expires keys, caps active entries and avoids trusting the raw forwarded header. Limits remain process-local. The Express JSON error path could log the raw parser error including body data. AI failures could return exception details, and the general error handler processed raw stack text through a flagged regex. Request errors now return fixed responses and log safe categories only. AI input is typed and bounded before database or provider work. The revised email redactor keeps its tested whole-address behavior and avoids restarting inside the same local part.
+- **Database lifecycle.** Install skips Prisma client postinstall generation during verification. The build invokes the offline allowlisted generator using the active schema and a fixed loopback placeholder. Bootstrap validates keys in production, then starts Express. It has no migration or seed dependency. Demo seeding has explicit environment and disposable-target guards. The release script exits 1 before datasource access. The unchanged migration files passed fresh apply, representative adoption, upgrade, repeat apply, drift detection, restricted DDL and migration-history checks, and socket-only backup/restore. The rehearsal asserted preservation of the original 19 fixture records, per-user totals, session data, OAuth and webhook records, and restored ciphertext and key recovery with synthetic keys.
+- **Authentication and OAuth.** Inspected bcrypt hashing/comparison, allowed token type/purpose/issuer/audience/algorithm and time bounds, validated production keys, refresh entropy and digest-only storage, atomic rotation on the family row, replay revocation, expiry and logout, and tenant boundaries. Chrome verified cookie-only browser sessions, shared refresh locking, cross-tab logout, and removal of legacy token storage. Controlled OAuth verified password-confirmed linking, collision rejection, stable subjects, provider validation, fixed redirects, and standard session issuance. Identity comes from verified UserInfo. ID-token and OIDC nonce validation are outside this flow.
+- **Webhooks.** Reviewed canonical HTTPS and port policy, mixed DNS rejection, address normalization and pinning, authorized TLS and hostname checking, native HTTP parsing, limits and cleanup, no redirects or default proxy agent, AES-GCM with row binding, legacy quarantine and rotation, minimized HMAC-signed payloads and tenant-scoped operations. Tests use controlled DNS, connection and delivery fixtures. Public receiver interoperability and hosted egress remain pending.
+- **Frontend and dependencies.** Built artifacts prove lazy feature chunks and enforce matching SPA host configurations without dynamic script evaluation. Chrome exercised the calculator, Google navigation and protected routes under the local policy. Entry and Dashboard chunks measured 262.33 kB and 393.83 kB in the Vite report. Page-load performance was outside this check. Clean Node 22.23.1/npm 10.9.8 installs reproduced all required generated clients and outputs. Staged deletions were confined to 1,255 backend plus 7,244 frontend dependency files. Source, migrations and local dependency directories were preserved. npm audits returned zero known entries on the review date.
+
+## Risk register
+
+| Severity | Risk and affected component | Evidence and impact | Owner and remediation | Release block / status |
+| --- | --- | --- | --- | --- |
+| Critical | Historical PostgreSQL credentials | External credential-bearing backend dotenv revisions remain reachable. Data access depends on the exposed roles and credential validity. | Repository, database and security owners. Follow the [incident runbook](CREDENTIAL_INCIDENT.md). | Yes. Open. |
+| High | Actual migration adoption and recovery | Representative adoption and restore passed. Target catalog, privileges, backups and recovery objectives are unverified. | Database/release owners. Compare actual schema and history, rehearse recovery and obtain release approval. | Yes. Release command blocked. |
+| High | Hosted HTTPS, same-origin proxy and SPA CSP | Local Chrome passed. Hosted cookie, proxy, headers and redirect behavior can differ. | Deploy owner. Verify staging transport, report-only CSP, then hosted enforcement and navigation. | Yes. Hosted pending. |
+| High | CodeQL CSRF error | Modeling limitation supported by source and route tests. The configured error gate fails. | Security/CI owner. Review exact alert and evidence against approved CI policy. | Yes. Local gate open. |
+| High | Hosted workflow and branch protection | Pinned local workflow and actionlint passed. GitHub execution and required checks are unverified. | Repository owner. Review actual runs and approve required checks. | Yes. Hosted pending. |
+| High | Hosted webhook egress | The transport’s pinning and rejection paths passed controlled fixtures. Hosting routes, DNS and egress policy are unverified. | Platform owner. Verify egress restrictions and hosted behavior before enabling webhooks. | Yes for enabling webhooks. Pending. |
+| High | Webhook encryption key recovery | Synthetic restore required the correct key and rejected absent and wrong keys. Hosted key custody and recovery are unverified. | Platform/security owners. Test approved secret-store recovery and rotation. | Yes for enabling webhooks. Pending. |
+| High | Legacy Google identity provenance | Historical subjects may have been linked by email only. New links require password proof. | Identity/security owners. Review provenance and plan owner-confirmed re-verification. | Yes for live Google. Pending. |
+| Medium | Live Google OAuth | Controlled provider passed. Cloud settings, HTTPS callback and real consent behavior need verification. | Identity/deploy owners. Verify in authorized staging before enabling Google OAuth. | Yes for live Google. Pending. |
+| Medium | Real public TLS receiver verification | Controlled peer and certificate checks support the implementation. Real certificate chains and receiver behavior are unverified. | Platform owner. Run an authorized public receiver smoke test. | Yes for enabling webhooks. Pending. |
+| Medium | Rate limiting and remaining CodeQL warnings | Bounded process-local budgets passed. NAT, replicas, per-account abuse and expensive reads remain concerns. | Platform/auth owners. Verify edge identity and throttles before release. Add shared limits and bounded reads in P2.2. | Conditional on verified ingress controls. |
+| Medium | Best-effort webhook delivery | Bounded dispatch exists. No durable queue, retries or delivery guarantee. | Delivery owner. Document behavior and implement the P2.1 outbox. | Blocks a durable delivery claim. P2.1 pending. |
+| Medium | Backend coverage and copied logic tests | Integration coverage exercises core auth and webhook paths. Financial math and some copied fixtures still need real module tests. | Backend owners. Target touched-module regressions and commercial rules in P1/P2. | Blocks affected changes lacking regression evidence. |
+| Low | Remaining lint warnings and scanner test warning | Backend and frontend lint pass with existing warnings. The webhook substring match is a test assertion for log redaction. | Module owners. Triage warnings with affected changes. | No. Tracked. |
+
+## P1.1 entry proposal
+
+After approval, define decimal scale, bounds, supported currency semantics, date-only versus instant contracts, allowed enums, and the legacy currency/timezone policy. Build shared validators and exact serialization around the first transaction slice. Rehearse additive schema change, deterministic backfill, quarantine of ambiguous records, exact owner/currency reconciliation, and rollback on disposable fixtures. Follow with budgets, goals, recurrence and analytics validation. Exclude live backfill, FX conversion, account transfers and scheduling from P1.1.
+
+## Baseline CodeQL warning inventory
+
+Each line below accounts for one baseline SARIF result. Repeated numbers denote separate results at the same route. All are SARIF warning level.
+
+| Rule | Component and lines | Count | Relevance, disposition, owner |
+| --- | --- | ---: | --- |
+| `js/incomplete-url-substring-sanitization` | `backend/src/tests/webhooks.test.js` at 193 | 1 | Security score 7.8. Test-only check that logs omit a known fixture URL. Production destination authorization uses parsed URLs and resolved addresses. Keep the regression assertion. Webhook owner. |
+| `js/missing-rate-limiting` | `backend/src/index.js` at 58 | 1 | Security score 7.5. Custom global guard runs before these handlers. Verified memory-growth defect fixed locally. Shared and per-account limits remain with platform/auth in P2.2. |
+| `js/missing-rate-limiting` | `backend/src/modules/ai/aiRoutes.js` at 34 | 1 | Security score 7.5. Custom global guard runs before these handlers. Verified memory-growth defect fixed locally. Shared and per-account limits remain with platform/auth in P2.2. |
+| `js/missing-rate-limiting` | `backend/src/modules/analytics/analyticsRoutes.js` at 7, 8, 9 | 3 | Security score 7.5. Custom global guard runs before these handlers. Verified memory-growth defect fixed locally. Shared and per-account limits remain with platform/auth in P2.2. |
+| `js/missing-rate-limiting` | `backend/src/modules/auth/authRoutes.js` at 23, 24, 24, 34, 37, 38 | 6 | Security score 7.5. Custom global guard runs before these handlers. Verified memory-growth defect fixed locally. Shared and per-account limits remain with platform/auth in P2.2. |
+| `js/missing-rate-limiting` | `backend/src/modules/budgets/budgetsRoutes.js` at 13, 14, 15 | 3 | Security score 7.5. Custom global guard runs before these handlers. Verified memory-growth defect fixed locally. Shared and per-account limits remain with platform/auth in P2.2. |
+| `js/missing-rate-limiting` | `backend/src/modules/goals/goalsRoutes.js` at 19, 20, 21, 22 | 4 | Security score 7.5. Custom global guard runs before these handlers. Verified memory-growth defect fixed locally. Shared and per-account limits remain with platform/auth in P2.2. |
+| `js/missing-rate-limiting` | `backend/src/modules/notifications/notificationsRoutes.js` at 7, 8, 9, 10, 11, 12 | 6 | Security score 7.5. Custom global guard runs before these handlers. Verified memory-growth defect fixed locally. Shared and per-account limits remain with platform/auth in P2.2. |
+| `js/missing-rate-limiting` | `backend/src/modules/subscriptions/subscriptionsRoutes.js` at 7, 8, 9, 10, 11 | 5 | Security score 7.5. Custom global guard runs before these handlers. Verified memory-growth defect fixed locally. Shared and per-account limits remain with platform/auth in P2.2. |
+| `js/missing-rate-limiting` | `backend/src/modules/transactions/transactionsRoutes.js` at 20, 21, 22, 23, 24, 25, 26 | 7 | Security score 7.5. Custom global guard runs before these handlers. Verified memory-growth defect fixed locally. Shared and per-account limits remain with platform/auth in P2.2. |
+| `js/missing-rate-limiting` | `backend/src/modules/webhooks/webhookRoutes.js` at 7, 8, 9, 10, 11 | 5 | Security score 7.5. Custom global guard runs before these handlers. Verified memory-growth defect fixed locally. Shared and per-account limits remain with platform/auth in P2.2. |
+| `js/polynomial-redos` | `backend/src/modules/ai/aiService.js` at 18 | 1 | Security score 7.5. Advisor input flowed to an unbounded search. Bound request size and stop repeated scanning within local parts. AI owner retains context-volume review for P3. |
+| `js/polynomial-redos` | `backend/src/shared/errors/handler.js` at 12 | 1 | Security score 7.5. Error text flowed to the redactor. Removed the regex and raw diagnostic content from this logging path. Backend owner verified fixed output. |
+
+## Reproducible local regression evidence
+
+Both `npm ci --no-audit --no-fund` commands exited 0 with Node 22.23.1/npm 10.9.8. The backend install set `PRISMA_SKIP_POSTINSTALL_GENERATE=true`. Separate `npm audit --json` runs exited 0 in both projects on 2026-12-28. Build and test commands ran without private dotenv files, with the application environment cleared for backend execution.
+
+| Command | Exit | Result |
+| --- | ---: | --- |
+| Backend `npm run build`, `npm run prisma:validate`, `npm run validate:merchant-rules` | 0 each | Generated Prisma Client, validated schema and 36 mappings |
+| Backend `npm run test:coverage` | 0 | 52 passed, 5 database-only skips, 0 failed |
+| Backend `python3 scripts/migration-rehearsal.py --disposable --coverage` | 0 | 71 passed, 0 skips, 0 failed on PostgreSQL 18.6 and 16.15 |
+| Frontend `npm test`, `npm run test:coverage`, `npm run test:calculator` | 0 each | 14 passed including 4 calculator tests |
+| Both `npm run lint` commands | 0 each | Backend 21 warnings, frontend 9, zero errors |
+| Frontend `npm run build`, `node scripts/check-build.mjs` | 0 each | Verified built assets and SPA headers |
+| Controlled `python3 ../browser-e2e-db.py` and `python3 ../oauth-browser-db.py` in scratch backend | 0 each | Login, signup, cross-tab refresh and logout, browser CSRF rejection, mock Google linking, calculator, and local enforced CSP |
+| `gitleaks dir --config .gitleaks.toml --redact=100 --no-banner` and `gitleaks git --config .gitleaks.toml --log-opts=--all --redact=100 --no-banner .` | 0 / 1 | Current tree clean under scanner rules. History findings open |
+| CodeQL 2.27.7 JS/TS extraction/analysis and `python3 .github/scripts/check-codeql.py <sarif-dir>` | 0 / 1 | 42 warnings and one error. Both baseline regex alerts cleared. Custom CSRF error still present. |
+| `actionlint .github/workflows/ci.yml`, `git diff --check`, `git diff --cached --check` | 0 each | Workflow syntax and patch checks passed |
+| `npm run db:migrate:deploy` | 1 | Expected production refusal before database access |
+
+An initial PostgreSQL 16 repeat reached the tests and exited 1, but the coverage tail hid the failing test name. The fixture margins now separate intentional timeout cases from ordinary I/O scheduling. The rehearsal reports failed TAP names ahead of the coverage tail. The final repeats passed on both versions.
+
+The prior reduction from 50 to 48 database-free passes came entirely from replacing two copied notification tests with one real database-backed test. Database-only skips increased from 4 to 5. The independent baseline reproduced 66 integration passes and 14 frontend passes. The review replaced a copied AI fallback test with the actual service, retained the original security assertions, and added four database-free tests and one HTTP integration case. No unexpected skips were observed. Remaining copied fixtures cover parts of analytics, recurring logic, anomalies, and arithmetic. Replace those alongside P1 domain edits.
+
+| Coverage scope | Lines / statements | Branches | Functions |
+| --- | ---: | ---: | ---: |
+| Backend database-free, c8 all application JS | 28.32% / 28.32% | 71.77% | 35.42% |
+| Backend with real HTTP and PostgreSQL, c8 all application JS | 58.01% / 58.01% | 78.14% | 65.33% |
+| Frontend loaded JavaScript, Node V8 | 88.53% / — | 83.06% | 70.59% |
+| Calculator | 98.23% / — | 92.96% | 100% |
+
+Backend coverage includes unloaded application JS files and actual spawned API processes, excluding tests, migrations, offline scripts and generated dependencies. Frontend coverage excludes unloaded modules and browser JSX. Maintain the calculator gate and the observed integration baseline for sensitive branches. Target remaining exception handling in browser security, refresh-token misses, and DNS/TLS cleanup in webhook transport. Measure gains per critical module as real tests land and keep global coverage descriptive.

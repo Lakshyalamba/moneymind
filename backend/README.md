@@ -1,6 +1,6 @@
 # Backend lifecycle
 
-Run commands from `backend/`.
+Use Node and npm from the [dependency guide](../docs/engineering/DEPENDENCIES.md). Run backend commands from `backend/`. For a clean install use `PRISMA_SKIP_POSTINSTALL_GENERATE=true npm ci`, then explicitly run `npm run build`.
 
 | Command | Purpose |
 |---|---|
@@ -13,9 +13,11 @@ Run commands from `backend/`.
 | `npm run db:migrate:deploy` | Release entry point. Exits before database access until production adoption and release prerequisites are separately verified and approved. |
 | `npm run db:seed` | Create an optional synthetic demo account on a dedicated local database, subject to the guards below. |
 
-Prisma 5 reads dotenv independently of the app. The offline wrapper supplies a fixed loopback placeholder in its child environment, so an existing dotenv value cannot become the datasource URL for build or schema validation. The wrapper allows only generate and validate. Generation requires locally available Prisma engines for the configured targets. For isolated verification use a scratch copy containing source and installed dependencies, with no dotenv files or production environment variables. Generated output in that copy leaves the checkout's tracked Prisma artifacts untouched.
+Prisma 5 reads dotenv independently of the app. The offline wrapper supplies a fixed loopback placeholder in its child environment, so an existing dotenv value cannot become the datasource URL for build or schema validation. The wrapper allows only generate and validate. Generation requires locally available Prisma engines for the configured targets. For isolated verification use a scratch copy containing source and installed dependencies, with no dotenv files or production environment variables. Generated clients and dependencies are ignored by Git.
 
 On normal startup and local development the app loads `backend/.env` with process environment values taking precedence, including empty values. Set `MONEYMIND_SKIP_ENV_FILE=1` in the process environment to bypass app dotenv loading. The test runner sets that flag and `NODE_ENV=test`, blanks provider credentials, and ignores runtime `DATABASE_URL`. Database suites skip by default. To run them, explicitly supply `MONEYMIND_TEST_DATABASE_URL` for a verified disposable PostgreSQL instance provisioned with the expected schema. Those suites delete and recreate synthetic test records. Keep this setting out of normal runtime configuration.
+
+Run `npm run test:coverage` for source coverage, or use `python3 scripts/migration-rehearsal.py --disposable --coverage` for database and HTTP coverage using disposable fixtures. See the [CI gates](../docs/engineering/CI_QUALITY_GATES.md) for scope.
 
 ## Authentication setup
 

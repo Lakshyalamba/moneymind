@@ -1,6 +1,6 @@
 # MoneyMind 2.0 implementation plan
 
-Implementation is pending approval. Work in dependency order P0 through P7. Independent work inside a phase can proceed once its listed prerequisites are met and its scope is approved. Validate migrations on disposable synthetic PostgreSQL. Preserve audited evidence and record phase outcomes in [PROGRESS.md](docs/engineering/PROGRESS.md).
+Work under the latest approved phase scope. Work in dependency order P0 through P7. Independent work inside a phase can proceed once its listed prerequisites are met and its scope is approved. Validate migrations on disposable synthetic PostgreSQL. Preserve audited evidence and record phase outcomes in [PROGRESS.md](docs/engineering/PROGRESS.md).
 
 Path keys used below refer to existing directories. B is `backend/src/`, M is `backend/src/modules/`, and F is `frontend/src/`. Each PR boundary is a proposed review unit. Where schema and application compatibility require staged changes, land the expansion and compatibility code before switching reads or enforcing constraints.
 
@@ -28,7 +28,7 @@ P0.2A introduces purpose-bound access credentials and durable session rotation a
 
 ### Required P0 browser and GET hardening
 
-Replace the SPA calculator eval with a bounded arithmetic parser and verify CSP at the hosted SPA origin before rollout. P0.3 moved budget and notification GET side effects to an explicit authenticated refresh action. Scheduled evaluation depends on P2. Calculator eval removal remains required for P0.4.
+P0.4 replaced calculator evaluation with a bounded arithmetic parser. Verify CSP at the hosted SPA origin before rollout. P0.3 moved budget and notification GET side effects to an explicit authenticated refresh action. Scheduled evaluation depends on P2. See [CSP and calculator policy](docs/engineering/SECURITY_HARDENING.md).
 
 ### P0.3 — Restricted webhook delivery
 
@@ -42,11 +42,17 @@ P0.3 implements pinned HTTPS delivery, encrypted signing credentials, owner rota
 
 ### P0.4 — Dependency and test environment hygiene
 
+P0.4 defines reproducible installs and [CI quality gates](docs/engineering/CI_QUALITY_GATES.md), including disposable integration coverage, dependency audits and source scanning. Complete an independent P0 review before P1 implementation. Hosted verification and release approval remain separate gates.
+
 - **Objective and files.** Produce repeatable clean checkouts. Review package manifests and lockfiles, both tracked dependency trees, `.gitignore`, B/loadEnv.js, `backend/run-tests.js`, tests and CI.
 - **Dependencies, scope and non-goals.** Coordinate with P0.1 build changes. Untrack generated and dependency artifacts, pin supported runtime, use lockfile installation, generate Prisma from the source schema, and require explicit disposable test configuration. Major framework migrations are deferred.
 - **Security and financial correctness.** Prevent local or production credentials from entering test processes. Ensure schema fixtures represent the same financial constraints as the generated client.
 - **Tests and acceptance.** Clean checkout installs from locks and produces all source-schema Prisma delegates. Zero tracked dependency-tree files. Database tests refuse unsafe configuration before writes. CI reports actual skips and coverage runs.
 - **Migration, rollback and PRs.** Separate index cleanup from test-environment guards and advisory-driven version updates. No schema changes. Roll back dependency versions through lockfiles and rebuild artifacts.
+
+### Independent P0 acceptance
+
+Local engineering and P1 development received a conditional pass for synthetic work after owner approval. Production release remains blocked on historical credential containment, actual database adoption, hosted endpoints and branch checks, and triage of the CodeQL CSRF finding. Keep the production migration guard in place. See the [release readiness review](docs/engineering/RELEASE_READINESS.md) and [credential incident runbook](docs/engineering/CREDENTIAL_INCIDENT.md).
 
 ## P1 — Financial correctness and reliable ingestion
 

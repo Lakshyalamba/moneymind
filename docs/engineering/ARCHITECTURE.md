@@ -20,6 +20,8 @@ Authenticated requests now validate purpose-bound access JWTs against PostgreSQL
 
 Webhook requests now use a direct, validated and pinned TLS path with bounded best-effort dispatch. Legacy credentials are quarantined until rotation. Notification reads are read-only and evaluation is explicit pending scheduled P2 processing. See [webhook security](WEBHOOK_SECURITY.md).
 
+P0.4 uses a bounded parser for the dashboard calculator and loads protected feature routes on demand. The SPA requires same-origin API routing and host-level CSP. Express uses a restrictive default with a nonce policy for Swagger HTML. See the [security policy](SECURITY_HARDENING.md) and [CI quality gates](CI_QUALITY_GATES.md).
+
 ## Target
 
 ```mermaid

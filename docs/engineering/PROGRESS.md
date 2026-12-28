@@ -10,8 +10,9 @@
 | P0.2B Browser cookies, CSRF and coordinated recovery | Implemented and verified locally |
 | P0.2C Google OAuth binding and explicit linking | Implemented and verified with a controlled provider |
 | P0.3 Webhook containment and secret protection | Implemented and verified with mocked network and disposable PostgreSQL |
-| P0.4 Dependency hygiene and security hardening | Pending approval |
-| P1 Financial correctness and reliable ingestion | Pending |
+| P0.4 Dependency hygiene and security hardening | Implemented locally. Hosted verification and independent review pending |
+| Independent P0 review | Conditional local pass. Production blocked |
+| P1 Financial correctness and reliable ingestion | Pending owner approval |
 | P2 Production delivery and verification | Pending |
 | P3 Read-only financial copilot | Pending |
 | P4 Predictive financial intelligence | Pending |
@@ -39,7 +40,7 @@
 
 Keep React/Vite, modular Express and PostgreSQL/Prisma. Use a shared client per process, an outbox and a PostgreSQL worker. Implement the first copilot as read-only and evidence-backed. Require evidence and explicit scope before MCP or approval-bound financial writes.
 
-Planning started on the same clean commit as the audit. Hosting commands, topology and production schema are unverified. An authorized owner must establish those facts before an existing-database migration is scheduled. Decide the legacy currency and timezone policy before the financial backfill. Measure workload and set SLOs before performance and infrastructure choices. P0.4 implementation awaits user approval.
+Planning started on the same clean commit as the audit. Hosting commands, topology and production schema are unverified. An authorized owner must establish those facts before an existing-database migration is scheduled. Decide the legacy currency and timezone policy before the financial backfill. Measure workload and set SLOs before performance and infrastructure choices. See the P0.4 section for the subsequent implementation and verification scope.
 
 ## Update process
 
@@ -115,3 +116,44 @@ In a scratch checkout without dotenv files, backend build, Prisma validation, un
 The final disposable PostgreSQL rehearsal passed 66 tests, zero failures and zero skips, with mocked DNS and TLS. An earlier run caught a service return-contract mismatch for cross-user deletion. Restoring null-on-missing fixed it without modifying the existing authorization test. All 19 existing application rows retained their pre-upgrade digest `7748d7c06f1ce8827de15eb793a6e4c3419dc29f900fcf1b3e158ac9cc1e8a2b`. Prior session and OAuth records matched. Both subscription rows survived, and the owner-rotation rehearsal replaced one synthetic plaintext secret in place. Backup and restore preserved the post-rotation snapshot and ciphertext. Recovery succeeded with the separately held key and failed without it or with a different key. Tenant routes remained isolated under both prefixes. Repeated reads produced neither alerts nor outbound attempts, while the explicit POST reached only the synthetic TLS adapter.
 
 No external receiver or hosted egress path was exercised. P0.4 still owns calculator eval and dependency hygiene. Durable delivery and scheduled alerts remain P2 work. P0.3 verification is limited to controlled fixtures and disposable PostgreSQL.
+
+## P0.4 verification
+
+The independent P0.3 review checked the destination policy, DNS answer classification, IPv4-mapped address handling, pinned connections, TLS peer identity, redirect and proxy behavior, delivery limits, AES-GCM metadata binding, legacy quarantine and rotation, signing, tenant ownership and read-only GETs. The checkpoint at `c42f05daf8f20f2001d9039d3b5572babbc8b566` already includes P0.3 in five commits. The same source passed 66 cases in disposable PostgreSQL with injected network behavior and synthetic data. The review found no reason to block P0.4. Hosted egress remains a separate test.
+
+| Measurement | Baseline at checkpoint | P0.4 |
+| --- | --- | --- |
+| Backend without PostgreSQL | 54 total, 50 passed, 4 skipped | 53 total, 48 passed, 5 skipped |
+| Backend with disposable PostgreSQL | 66 passed, 0 skipped | 66 passed, 0 skipped on PostgreSQL 18.6 and 16.15 |
+| Frontend module tests | 10 passed | 14 passed, including 4 calculator cases |
+| Lint | Backend 25 warnings and frontend 9, both zero errors | Backend 25 warnings and frontend 9, both zero errors |
+| Vite JS entry (uncompressed / gzip) | 815.92 / 218.11 kB | 262.33 / 85.62 kB |
+| Largest lazy chunk | None | Dashboard 393.83 / 113.48 kB |
+| Build warnings | Eval and chunk size | Neither warning emitted |
+| Tracked dependency files | 8,499 | 0 |
+
+The gzip figures are the reports from the two Vite versions in the same Node 22 local build environment. They describe artifact bytes and route loading, without a browser performance claim. Local Chrome rendered the strict-CSP Vite output, calculator keyboard controls, and controlled Google sign-in, linking and logout through the real API with socket-only disposable PostgreSQL. Chrome reported no CSP violations in the exercised flows. The API smoke tests checked JSON and Swagger CSP headers, nonce matching and independent responses. Host proxy routing, HTTPS, live Google integration and full hosted browser journeys are pending.
+
+The old backend coverage wrapper measured 50.73% lines, 83.21% branches and 67.51% functions in a database-free run. Its denominator included executed test and dependency files and omitted unloaded modules. Treat those figures as dated evidence. The backend now counts all application files, including unexecuted modules.
+
+| Coverage run | Statements | Lines | Branches | Functions |
+| --- | ---: | ---: | ---: | ---: |
+| Backend without PostgreSQL | 25.92% | 25.92% | 71.97% | 30.63% |
+| Backend with disposable PostgreSQL | 56.02% | 56.02% | 78.67% | 61.50% |
+| Frontend loaded JavaScript modules | — | 88.53% | 83.06% | 70.59% |
+| Calculator | — | 98.23% | 92.96% | 100% |
+
+The [dependency guide](DEPENDENCIES.md) records the advisory inventory and runtime pins. See the [CI gates](CI_QUALITY_GATES.md) for coverage commands and exclusions, and the [security policy](SECURITY_HARDENING.md) for deployment requirements. Build, schema validation, merchant rules (36 mappings), both suites and production artifact validation exited 0. The production migration entry point exited 1 with its refusal before database access. An additional Linux ARM64 rehearsal on PostgreSQL 16.15 matched the local PostgreSQL 18.6 test counts and coverage. No release actions or migration edits were part of P0.4.
+
+Gitleaks returned no matches on the current source, PR commit range, archived dependency trees, generated Prisma Client or built SPA. Default rules alone found no history matches. A targeted dotenv review identified historical credential-bearing external PostgreSQL URLs in removed `backend/.env` revisions. The values were left untested and are excluded from this report. See the [redacted remediation plan](SECURITY_HARDENING.md#historical-credential-exposure).
+
+Local CodeQL scanned 96 JS/TS files in a network-disabled Linux container and reported 44 warnings and one error. It flagged the custom CSRF middleware at the Express cookie-parser boundary. Source inspection confirms the session-bound middleware is mounted on both prefixes before the routes. Integration tests exercised missing, invalid and cross-session tokens and origin rejection. The error remains visible in the gate for independent triage. Other static findings include per-route rate-limit warnings from the global in-memory limiter model, and existing regex notices. Hosted job results remain pending.
+
+The independent P0 review should verify the complete patch and staged dependency removals, the CI result on the proposed commit when publication is authorized, and the target deployment controls for HTTPS, same-origin proxy, egress, backups and migrations before production approval.
+
+
+## Independent P0 review
+
+The reviewed branch began at `c42f05daf8f20f2001d9039d3b5572babbc8b566`. The independent rerun reproduced the P0.4 baseline of 66 backend integration cases and 14 frontend cases passing, with 48 database-free backend cases passing and 5 skipped. The review contained throttling state, removed raw request and provider exception disclosure from the affected paths, bounded advisor input, and added HTTP checks on both API prefixes. Production migrations remain blocked.
+
+The [release readiness review](RELEASE_READINESS.md) records exact regression results, scanner findings, ownership and recommended P1.1 scope. Historical credential exposure remains open under the [credential incident runbook](CREDENTIAL_INCIDENT.md). Local P0 and P1 development received a conditional pass. Production release is blocked. P1 implementation awaits approval.
