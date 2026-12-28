@@ -40,11 +40,11 @@ export class InAppProvider extends NotificationProvider {
 
       // Dispatch Webhooks on specific new notifications
       if (type === 'budget_exceeded') {
-        await dispatchEvent(userId, 'budget.exceeded', { title, message });
+        void dispatchEvent(userId, 'budget.exceeded');
       } else if (type === 'goal_milestone' && refId && refId.endsWith('-100')) {
-        await dispatchEvent(userId, 'goal.completed', { title, message });
+        void dispatchEvent(userId, 'goal.completed');
       } else if (type === 'upcoming_subscription') {
-        await dispatchEvent(userId, 'subscription.upcoming', { title, message });
+        void dispatchEvent(userId, 'subscription.upcoming');
       }
 
       return true;

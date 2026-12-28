@@ -164,7 +164,7 @@ export const createTransaction = async (userId, txData) => {
   }
 
   const result = { ...transaction, amount: parseFloat(transaction.amount) };
-  await dispatchEvent(userId, 'transaction.created', result);
+  void dispatchEvent(userId, 'transaction.created', { id: result.id });
   return result;
 };
 
@@ -209,7 +209,7 @@ export const updateTransaction = async (transactionId, userId, txData) => {
   });
 
   const result = { ...updated, amount: parseFloat(updated.amount) };
-  await dispatchEvent(userId, 'transaction.updated', result);
+  void dispatchEvent(userId, 'transaction.updated', { id: result.id });
   return result;
 };
 
@@ -223,7 +223,7 @@ export const deleteTransaction = async (transactionId, userId) => {
   const deleted = await prisma.transaction.delete({
     where: { id: existing.id }
   });
-  await dispatchEvent(userId, 'transaction.deleted', { id: existing.id });
+  void dispatchEvent(userId, 'transaction.deleted', { id: existing.id });
   return deleted;
 };
 

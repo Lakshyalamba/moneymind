@@ -1,14 +1,10 @@
 import * as budgetsService from './budgetsService.js';
-import { checkAndGenerateAlerts } from '../notifications/notificationsService.js';
 import { handleRouteError } from '../../shared/errors/handler.js';
 
 export const getBudgets = async (req, res) => {
   try {
     const userId = req.user.userId;
     const formatted = await budgetsService.fetchBudgetsWithForecast(userId);
-
-    // Fire alert checks in background
-    checkAndGenerateAlerts(userId).catch(e => console.error('Alert engine failed:', e.message));
 
     res.json(formatted);
   } catch (error) {

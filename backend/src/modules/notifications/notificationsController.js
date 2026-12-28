@@ -10,6 +10,15 @@ export const getNotifications = async (req, res) => {
   }
 };
 
+export const refreshNotifications = async (req, res) => {
+  try {
+    await notificationsService.checkAndGenerateAlerts(req.user.userId);
+    return getNotifications(req, res);
+  } catch (error) {
+    return handleRouteError(res, error, 'Notifications refresh');
+  }
+};
+
 export const markRead = async (req, res) => {
   try {
     const updated = await notificationsService.markAsRead(req.params.id, req.user.userId);
