@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { FaArrowUp, FaArrowDown, FaCheck, FaCalendar, FaTag, FaPencilAlt } from 'react-icons/fa';
 import { apiRequest, API_BASE_URL } from '../../utils/auth';
 import '../../styles/addTransaction.css';
+import { formatTransactionMoney, transactionCurrencies } from '../../utils/transactionMoney';
 
 const EXPENSE_CATEGORIES = ['Food', 'Transport', 'Shopping', 'Bills', 'Entertainment', 'Healthcare', 'Education', 'Rent', 'Utilities', 'Other'];
 const INCOME_CATEGORIES = ['Salary', 'Freelance', 'Business', 'Investment', 'Rental', 'Gift', 'Refund', 'Other'];
@@ -14,6 +15,7 @@ function AddTransaction() {
   const [errors, setErrors] = useState({});
   const [formData, setFormData] = useState({
     amount: '',
+    currency: 'INR',
     type: 'expense',
     category: '',
     date: new Date().toISOString().split('T')[0],
@@ -39,7 +41,7 @@ function AddTransaction() {
       date = today;
     } else if (preset === 'yesterday') {
       date = new Date(today);
-      date.setDate(date.getDate() - 1);
+      date.setUTCDate(date.getUTCDate() - 1);
     } else {
       date = today;
     }
@@ -48,7 +50,7 @@ function AddTransaction() {
 
   const validate = () => {
     const errs = {};
-    if (!formData.amount || parseFloat(formData.amount) <= 0) errs.amount = 'Enter a valid amount';
+    if (!(formData.currency === 'JPY' ? /^\d{1,8}$/ : /^\d{1,8}(?:\.\d{1,2})?$/).test(formData.amount) || !/[1-9]/.test(formData.amount)) errs.amount = 'Enter a positive amount at the supported currency precision';
     if (!formData.category.trim()) errs.category = 'Select or enter a category';
     if (!formData.date) errs.date = 'Select a date';
     setErrors(errs);
@@ -73,7 +75,7 @@ function AddTransaction() {
         navigate('/login');
       } else {
         const data = await response.json().catch(() => ({}));
-        setErrors({ form: data.error || 'Failed to add transaction' });
+        setErrors({ [data.field || 'form']: data.error || 'Failed to add transaction' });
       }
     } catch (error) {
       setErrors({ form: 'Error adding transaction' });
@@ -83,7 +85,7 @@ function AddTransaction() {
   };
 
   const formattedAmount = formData.amount
-    ? `₹${parseFloat(formData.amount || 0).toLocaleString('en-IN')}`
+    ? formatTransactionMoney(formData.amount, formData.currency)
     : '';
 
   return (
@@ -127,17 +129,17 @@ function AddTransaction() {
                   <FaTag className="at-field-icon" /> Amount
                 </label>
                 <div className="at-amount-wrap">
-                  <span className="at-currency">₹</span>
+                  <select aria-label="Transaction currency" name="currency" value={formData.currency} onChange={handleChange}>
+                    {transactionCurrencies.map(code => <option key={code}>{code}</option>)}
+                  </select>
                   <input
                     id="tx-amount"
-                    type="number"
+                    type="text" inputMode="decimal"
                     name="amount"
                     value={formData.amount}
                     onChange={handleChange}
                     className={`at-input at-amount-input ${errors.amount ? 'error' : ''}`}
                     placeholder="0.00"
-                    step="0.01"
-                    min="0"
                     required
                   />
                 </div>

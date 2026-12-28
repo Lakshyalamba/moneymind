@@ -1,12 +1,20 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaEdit, FaTrash, FaSearch, FaArrowUp, FaArrowDown, FaWallet, FaTimes, FaFilter, FaChevronLeft, FaChevronRight, FaExclamationTriangle } from 'react-icons/fa';
+import { FaEdit, FaTrash, FaSearch, FaTimes, FaChevronLeft, FaChevronRight, FaExclamationTriangle } from 'react-icons/fa';
 import { apiRequest, API_BASE_URL } from '../../utils/auth';
 import '../../styles/transactions.css';
+import { formatTransactionMoney, transactionCurrencies } from '../../utils/transactionMoney';
 
 function Transactions() {
   const navigate = useNavigate();
   const [transactions, setTransactions] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [summaryError, setSummaryError] = useState('');
+  const [dates, setDates] = useState({ from: '', to: '' });
+  const [range, setRange] = useState(null);
+  const [error, setError] = useState('');
+  const [review, setReview] = useState(false);
+  const [confirmedCurrency, setConfirmedCurrency] = useState('');
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState(null);
   const [formData, setFormData] = useState({
@@ -18,7 +26,6 @@ function Transactions() {
   });
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
-  const [categoryFilter, setCategoryFilter] = useState('all');
   const [sortBy, setSortBy] = useState('date');
   const [sortOrder, setSortOrder] = useState('desc');
   const [currentPage, setCurrentPage] = useState(1);
@@ -27,7 +34,7 @@ function Transactions() {
 
   useEffect(() => {
     fetchTransactions();
-  }, [search, filter, categoryFilter, sortBy, sortOrder, currentPage]);
+  }, [search, filter, review, sortBy, sortOrder, currentPage, range]);
 
   const fetchTransactions = async () => {
     try {
@@ -35,12 +42,20 @@ function Transactions() {
         page: currentPage,
         limit,
         search,
-        filter: categoryFilter !== 'all' ? categoryFilter : filter,
+        filter,
+        ...(review && { review: 'true' }),
         sortBy,
         sortOrder
       });
 
-      const response = await apiRequest(`${API_BASE_URL}/api/transactions?${params}`);
+      const [response, totals] = await Promise.all([
+        apiRequest(`${API_BASE_URL}/api/transactions?${params}`),
+        apiRequest(`${API_BASE_URL}/api/transactions/summary${range ? '?' + new URLSearchParams(range) : ''}`)
+      ]);
+      const report = await totals.json();
+      setSummary(totals.ok ? report : null);
+      setSummaryError(totals.ok ? '' : report.error || 'Transaction totals unavailable.');
+
 
       if (response.ok) {
         const data = await response.json();
@@ -57,25 +72,16 @@ function Transactions() {
     }
   };
 
-  const summary = useMemo(() => {
-    const income = transactions.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0);
-    const expense = transactions.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
-    return { income, expense, balance: income - expense };
-  }, [transactions]);
-
-  const categories = useMemo(() => {
-    const cats = [...new Set(transactions.map(t => t.category).filter(Boolean))];
-    return cats;
-  }, [transactions]);
-
   const handleEdit = (transaction) => {
+    setError('');
+    setConfirmedCurrency('');
     setEditingTransaction(transaction);
     setFormData({
       amount: transaction.amount,
       type: transaction.type,
       category: transaction.category,
       date: transaction.date,
-      note: transaction.note
+      note: transaction.note ?? ''
     });
     setShowEditModal(true);
   };
@@ -98,18 +104,22 @@ function Transactions() {
   const handleUpdate = async (e) => {
     e.preventDefault();
     try {
-      const response = await apiRequest(`${API_BASE_URL}/api/transactions/${editingTransaction.id}`, {
-        method: 'PUT',
-        body: JSON.stringify(formData)
+      const reconciling = editingTransaction.legacy;
+      const response = await apiRequest(`${API_BASE_URL}/api/transactions/${editingTransaction.id}${reconciling ? '/reconcile' : ''}`, {
+        method: reconciling ? 'POST' : 'PUT',
+        body: JSON.stringify(reconciling ? { currency: confirmedCurrency } : formData)
       });
       if (response.ok) {
         fetchTransactions();
         setShowEditModal(false);
         setEditingTransaction(null);
+      } else {
+        const data = await response.json();
+        setError(data.error || 'Unable to save transaction');
       }
     } catch (error) {
       console.error('Error updating transaction:', error);
-      setShowEditModal(false);
+      setError('Unable to save transaction');
     }
   };
 
@@ -120,13 +130,13 @@ function Transactions() {
   const clearFilters = () => {
     setSearch('');
     setFilter('all');
-    setCategoryFilter('all');
+    setReview(false);
     setSortBy('date');
     setSortOrder('desc');
     setCurrentPage(1);
   };
 
-  const hasActiveFilters = search || filter !== 'all' || categoryFilter !== 'all' || sortBy !== 'date' || sortOrder !== 'desc';
+  const hasActiveFilters = search || filter !== 'all' || review || sortBy !== 'date' || sortOrder !== 'desc';
 
   return (
     <>
@@ -137,31 +147,24 @@ function Transactions() {
 
       <div className="transactions-container">
 
-        <div className="tx-summary-bar">
-          <div className="tx-summary-item">
-            <div className="tx-summary-icon income-bg"><FaArrowUp /></div>
-            <div>
-              <div className="tx-summary-label">Income</div>
-              <div className="tx-summary-value income-text">₹{summary.income.toLocaleString('en-IN')}</div>
-            </div>
-          </div>
-          <div className="tx-summary-divider"></div>
-          <div className="tx-summary-item">
-            <div className="tx-summary-icon expense-bg"><FaArrowDown /></div>
-            <div>
-              <div className="tx-summary-label">Expense</div>
-              <div className="tx-summary-value expense-text">₹{summary.expense.toLocaleString('en-IN')}</div>
-            </div>
-          </div>
-          <div className="tx-summary-divider"></div>
-          <div className="tx-summary-item">
-            <div className="tx-summary-icon balance-bg"><FaWallet /></div>
-            <div>
-              <div className="tx-summary-label">Balance</div>
-              <div className="tx-summary-value balance-text">₹{summary.balance.toLocaleString('en-IN')}</div>
-            </div>
-          </div>
-        </div>
+        <h2>Cash flow by currency</h2>
+        <form onSubmit={event => { event.preventDefault(); setRange(dates); }}>
+          <label>From <input type="date" required value={dates.from} onChange={event => setDates({ ...dates, from: event.target.value })} /></label>
+          <label>To <input type="date" required value={dates.to} onChange={event => setDates({ ...dates, to: event.target.value })} /></label>
+          <button type="submit">Apply dates</button>
+          <button type="button" onClick={() => { setDates({ from: '', to: '' }); setRange(null); }}>All time</button>
+        </form>
+        {summary ? <>
+          {!summary.complete && <p role="status">{summary.excludedCount} transactions need review. Totals include confirmed amounts only.</p>}
+          {summary.totals.map(row => (
+            <p key={row.currency}>Income {formatTransactionMoney(row.income, row.currency)} · Expenses {formatTransactionMoney(row.expenses, row.currency)} · Net cash flow {formatTransactionMoney(row.netCashFlow, row.currency)}</p>
+          ))}
+          {summary.totals.length === 0 && <p>No confirmed totals available.</p>}
+        </> : <p>{summaryError || 'Loading transaction totals…'}</p>}
+        <label>
+          <input type="checkbox" checked={review} onChange={e => { setReview(e.target.checked); setFilter('all'); setCurrentPage(1); }} />
+          Show only transactions that need review
+        </label>
 
         <div className="tx-controls">
           <div className="tx-search-wrap">
@@ -181,7 +184,7 @@ function Transactions() {
               {['all', 'income', 'expense'].map(t => (
                 <button
                   key={t}
-                  onClick={() => { setFilter(t); setCategoryFilter('all'); setCurrentPage(1); }}
+                  onClick={() => { setFilter(t); setCurrentPage(1); }}
                   className={`tx-chip ${filter === t ? 'active' : ''} ${t !== 'all' ? t : ''}`}
                 >
                   {t === 'all' ? 'All' : t.charAt(0).toUpperCase() + t.slice(1)}
@@ -233,14 +236,17 @@ function Transactions() {
                     )}
                   </div>
                   <div className={`tx-cell tx-cell-amount ${t.type}`}>
-                    <span className="tx-amount-sign">{t.type === 'income' ? '+' : '-'}</span>
-                    <span>₹{t.amount.toLocaleString('en-IN')}</span>
+                    {t.currency && <span className="tx-amount-sign">{t.type === 'income' ? '+' : '-'}</span>}
+                    <span>{formatTransactionMoney(t.amount, t.currency)}</span>
                   </div>
                   <div className="tx-cell tx-cell-date">{t.date}</div>
                   <div className="tx-cell tx-cell-note">{t.note || <span className="tx-no-note">—</span>}</div>
                   <div className="tx-cell tx-cell-actions">
+                    {t.legacy && !t.currency && <button onClick={() => handleEdit(t)}>Review currency</button>}
+                    {!t.legacy && <>
                     <button onClick={() => handleEdit(t)} className="tx-action-btn edit" title="Edit"><FaEdit /></button>
                     <button onClick={() => handleDelete(t.id)} className="tx-action-btn delete" title="Delete"><FaTrash /></button>
+                    </>}
                   </div>
                 </div>
               ))}
@@ -293,12 +299,24 @@ function Transactions() {
         <div className="tx-modal-overlay" onClick={() => setShowEditModal(false)}>
           <div className="tx-modal" onClick={e => e.stopPropagation()}>
             <button className="tx-modal-close" onClick={() => setShowEditModal(false)}><FaTimes /></button>
-            <h2>Edit Transaction</h2>
+            <h2>{editingTransaction.legacy ? 'Confirm original currency' : 'Edit Transaction'}</h2>
+            {error && <p role="alert">{error}</p>}
             <form onSubmit={handleUpdate}>
+              {editingTransaction.legacy ? <>
+                <p>{editingTransaction.originalDate} · {editingTransaction.amount} · {editingTransaction.originalType}</p>
+                <p>Confirm the currency only if you can verify it against the original record. Unclear dates or invalid amounts require separate remediation.</p>
+                <label>Original currency
+                  <select value={confirmedCurrency} onChange={e => setConfirmedCurrency(e.target.value)} required>
+                    <option value="">Select confirmed currency</option>
+                    {transactionCurrencies.map(code => <option key={code}>{code}</option>)}
+                  </select>
+                </label>
+                <button type="submit">Confirm currency</button>
+              </> : <>
               <div className="tx-form-row">
                 <div className="tx-form-group">
-                  <label>Amount</label>
-                  <input type="number" name="amount" value={formData.amount} onChange={handleInputChange} step="0.01" required />
+                  <label>Amount ({editingTransaction.currency})</label>
+                  <input type="text" inputMode="decimal" name="amount" value={formData.amount} onChange={handleInputChange} required />
                 </div>
                 <div className="tx-form-group">
                   <label>Type</label>
@@ -324,6 +342,7 @@ function Transactions() {
                 <button type="submit" className="tx-save-btn">Update Transaction</button>
                 <button type="button" className="tx-cancel-btn" onClick={() => setShowEditModal(false)}>Cancel</button>
               </div>
+              </>}
             </form>
           </div>
         </div>

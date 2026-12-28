@@ -6,7 +6,6 @@ import {
   FaCheckCircle, 
   FaExclamationCircle, 
   FaTimes, 
-  FaCalendarCheck,
   FaCreditCard,
   FaExclamationTriangle
 } from 'react-icons/fa';
@@ -166,22 +165,6 @@ function Subscriptions() {
   // Aggregate stats calculations
   const activeSubs = subs.filter(s => s.isActive);
   
-  const calculateMonthlyCost = (sub) => {
-    const amt = parseFloat(sub.amount);
-    if (sub.frequency === 'daily') return amt * 30;
-    if (sub.frequency === 'weekly') return amt * 4.33;
-    if (sub.frequency === 'monthly') return amt;
-    if (sub.frequency === 'yearly') return amt / 12;
-    return amt;
-  };
-
-  const totalMonthlyCost = activeSubs.reduce((sum, s) => sum + calculateMonthlyCost(s), 0);
-  const totalAnnualCost = totalMonthlyCost * 12;
-  
-  const largestSubscription = activeSubs.length > 0 
-    ? [...activeSubs].sort((a, b) => calculateMonthlyCost(b) - calculateMonthlyCost(a))[0]
-    : null;
-
   // Filter upcoming renewals within next 7 days
   const today = new Date();
   const nextWeek = new Date();
@@ -218,48 +201,7 @@ function Subscriptions() {
         </div>
       </div>
 
-      {/* Aggregate metrics */}
-      <div className="kpi-grid">
-        <div className="kpi-analytics-card">
-          <div className="kpi-top">
-            <span className="kpi-title">Monthly Cost</span>
-            <span className="kpi-icon-wrapper kpi-exp"><FaCreditCard /></span>
-          </div>
-          <div className="kpi-value">₹{totalMonthlyCost.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</div>
-          <div className="kpi-bottom-text">Calculated monthly equivalent</div>
-        </div>
-
-        <div className="kpi-analytics-card">
-          <div className="kpi-top">
-            <span className="kpi-title">Annual Cost</span>
-            <span className="kpi-icon-wrapper kpi-inc"><FaCalendarCheck /></span>
-          </div>
-          <div className="kpi-value">₹{totalAnnualCost.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</div>
-          <div className="kpi-bottom-text">Projected yearly expenditure</div>
-        </div>
-
-        <div className="kpi-analytics-card">
-          <div className="kpi-top">
-            <span className="kpi-title">Active Subscriptions</span>
-            <span className="kpi-icon-wrapper kpi-save"><FaCheckCircle /></span>
-          </div>
-          <div className="kpi-value">{activeSubs.length}</div>
-          <div className="kpi-bottom-text">Excludes paused plans</div>
-        </div>
-
-        {largestSubscription && (
-          <div className="kpi-analytics-card">
-            <div className="kpi-top">
-              <span className="kpi-title">Largest Subscription</span>
-              <span className="kpi-icon-wrapper kpi-rate"><FaExclamationTriangle /></span>
-            </div>
-            <div className="kpi-value" style={{ fontSize: '1.25rem', height: '2.7rem', display: 'flex', alignItems: 'center' }}>
-              {largestSubscription.name} (₹{parseFloat(largestSubscription.amount).toLocaleString('en-IN')})
-            </div>
-            <div className="kpi-bottom-text">Highest equivalent cost</div>
-          </div>
-        )}
-      </div>
+      <p role="status">{activeSubs.length} active subscriptions. Cost totals are unavailable until schedule currencies are verified.</p>
 
       {/* Alerts for upcoming renewals */}
       {renewalsWithin7Days.length > 0 && (
@@ -271,7 +213,7 @@ function Subscriptions() {
           <ul className="insights-list">
             {renewalsWithin7Days.map(sub => (
               <li key={sub.id} className="insight-item" style={{ color: '#92400e' }}>
-                <strong>{sub.name}</strong> billing of ₹{parseFloat(sub.amount).toLocaleString('en-IN')} is due on <strong>{sub.nextOccurrence}</strong>.
+                <strong>{sub.name}</strong> billing of {sub.amount} (currency unverified) is due on <strong>{sub.nextOccurrence}</strong>.
               </li>
             ))}
           </ul>
@@ -311,7 +253,7 @@ function Subscriptions() {
                       <span style={{ fontSize: '0.78rem', color: '#64748b' }}>{sub.provider || 'No Merchant'} • {sub.frequency}</span>
                     </div>
                     <div style={{ textAlign: 'right' }}>
-                      <span style={{ fontWeight: '700', color: '#ef4444' }}>₹{parseFloat(sub.amount).toLocaleString('en-IN')}</span>
+                      <span style={{ fontWeight: '700', color: '#ef4444' }}>{sub.amount} (currency unverified)</span>
                       <div className="recurring-item-toggle" style={{ justifyContent: 'flex-end', marginTop: '0.2rem' }}>
                         <label className="switch-toggle-label">
                           <input 
@@ -353,7 +295,7 @@ function Subscriptions() {
                       <strong style={{ color: '#1e293b' }}>{sub.name}</strong>
                       <div style={{ fontSize: '0.75rem', color: '#64748b' }}>{sub.nextOccurrence}</div>
                     </div>
-                    <span style={{ fontWeight: '700', color: '#ef4444' }}>₹{parseFloat(sub.amount).toLocaleString('en-IN')}</span>
+                    <span style={{ fontWeight: '700', color: '#ef4444' }}>{sub.amount} (currency unverified)</span>
                   </div>
                 ))
               )}
@@ -398,7 +340,7 @@ function Subscriptions() {
 
               <div className="form-group-row">
                 <div className="form-group">
-                  <label>Billing Amount (₹) *</label>
+                  <label>Billing amount *</label>
                   <input 
                     type="number" 
                     value={form.amount} 

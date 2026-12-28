@@ -245,7 +245,7 @@ function RecurringTransactions() {
                 </div>
                 <div className="recurring-item-amount-col">
                   <div className={`recurring-item-amount ${item.type}`}>
-                    {item.type === 'income' ? '+' : '-'}₹{item.amount.toLocaleString('en-IN')}
+                    {item.type === 'income' ? '+' : '-'}{item.amount} (currency unverified)
                   </div>
                   <div className="recurring-item-toggle">
                     <label className="switch-toggle-label">
@@ -304,7 +304,7 @@ function RecurringTransactions() {
                   />
                 </div>
                 <div className="form-group">
-                  <label>Amount (₹) *</label>
+                  <label>Amount *</label>
                   <input 
                     type="number" 
                     value={form.amount} 

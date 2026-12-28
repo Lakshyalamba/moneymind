@@ -1,7 +1,7 @@
 import { useTranslation } from '../../../utils/LanguageContext';
-import { formatCurrency, formatDate } from '../../../utils/formatters';
+import { formatTransactionMoney } from '../../../utils/transactionMoney';
 
-export function RecentTransactionsWidget({ transactions, loading, error, currency, language }) {
+export function RecentTransactionsWidget({ transactions, loading, error }) {
   const { t } = useTranslation();
 
   if (loading) {
@@ -39,7 +39,7 @@ export function RecentTransactionsWidget({ transactions, loading, error, currenc
             <tbody>
               {transactions.map((tx) => (
                 <tr key={tx.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                  <td style={{ padding: '0.75rem 0.5rem', color: '#64748b' }}>{formatDate(tx.date, language)}</td>
+                  <td style={{ padding: '0.75rem 0.5rem', color: '#64748b' }}>{tx.date}</td>
                   <td style={{ padding: '0.75rem 0.5rem' }}>
                     <span className="tx-cat-badge" style={{ background: '#f1f5f9', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.8rem' }}>
                       {tx.category}
@@ -52,7 +52,7 @@ export function RecentTransactionsWidget({ transactions, loading, error, currenc
                     fontWeight: '600',
                     color: tx.type === 'income' ? '#10b981' : '#ef4444' 
                   }}>
-                    {tx.type === 'income' ? '+' : '-'} {formatCurrency(tx.amount, currency, language)}
+                    {tx.currency && (tx.type === 'income' ? '+ ' : '- ')}{formatTransactionMoney(tx.amount, tx.currency)}
                   </td>
                 </tr>
               ))}

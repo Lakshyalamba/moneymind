@@ -57,7 +57,8 @@ function Dashboard() {
   const [analyticsError, setAnalyticsError] = useState(null);
   const navigate = useNavigate();
 
-  const { t, language, currency } = useTranslation();
+  const { t, language } = useTranslation();
+  const currency = 'INR';
 
   // Recent Transactions state
   const [recentTx, setRecentTx] = useState([]);
@@ -163,6 +164,7 @@ function Dashboard() {
         const data = await resAnalytics.json();
         setAnalyticsData(data);
       } else {
+        setAnalyticsData(null);
         const errData = await resAnalytics.json().catch(() => ({}));
         setAnalyticsError(errData.error || 'Failed to load financial analytics');
       }
@@ -170,11 +172,15 @@ function Dashboard() {
       if (resHealth.ok) {
         const data = await resHealth.json();
         setHealthData(data);
+      } else {
+        setHealthData(null);
       }
 
       if (resAnomalies.ok) {
         const data = await resAnomalies.json();
         setAnomalies(data);
+      } else {
+        setAnomalies([]);
       }
     } catch (error) {
       console.error('Error fetching analytics:', error);
@@ -624,11 +630,11 @@ function Dashboard() {
             </div>
             <div className="kpi-analytics-card">
               <div className="kpi-top">
-                <span className="kpi-title">Current Net Worth</span>
+                <span className="kpi-title">All-time net cash flow</span>
                 <span className="kpi-icon-wrapper kpi-worth"><FaWallet /></span>
               </div>
-              <div className="kpi-value">{formatCurrency(analyticsData.summary.netWorth, currency, language)}</div>
-              <div className="kpi-bottom-text">Cumulative balance all-time</div>
+              <div className="kpi-value">{formatCurrency(analyticsData.summary.netCashFlow, currency, language)}</div>
+              <div className="kpi-bottom-text">Legacy INR estimate</div>
             </div>
           </div>
 
@@ -871,7 +877,7 @@ function Dashboard() {
         <h2 className="section-title">Financial Utility Calculators</h2>
         <div className="tools-grid">
           <div className="tool-card">
-            <h3>Currency Converter</h3>
+            <h3>Illustrative currency converter</h3>
             <div className="converter-inputs">
               <div className="input-group">
                 <input type="number" value={rupees} onChange={handleRupeesChange} placeholder="Rupees" className="tool-input" />
@@ -882,7 +888,7 @@ function Dashboard() {
                 <span>$</span>
               </div>
             </div>
-            <p className="rate">1 USD = ₹{exchangeRate}</p>
+            <p className="rate">Illustrative fixed rate: 1 USD = ₹{exchangeRate}</p>
           </div>
 
           <div className="tool-card">
