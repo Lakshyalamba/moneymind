@@ -131,7 +131,8 @@ model WebhookSubscription {
   userId    Int
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   url       String
-  secret    String
+  secret    String?
+  encryptedSecret String?
   isActive  Boolean  @default(true)
   events    String[]
   createdAt DateTime @default(now())
