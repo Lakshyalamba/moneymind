@@ -55,3 +55,9 @@ Node 26.5.0, Prisma 5.22.0, PostgreSQL 18.6 on local Darwin. The final rehearsal
 | 2 | 2 | 1900.40 | 89.21 | 749.99 | 199.95 | 120.75 | 1 |
 
 A missing index, extra column, changed decimal precision and missing foreign key each returned diff exit 2 without creating migration history. The integration run passed all 44 tests, including cross-user isolation and webhook CRUD. Fixtures used synthetic endpoints and tests invoked no outbound webhook delivery. See [backup and restoration](DATABASE_BACKUP_RESTORE.md) for the restore evidence.
+
+## P0.2A additive session upgrade
+
+[1_auth_sessions](../../backend/prisma/migrations/1_auth_sessions/migration.sql) adds UUID-keyed AuthSession and digest-keyed AuthRefreshCredential. It indexes session ownership and expiry and the refresh credential's session foreign key. Both foreign keys cascade on user or session deletion. The approved baseline SQL and all existing columns are unchanged. The legacy User refresh column is retained but unused by new authentication.
+
+The extended rehearsal compares the representative pre-upgrade database against the current schema and requires the difference to equal exactly the reviewed session migration. It records the old baseline, verifies pending migration status, applies only the pending revision, and compares history, schema and existing records. Fresh deploy applies both revisions. The release role owns the new tables. Grant runtime SELECT/INSERT/UPDATE on those two tables, without DELETE, TRUNCATE or DDL. Keep expiry-based cleanup in a separate approved maintenance workflow. The restored disposable copy includes the new migration history, one active session and both refresh digest records after rotation.

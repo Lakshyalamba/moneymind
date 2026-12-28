@@ -13,6 +13,8 @@ from urllib.parse import quote
 
 BACKEND = Path(__file__).resolve().parents[1]
 BASELINE = BACKEND / "prisma/migrations/0_init/migration.sql"
+SESSION_MIGRATION = BACKEND / "prisma/migrations/1_auth_sessions/migration.sql"
+BASELINE_SHA256 = "e9b1b1cd70f13c8435a76e59777f3d639d5a7f1135c7e5d732dd8db2620eb317"
 FIXTURE = BACKEND / "scripts/migration-rehearsal-fixture.sql"
 PRISMA = ["node", "node_modules/prisma/build/index.js"]
 SCHEMA = "prisma/schema.prisma"
@@ -97,15 +99,16 @@ class Rehearsal:
             SCHEMA, "--exit-code",
         ], expected=expected)
 
-    def history(self, database):
+    def history(self, database, *, baseline_only=False):
         result = self.sql(database, """
             SELECT migration_name || ':' || checksum
             FROM "_prisma_migrations"
             WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
             ORDER BY migration_name;
         """, label="inspect successful migration history")
-        expected = hashlib.sha256(BASELINE.read_bytes()).hexdigest()
-        require(result.stdout.strip() == f"0_init:{expected}", "Unexpected migration history")
+        migrations = (BASELINE,) if baseline_only else (BASELINE, SESSION_MIGRATION)
+        expected = [f"{path.parent.name}:{hashlib.sha256(path.read_bytes()).hexdigest()}" for path in migrations]
+        require(result.stdout.splitlines() == expected, "Unexpected migration history")
 
     def snapshot(self, database):
         records = {}
@@ -146,15 +149,14 @@ class Rehearsal:
             GRANT USAGE ON SCHEMA public TO app_runtime;
             GRANT SELECT, INSERT, UPDATE ON {tables} TO app_runtime;
             GRANT DELETE ON {deletable} TO app_runtime;
+            GRANT SELECT, INSERT, UPDATE ON "AuthSession", "AuthRefreshCredential" TO app_runtime;
             GRANT USAGE ON {sequences} TO app_runtime;
             REVOKE ALL ON TABLE "_prisma_migrations" FROM app_runtime, PUBLIC;
         ''', label="grant runtime access to application objects only")
 
     def rehearse(self):
-        generated = self.run(PRISMA + [
-            "migrate", "diff", "--from-empty", "--to-schema-datamodel", SCHEMA, "--script",
-        ], label="regenerate baseline SQL from active schema")
-        require(generated.stdout.rstrip() == BASELINE.read_text().rstrip(), "Baseline SQL differs")
+        require(hashlib.sha256(BASELINE.read_bytes()).hexdigest() == BASELINE_SHA256,
+                "The previously approved baseline changed")
 
         self.sql("postgres", f'''
             CREATE ROLE release_owner LOGIN PASSWORD '{self.passwords["release_owner"]}';
@@ -202,22 +204,35 @@ class Rehearsal:
             'CREATE TABLE blocked (id int)', 'ALTER TABLE "User" ADD COLUMN blocked int',
             'DROP TABLE "User"', 'TRUNCATE "Transaction"', 'DELETE FROM "_prisma_migrations"',
             'CREATE SCHEMA blocked', 'CREATE ROLE blocked', 'DELETE FROM "User" WHERE false',
+            'DELETE FROM "AuthSession" WHERE false', 'ALTER TABLE "AuthRefreshCredential" ADD COLUMN blocked int',
         ):
             denied = self.sql("fresh", f"BEGIN; {statement}; ROLLBACK;", role="app_runtime",
                              label=f"runtime rejects {statement}", expected=3)
             require("42501" in denied.stderr, "Expected PostgreSQL insufficient_privilege")
 
-        for database in ("existing", "drift"):
-            self.sql(database, BASELINE.read_text(), label=f"create representative schema in {database} via reviewed SQL")
+        self.sql("existing", BASELINE.read_text(), label="create representative baseline via reviewed SQL")
+        self.prisma("drift", deploy)
         self.sql("existing", FIXTURE.read_text(), label="insert synthetic records across all models")
-        self.compare("existing")
+        self.sql("existing", """
+            UPDATE "User" SET "password" = 'synthetic-placeholder-hash',
+                "googleId" = 'synthetic-google-id', "refreshToken" = 'synthetic-legacy-value'
+            WHERE id = 1;
+        """, label="seed representative legacy identity fields")
+        pending_sql = self.prisma("existing", [
+            "migrate", "diff", "--from-schema-datasource", SCHEMA,
+            "--to-schema-datamodel", SCHEMA, "--script",
+        ]).stdout
+        require(pending_sql.rstrip() == SESSION_MIGRATION.read_text().rstrip(),
+                "Existing database differs by more than the reviewed authentication migration")
         require(self.sql("existing", "SELECT to_regclass('public._prisma_migrations') IS NULL;").stdout.strip() == "t",
                 "Existing fixture unexpectedly has migration history")
         before = self.snapshot("existing")
         self.prisma("existing", ["migrate", "resolve", "--applied", "0_init", "--schema", SCHEMA])
+        self.history("existing", baseline_only=True)
+        self.prisma("existing", status, expected=1)
+        self.prisma("existing", deploy)
         self.history("existing")
         self.prisma("existing", status)
-        self.prisma("existing", deploy)
         self.compare("existing")
         after = self.snapshot("existing")
         require(after == before, "Adoption changed user records or financial totals")
@@ -234,12 +249,18 @@ class Rehearsal:
         for change, undo in drifts:
             self.sql("drift", change, label=f"inject drift: {change}")
             self.compare("drift", expected=2)
-            require(self.sql("drift", "SELECT to_regclass('public._prisma_migrations') IS NULL;").stdout.strip() == "t",
-                    "Drift comparison modified history")
+            self.history("drift")
             self.sql("drift", undo, label="undo synthetic drift")
         self.compare("drift")
 
         self.grant_runtime("existing")
+        self.run(["node", "--input-type=module", "-e", """
+            import { createSession, rotateSession } from './src/modules/auth/sessionService.js';
+            const session = await createSession(1);
+            if (!await rotateSession(session.refreshToken)) throw new Error('Expected rotation before backup');
+        """], label="create and rotate a real session before backup",
+                 extra_env={"DATABASE_URL": self.url("existing", "app_runtime"),
+                            "AUTH_ACCESS_TOKEN_KEY": secrets.token_hex(32)})
         archive = self.root / "synthetic.dump"
         started = time.monotonic()
         self.run(["pg_dump", *self.connection("existing", "release_owner"), "-Fc", "-f", str(archive)],
@@ -256,6 +277,11 @@ class Rehearsal:
         sequence_query = "SELECT sequencename, last_value FROM pg_sequences WHERE schemaname = 'public' ORDER BY sequencename;"
         require(self.sql("restored", sequence_query).stdout == self.sql("existing", sequence_query).stdout,
                 "Restore changed application sequence positions")
+        for table, order in (("AuthSession", "id"), ("AuthRefreshCredential", "digest")):
+            query = f'SELECT jsonb_agg(t ORDER BY {order}) FROM "{table}" t;'
+            restored = self.sql("restored", query, label=f"read restored {table}").stdout
+            original = self.sql("existing", query, label=f"read backed up {table}").stdout
+            require(restored == original and restored.strip(), f"Restore changed {table}")
         self.compare("restored")
         self.history("restored")
         self.prisma("restored", status)

@@ -6,7 +6,8 @@
 | Persistent instructions and engineering planning | Completed and verified |
 | P0.1A Safe build, startup and database lifecycle separation | Completed and verified |
 | P0.1B Migration baseline and schema adoption | Implemented and verified on disposable PostgreSQL |
-| P0.2–P0.4 Remaining security and release work | Pending |
+| P0.2A Token purpose, session rotation and revocation | Implemented and verified on disposable PostgreSQL |
+| P0.2B–P0.4 Remaining browser, OAuth, integration and release work | Pending approval |
 | P1 Financial correctness and reliable ingestion | Pending |
 | P2 Production delivery and verification | Pending |
 | P3 Read-only financial copilot | Pending |
@@ -20,7 +21,7 @@
 | Owner phase | Open work |
 |---|---|
 | P0.1B release follow-up | Actual target schema and history, backup evidence, privilege review, and separate deployment approval. The npm release command is blocked. |
-| P0.2–P0.4 | Token purpose and revocation, CSRF, OAuth binding and account-linking rules, webhook destinations and secrets, stale generated Prisma client, and tracked dependencies. The disposable PostgreSQL integration run is now verified. |
+| P0.2B–P0.4 | Browser refresh orchestration, cookie/CSRF policy, OAuth binding and account linking, webhook destinations and secrets, stale generated Prisma client, and tracked dependencies. |
 | P1 | Exact money/currency and date constraints, ledger and net-worth semantics, import/CSV validation and atomicity, recurrence races, schedule edge cases and statement reconciliation. |
 | P2 | Durable webhook and notification delivery, monthly alert deduplication, request-triggered jobs, unbounded reads, shared limits, frontend and database test gaps, reproducible CI, observability and recovery. |
 | P3–P5 | AI minimization, grounding, trace and evaluation gaps, forecast/anomaly validity, subscription inference and deterministic simulations. |
@@ -32,7 +33,7 @@
 
 Keep React/Vite, modular Express and PostgreSQL/Prisma. Use a shared client per process, an outbox and a PostgreSQL worker. Implement the first copilot as read-only and evidence-backed. Require evidence and explicit scope before MCP or approval-bound financial writes.
 
-Planning started on the same clean commit as the audit. Hosting commands, topology and production schema are unverified. An authorized owner must establish those facts before an existing-database migration is scheduled. Decide the legacy currency and timezone policy before the financial backfill. Measure workload and set SLOs before performance and infrastructure choices. P0.2 implementation awaits user approval.
+Planning started on the same clean commit as the audit. Hosting commands, topology and production schema are unverified. An authorized owner must establish those facts before an existing-database migration is scheduled. Decide the legacy currency and timezone policy before the financial backfill. Measure workload and set SLOs before performance and infrastructure choices. P0.2B implementation awaits user approval.
 
 ## Update process
 
@@ -64,3 +65,13 @@ The independent P0.1A review confirmed the build/start separation, automatic see
 The baseline is ready for version control after approval. In a fresh private PostgreSQL 18.6 cluster, the baseline deployed twice with unchanged data/history on repeat. Representative adoption and restore preserved ordered checksums, per-user counts and exact totals across all eight models. Four synthetic drift cases returned exit 2. The runtime role performed generated-client CRUD and was denied schema and migration-history mutation. The isolated backend suite passed 44, including both integration suites, with zero failures or skips. Build, schema validation, lint and merchant rules passed. The unit-only run passed 42 with two skips. See [migration evidence](DATABASE_MIGRATIONS.md) and [restore evidence](DATABASE_BACKUP_RESTORE.md).
 
 Actual production comparison, history, backup, roles and release approval remain open. No commit, production migration, or deployment was performed.
+
+## P0.2A verification
+
+Implemented on top of locally committed P0.1A/P0.1B at `26c331e`. See [authentication](AUTHENTICATION.md) for the preflight findings, rotation/replay policy, legacy transition and rollback constraints. Production migration execution remains blocked. The baseline SHA-256 remains `e9b1b1cd70f13c8435a76e59777f3d639d5a7f1135c7e5d732dd8db2620eb317`.
+
+Node 26.5.0, Prisma 5.22.0 and disposable PostgreSQL 18.6. From a scratch backend without dotenv files, `env -i PATH="$PATH" CI=true npm run <script>` exited 0 for build, prisma:validate, test, lint and validate:merchant-rules. Tests passed 43 with three DB-only skips. Lint had zero errors and 25 existing warnings. All 36 merchant mappings passed. The production deployment command exited 1 without database access. Production startup without the signing key exited 1.
+
+`env -i PATH="$PATH" python3 scripts/migration-rehearsal.py --disposable` exited 0. The full backend run passed 51 tests with zero skips or failures. Fresh deployment, populated baseline upgrade, repeat deployment, drift checks, runtime rotation, restricted DDL and backup/restore passed. Existing identity fields and all 19 legacy fixture rows retained the same ordered record digest `182b50b738e18e0885b4c67347d532e2cc4853ac8c7f4ab78ca7fe58e54805e9`. User 1 retained 2500.15 income and 842.36 expense, and user 2 retained 1900.40 income and 89.21 expense. Goal, budget and recurrence totals matched. The restored copy preserved session and refresh history, sequences and migration metadata. The cluster was stopped and removed.
+
+Frontend sources were unchanged. Browser cookie policy, CSRF, centralized refresh and OAuth binding are still open. To roll back, keep a verifier that rejects legacy tokens and consults the durable session registry, or close the authentication entry points pending a forward fix.

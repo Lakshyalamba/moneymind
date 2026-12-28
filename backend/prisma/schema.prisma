@@ -27,6 +27,7 @@ model User {
   categoryRules         CategoryRule[]
   notifications         Notification[]
   webhookSubscriptions WebhookSubscription[]
+  authSessions          AuthSession[]
 }
 
 model Transaction {
@@ -137,4 +138,27 @@ model WebhookSubscription {
   updatedAt DateTime @updatedAt
 
   @@index([userId])
+}
+
+model AuthSession {
+  id          String                  @id @db.Uuid
+  userId      Int
+  user        User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime                @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  credentials AuthRefreshCredential[]
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AuthRefreshCredential {
+  digest     String      @id @db.Char(64)
+  sessionId  String      @db.Uuid
+  session    AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  createdAt  DateTime    @default(now())
+  consumedAt DateTime?
+
+  @@index([sessionId])
 }

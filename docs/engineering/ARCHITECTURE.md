@@ -16,6 +16,8 @@ flowchart LR
     SVC --> WH["In-process webhook delivery"]
 ```
 
+Authenticated requests now validate purpose-bound access JWTs against PostgreSQL session state. Sign-in creates independent session families, and refresh uses opaque rotating credentials whose digests are persisted. See [authentication](AUTHENTICATION.md) for expiry, parallel refresh and revocation behavior.
+
 ## Target
 
 ```mermaid
@@ -34,7 +36,7 @@ flowchart LR
 ```
 
 - Retain the route/controller/service boundaries, React feature modules, categorization strategies, import/export adapters and notification provider interfaces. Give each API or worker process a shared Prisma client and a defined connection budget.
-- Put browser sessions behind a same-origin boundary with secure HttpOnly cookies, CSRF protection, explicit OAuth request binding and revocation. Select the detailed session design in P0.2. Enforce tenant access on HTTP requests, jobs, and tool calls.
+- Put browser sessions behind a same-origin boundary with secure HttpOnly cookies, CSRF protection, explicit OAuth request binding and revocation. P0.2A establishes the session registry. P0.2B and P0.2C cover the browser transport and OAuth changes. Enforce tenant access on HTTP requests, jobs, and tool calls.
 - Own exact money, typed dates, posting, transfers and reconciliation in financial domain services. Apply deterministic, versioned rules and save outbox events in the same commit as financial changes.
 - Run bounded PostgreSQL-backed jobs with durable claims, retry state and idempotency. Enforce destination policies in a restricted delivery path. Retain existing event contracts where compatible.
 - Give the AI typed read-only tools. The application resolves user identity, authorizes each call and validates evidence references and amounts. Track redacted tool decisions, method and model versions, latency, cost, and failures. Evaluate offline on versioned synthetic fixtures.

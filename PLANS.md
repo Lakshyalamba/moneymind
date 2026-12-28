@@ -18,6 +18,8 @@ P0.1A separates build, start, local migration, release migration and demo seed c
 
 ### P0.2 — Sessions, CSRF and OAuth
 
+P0.2A introduces purpose-bound access credentials and durable session rotation and revocation. P0.2B owns cookie and CSRF policy and browser refresh behavior. P0.2C owns OAuth request binding and account linking. See [authentication architecture](docs/engineering/AUTHENTICATION.md).
+
 - **Objective and files.** Make session lifecycle and authorization enforceable. Review M/auth, B/shared/middleware/auth.js, B/config/passport.js, B/index.js, the User model, F/features/auth and F/utils/auth.js.
 - **Dependencies, scope and non-goals.** P0.1 for session storage changes. Choose same-origin HttpOnly sessions, preferably opaque browser credentials. If access/refresh tokens coexist during transition, validate separate purposes and use hashed per-session refresh state with atomic rotation and reuse detection. Add revocation, CSRF and OAuth request binding and explicit account linking. SSO expansion and household roles are deferred.
 - **Security and financial correctness.** Authenticate every protected resource and derive ownership server-side. Preserve existing user identifiers and financial associations. Redact authentication telemetry.

@@ -17,6 +17,10 @@ Prisma 5 reads dotenv independently of the app. The offline wrapper supplies a f
 
 On normal startup and local development the app loads `backend/.env` with process environment values taking precedence, including empty values. Set `MONEYMIND_SKIP_ENV_FILE=1` in the process environment to bypass app dotenv loading. The test runner sets that flag and `NODE_ENV=test`, blanks provider credentials, and ignores runtime `DATABASE_URL`. Database suites skip by default. To run them, explicitly supply `MONEYMIND_TEST_DATABASE_URL` for a verified disposable PostgreSQL instance provisioned with the expected schema. Those suites delete and recreate synthetic test records. Keep this setting out of normal runtime configuration.
 
+## Authentication setup
+
+Generate a fresh per-environment key with `openssl rand -hex 32` and provide it privately as `AUTH_ACCESS_TOKEN_KEY`. Production processes fail to start without a valid 64-digit hexadecimal key. Configure the key and provision the session migration before exercise of sign-in. Existing credentials require reauthentication. See [authentication and sessions](../docs/engineering/AUTHENTICATION.md) for expiry, refresh conflicts and rollback.
+
 ## Demo seed
 
 Provision a dedicated local database and restricted login both named `moneymind_demo`. Grant that role access only to the demo database and its application tables. Use a direct local PostgreSQL instance with synthetic data. A loopback tunnel or port forward to another database does not qualify. The program validates the dedicated connection configuration. The operator remains responsible for verifying what service is listening on that port.

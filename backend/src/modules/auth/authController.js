@@ -1,7 +1,7 @@
 import passport from 'passport';
-import jwt from 'jsonwebtoken';
 import { handleRouteError } from '../../shared/errors/handler.js';
 import * as authService from './authService.js';
+import * as sessions from './sessionService.js';
 
 export const handleGoogleAuth = (req, res, next) => {
   if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
@@ -30,99 +30,87 @@ export const handleGoogleCallback = (req, res, next) => {
   
   passport.authenticate('google', { session: false }, async (err, user) => {
     if (err || !user) {
-      console.error('Google OAuth authentication failed:', err);
+      console.error('Google OAuth authentication failed.');
       return res.redirect(`${firstFrontendUrl}/login?error=oauth_failed`);
     }
     
     try {
-      const { accessToken, refreshToken } = authService.generateTokens(user);
-      await authService.updateUserRefreshToken(user.id, refreshToken);
-      authService.setTokenCookies(res, accessToken, refreshToken);
+      sessions.setTokenCookies(res, await sessions.createSession(user.id));
       res.redirect(`${firstFrontendUrl}/dashboard`);
-    } catch (dbError) {
-      console.error('Google OAuth callback database error:', dbError);
+    } catch {
+      console.error('Google OAuth session creation failed.');
       res.redirect(`${firstFrontendUrl}/login?error=oauth_failed`);
     }
   })(req, res, next);
 };
 
 export const refreshTokens = async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!req.cookies?.refreshToken) {
+    return res.status(401).json({ error: 'No refresh token provided' });
+  }
   try {
-    const { refreshToken } = req.cookies;
-
-    if (!refreshToken) {
-      return res.status(401).json({ error: 'No refresh token provided' });
-    }
-
-    const decoded = jwt.verify(refreshToken, process.env.JWT_SECRET);
-    const user = await authService.getUserById(decoded.userId);
-
-    // Verify user has matching refresh token
-    if (!user) {
+    const credentials = await sessions.rotateSession(req.cookies.refreshToken);
+    if (!credentials) {
       return res.status(401).json({ error: 'Invalid refresh token' });
     }
-
-    const { accessToken, refreshToken: newRefreshToken } = authService.generateTokens(user);
-    await authService.updateUserRefreshToken(user.id, newRefreshToken);
-    authService.setTokenCookies(res, accessToken, newRefreshToken);
-    res.json({ message: 'Tokens refreshed successfully', token: accessToken });
-  } catch (error) {
-    res.status(401).json({ error: 'Invalid refresh token' });
+    sessions.setTokenCookies(res, credentials);
+    return res.json({ message: 'Tokens refreshed successfully', token: credentials.accessToken });
+  } catch {
+    console.error('Session refresh failed.');
+    return res.status(503).json({ error: 'Session refresh is temporarily unavailable' });
   }
 };
 
 export const logout = async (req, res) => {
   try {
-    const { refreshToken } = req.cookies;
-    if (refreshToken) {
-      const decoded = jwt.verify(refreshToken, process.env.JWT_SECRET);
-      await authService.updateUserRefreshToken(decoded.userId, null);
-    }
-  } catch (error) {
-    // Ignore, proceed with cookie clearance
+    await sessions.revokeSession(sessions.accessFromRequest(req), req.cookies?.refreshToken);
+    sessions.clearTokenCookies(res);
+    return res.json({ message: 'Logged out successfully' });
+  } catch {
+    console.error('Session revocation failed.');
+    return res.status(503).json({ error: 'Session revocation is temporarily unavailable' });
   }
-
-  authService.clearTokenCookies(res);
-  res.json({ message: 'Logged out successfully' });
 };
 
 export const signup = async (req, res) => {
   try {
+    res.set('Cache-Control', 'no-store');
     const { name, email, password } = req.body;
-    const user = await authService.registerUser(name, email, password);
-    const { accessToken, refreshToken } = authService.generateTokens(user);
-    await authService.updateUserRefreshToken(user.id, refreshToken);
-    authService.setTokenCookies(res, accessToken, refreshToken);
+    const { user, credentials } = await authService.registerUser(name, email, password);
+    sessions.setTokenCookies(res, credentials);
     res.status(201).json({
       message: 'User created successfully',
       user: { id: user.id, name: user.name, email: user.email },
-      token: accessToken
+      token: credentials.accessToken
     });
   } catch (error) {
     if (error.message === 'User already exists') {
       return res.status(400).json({ error: error.message });
     }
-    return handleRouteError(res, error, 'Signup');
+    console.error('Signup failed.');
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };
 
 export const login = async (req, res) => {
   try {
+    res.set('Cache-Control', 'no-store');
     const { email, password } = req.body;
     const user = await authService.authenticateUser(email, password);
-    const { accessToken, refreshToken } = authService.generateTokens(user);
-    await authService.updateUserRefreshToken(user.id, refreshToken);
-    authService.setTokenCookies(res, accessToken, refreshToken);
+    const credentials = await sessions.createSession(user.id);
+    sessions.setTokenCookies(res, credentials);
     res.json({
       message: 'Login successful',
       user: { id: user.id, name: user.name, email: user.email },
-      token: accessToken
+      token: credentials.accessToken
     });
   } catch (error) {
     if (error.message === 'Invalid email or password') {
       return res.status(400).json({ error: error.message });
     }
-    return handleRouteError(res, error, 'Login');
+    console.error('Login failed.');
+    return res.status(500).json({ error: 'Internal server error' });
   }
 };
 
