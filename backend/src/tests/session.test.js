@@ -214,6 +214,30 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
     assert.equal(response.status, 200);
     return readCredentials(response);
   };
+  await t.test('both prefixes validate exact writes and isolate transaction summaries', async () => {
+    const row = { amount: '0.10', currency: 'USD', type: 'income', category: 'Custom fixture', date: '2024-02-29' };
+    const send = (url, method, body, bearer = first.access) => request(socketPath, url, { method, body, bearer });
+    for (const prefix of ['/api', '/api/v1']) {
+      for (const bad of [
+        { amount: 0.10 }, { amount: '0.001' }, { currency: 'BAD' }, { type: 'transfer' },
+        { date: '2023-02-29' }, { userId: 999 }
+      ]) assert.equal((await send(prefix + '/transactions', 'POST', { ...row, ...bad })).status, 400);
+    }
+    const created = await send('/api/transactions', 'POST', row);
+    assert.equal(created.status, 201);
+    assert.equal(created.body.amount, '0.10');
+    const endpoint = '/api/v1/transactions/' + created.body.id;
+    assert.equal((await send(endpoint, 'PUT', { currency: 'JPY' })).status, 400);
+    assert.equal((await send(endpoint, 'PUT', { amount: '1e1' })).status, 400);
+    const updated = await send(endpoint, 'PUT', { amount: '0.20' });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.amount, '0.20');
+    const report = await send('/api/v1/transactions/summary?from=2024-02-01&to=2024-02-29', 'GET');
+    assert.deepEqual(report.body.totals, [{ currency: 'USD', income: '0.20', expenses: '0.00', netCashFlow: '0.20', count: 1 }]);
+    assert.equal((await send('/api/budgets', 'GET')).body.code, 'FINANCIAL_REPORT_UNSUPPORTED');
+    assert.equal((await send(endpoint, 'DELETE')).status, 200);
+  });
+
   const independent = await login();
   const firstId = jwt.decode(first.access).sid;
 

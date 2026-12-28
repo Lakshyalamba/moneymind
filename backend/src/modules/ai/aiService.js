@@ -1,3 +1,4 @@
+import { readLegacyINR } from '../../shared/finance/legacyReports.js';
 import { PrismaClient } from '@prisma/client';
 import aiProviderFactory from './providers/ProviderFactory.js';
 import FallbackAIProvider from './providers/FallbackAIProvider.js';
@@ -82,8 +83,7 @@ export function buildLocalFinancialAdvice(userMessage, financialContext) {
   } else if (normalizedMessage.includes('subscription') || normalizedMessage.includes('recurring')) {
     if (financialContext.subscriptions.length > 0) {
       const count = financialContext.subscriptions.length;
-      const subCost = financialContext.subscriptions.reduce((sum, s) => sum + s.amount, 0);
-      advice.push(`You have ${count} active subscriptions costing ${formatCurrency(subCost)} monthly. Review these to prune unused ones.`);
+      advice.push(`You have ${count} active subscriptions. Their costs are unavailable until schedule currencies are verified.`);
     } else {
       advice.push('No active subscriptions configured. Add them to monitor merchant renewals.');
     }
@@ -147,12 +147,12 @@ export const aggregateFinancialContext = async (userId) => {
     budgets,
     goals,
     recurring
-  ] = await Promise.all([
-    prisma.transaction.findMany({ where: { userId } }),
-    prisma.budget.findMany({ where: { userId } }),
-    prisma.goal.findMany({ where: { userId } }),
-    prisma.recurringTransaction.findMany({ where: { userId } })
-  ]);
+  ] = await readLegacyINR(prisma, userId, db => Promise.all([
+    db.transaction.findMany({ where: { userId } }),
+    db.budget.findMany({ where: { userId } }),
+    db.goal.findMany({ where: { userId } }),
+    db.recurringTransaction.findMany({ where: { userId } })
+  ]));
 
   const curMonthTx = transactions.filter(t => t.date.startsWith(curMonthStr));
   const prevMonthTx = transactions.filter(t => t.date.startsWith(prevMonthStr));
@@ -198,7 +198,6 @@ export const aggregateFinancialContext = async (userId) => {
 
   const recurringSummary = activeRecurring.map(r => ({
     name: r.name,
-    amount: parseFloat(r.amount),
     frequency: r.frequency,
     nextOccurrence: r.nextOccurrence
   }));
@@ -206,7 +205,6 @@ export const aggregateFinancialContext = async (userId) => {
   const subscriptionSummary = activeSubs.map(s => ({
     name: s.name,
     provider: s.provider,
-    amount: parseFloat(s.amount),
     frequency: s.frequency,
     nextOccurrence: s.nextOccurrence
   }));

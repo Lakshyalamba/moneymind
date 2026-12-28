@@ -17,7 +17,13 @@ BASELINE = BACKEND / "prisma/migrations/0_init/migration.sql"
 SESSION_MIGRATION = BACKEND / "prisma/migrations/1_auth_sessions/migration.sql"
 GOOGLE_MIGRATION = BACKEND / "prisma/migrations/2_google_oauth/migration.sql"
 WEBHOOK_MIGRATION = BACKEND / "prisma/migrations/3_webhook_secret_encryption/migration.sql"
-BASELINE_SHA256 = "e9b1b1cd70f13c8435a76e59777f3d639d5a7f1135c7e5d732dd8db2620eb317"
+FINANCIAL_MIGRATION = BACKEND / "prisma/migrations/4_transaction_financial_core/migration.sql"
+PRIOR_DIGESTS = {
+    BASELINE: "e9b1b1cd70f13c8435a76e59777f3d639d5a7f1135c7e5d732dd8db2620eb317",
+    SESSION_MIGRATION: "8b30784327ae8ba6f0f127c4435b37c4ac30ad6ab309a55ba736b6083a5c6c5e",
+    GOOGLE_MIGRATION: "95e117f074509f00289d53dd17054af720334549dc09ece2c613da6cc1695807",
+    WEBHOOK_MIGRATION: "d94cce5a6558b1b7f4972e61cce9aa5502711c7e78c81d08a9cce5d52d9369d8",
+}
 FIXTURE = BACKEND / "scripts/migration-rehearsal-fixture.sql"
 PRISMA = ["node", "node_modules/prisma/build/index.js"]
 SCHEMA = "prisma/schema.prisma"
@@ -103,7 +109,7 @@ class Rehearsal:
             SCHEMA, "--exit-code",
         ], expected=expected)
 
-    def history(self, database, *, pre_webhooks=False):
+    def history(self, database, *, pre_webhooks=False, pre_financial=False):
         result = self.sql(database, """
             SELECT migration_name || ':' || checksum
             FROM "_prisma_migrations"
@@ -113,15 +119,21 @@ class Rehearsal:
         migrations = (BASELINE, SESSION_MIGRATION, GOOGLE_MIGRATION)
         if not pre_webhooks:
             migrations += (WEBHOOK_MIGRATION,)
+            if not pre_financial:
+                migrations += (FINANCIAL_MIGRATION,)
         expected = [f"{path.parent.name}:{hashlib.sha256(path.read_bytes()).hexdigest()}" for path in migrations]
         require(result.stdout.splitlines() == expected, "Unexpected migration history")
 
-    def snapshot(self, database):
+    def snapshot(self, database, *, original_transactions=False):
         records = {}
         for table in MODELS:
             result = self.sql(database, f'SELECT COALESCE(jsonb_agg(to_jsonb(t) - \'encryptedSecret\' ORDER BY id), \'[]\') FROM "{table}" t;',
                               label=f"snapshot {table}")
             records[table] = json.loads(result.stdout, parse_float=str)
+            if table == "Transaction" and original_transactions:
+                for row in records[table]:
+                    for field in ("currency", "kind", "financialDate", "legacy"):
+                        row.pop(field, None)
             if table == "User":
                 continue
             orphans = self.sql(database, f'''
@@ -161,8 +173,9 @@ class Rehearsal:
         ''', label="grant runtime access to application objects only")
 
     def rehearse(self, *, coverage):
-        require(hashlib.sha256(BASELINE.read_bytes()).hexdigest() == BASELINE_SHA256,
-                "The previously approved baseline changed")
+        for migration, digest in PRIOR_DIGESTS.items():
+            require(hashlib.sha256(migration.read_bytes()).hexdigest() == digest,
+                    f"Previously approved migration changed: {migration.parent.name}")
 
         self.sql("postgres", f'''
             CREATE ROLE release_owner LOGIN PASSWORD '{self.passwords["release_owner"]}';
@@ -198,7 +211,8 @@ class Rehearsal:
                 await prisma.$transaction(async tx => {
                     const user = await tx.user.create({data:{name:'Runtime',email:'runtime@fixture.invalid'}});
                     const entry = await tx.transaction.create({data:{
-                        userId:user.id, amount:'12.34', date:'2026-12-28', category:'Test',type:'expense'
+                        userId:user.id, amount:'12.34', date:'2026-12-28', category:'Test',type:'expense',
+                        currency:'INR', kind:'expense', financialDate:new Date('2026-12-28')
                     }});
                     assert.equal(entry.amount.toFixed(2), '12.34');
                     await tx.transaction.update({where:{id:entry.id},data:{note:'synthetic'}});
@@ -246,9 +260,19 @@ class Rehearsal:
         """, label="seed previous OAuth transaction")
         oauth_query = 'SELECT jsonb_agg(t ORDER BY "stateDigest") FROM "GoogleOAuthTransaction" t;'
         auth_snapshot[oauth_query] = self.sql("existing", oauth_query, label="snapshot previous OAuth history").stdout
+        # Retain the prior webhook diff assertion against the P0 shape.
+        p0_schema = (BACKEND / SCHEMA).read_text()
+        for enum in ("TransactionCurrency", "TransactionKind"):
+            p0_schema = re.sub(rf"enum {enum} \{{[^}}]*\}}\s*", "", p0_schema)
+        p0_schema = "\n".join(line for line in p0_schema.splitlines() if not (
+            re.match(r"^  (currency|kind|financialDate|legacy)\s", line) or
+            line.strip() == "@@index([userId, financialDate])"
+        ))
+        p0_path = self.root / "p0.prisma"
+        p0_path.write_text(p0_schema)
         pending_sql = self.prisma("existing", [
             "migrate", "diff", "--from-schema-datasource", SCHEMA,
-            "--to-schema-datamodel", SCHEMA, "--script",
+            "--to-schema-datamodel", str(p0_path), "--script",
         ]).stdout
         require(pending_sql.rstrip() == WEBHOOK_MIGRATION.read_text().rstrip(),
                 "Existing database differs by more than the reviewed webhook migration")
@@ -260,6 +284,9 @@ class Rehearsal:
         self.prisma("existing", ["migrate", "resolve", "--applied", "2_google_oauth", "--schema", SCHEMA])
         self.history("existing", pre_webhooks=True)
         self.prisma("existing", status, expected=1)
+        self.sql("existing", WEBHOOK_MIGRATION.read_text(), label="apply reviewed P0 webhook schema")
+        self.prisma("existing", ["migrate", "resolve", "--applied", "3_webhook_secret_encryption", "--schema", SCHEMA])
+        self.history("existing", pre_financial=True)
         self.prisma("existing", deploy)
         self.history("existing")
         self.prisma("existing", status)
@@ -267,7 +294,7 @@ class Rehearsal:
         for query, original in auth_snapshot.items():
             require(self.sql("existing", query, label="verify previous auth records after upgrade").stdout == original,
                     "Webhook upgrade changed prior session or OAuth state")
-        after = self.snapshot("existing")
+        after = self.snapshot("existing", original_transactions=True)
         require(after == before, "Adoption changed user records or financial totals")
         print("Adoption snapshots before and after match:", json.dumps(after, sort_keys=True), flush=True)
 
@@ -320,9 +347,21 @@ class Rehearsal:
         """], label="rotate legacy webhook in place using runtime role and mocked DNS",
                  extra_env={"DATABASE_URL": self.url("existing", "app_runtime"),
                             "WEBHOOK_ENCRYPTION_KEY": webhook_key})
+        original_after_rotation = self.snapshot("existing")
+        require(original_after_rotation["per_user"] == before["per_user"] and
+                original_after_rotation["counts"] == before["counts"], "Webhook rotation changed business totals or row counts")
+        self.sql("existing", """
+            INSERT INTO "User" (name, email, "updatedAt") VALUES ('Financial fixture', 'financial@fixture.invalid', now());
+            INSERT INTO "Transaction" (amount, type, category, date, "updatedAt", "userId", currency, kind, "financialDate")
+            SELECT t.amount, 'expense', 'Fixture', '2024-02-29', now(), u.id,
+                   t.currency::"TransactionCurrency", 'expense', DATE '2024-02-29'
+            FROM "User" u CROSS JOIN (VALUES (0.10::numeric,'USD'), (200::numeric,'JPY')) t(amount,currency)
+            WHERE u.email = 'financial@fixture.invalid';
+            INSERT INTO "Transaction" (amount, type, category, date, "updatedAt", "userId", legacy)
+            SELECT 5.00, 'expense', 'Fixture', '2024-02-29T23:30:00-05:00', now(), id, true
+            FROM "User" WHERE email = 'financial@fixture.invalid';
+        """, label="extend backup fixture with separate synthetic currency and unresolved date rows")
         backup_snapshot = self.snapshot("existing")
-        require(backup_snapshot["per_user"] == before["per_user"] and
-                backup_snapshot["counts"] == before["counts"], "Webhook rotation changed business totals or row counts")
         archive = self.root / "synthetic.dump"
         started = time.monotonic()
         self.run(["pg_dump", *self.connection("existing", "release_owner"), "-Fc", "-f", str(archive)],

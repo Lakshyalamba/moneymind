@@ -73,10 +73,43 @@ router.get('/openapi.json', (req, res) => {
           }
         },
         post: {
-          summary: 'Create a new transaction (runs automatic categorization and anomaly checks)',
+          summary: 'Create a transaction with an explicit denomination and exact decimal amount',
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: {
+              type: 'object',
+              required: ['amount', 'currency', 'type', 'date'],
+              properties: {
+                amount: { type: 'string', example: '12.30' },
+                currency: { type: 'string', enum: ['INR', 'USD', 'EUR', 'JPY'] },
+                type: { type: 'string', enum: ['income', 'expense'] },
+                date: { type: 'string', format: 'date' },
+                category: { type: 'string', maxLength: 100 },
+                note: { type: 'string', maxLength: 1000 }
+              },
+              additionalProperties: false
+            } } }
+          },
           responses: {
             201: { description: 'Created successfully' }
           }
+        }
+      },
+      '/api/transactions/summary': {
+        get: {
+          summary: 'Exact cash flow totals by currency with reconciliation completeness',
+          parameters: ['from', 'to'].map(name => ({
+            name, in: 'query', schema: { type: 'string', format: 'date' },
+            description: 'Inclusive calendar date. Supply both dates for a bounded range.'
+          })),
+          responses: { 200: { description: 'Per-currency decimal strings, counts and completeness' } }
+        }
+      },
+      '/api/transactions/{id}/reconcile': {
+        post: {
+          summary: 'Confirm the original currency of an eligible legacy transaction',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+          responses: { 200: { description: 'Confirmed transaction' }, 409: { description: 'Requires remediation or already confirmed in another currency' } }
         }
       },
       '/api/budgets': {

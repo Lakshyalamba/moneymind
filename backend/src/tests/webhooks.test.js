@@ -302,7 +302,7 @@ test('Webhook Pipeline - CRUD operations, legacy rotation, tenant routes and rea
   const currentDate = new Date().toISOString().slice(0, 10);
   await prisma.budget.create({ data: { userId: owner.userId, category: 'Fixture', limit: '1.00' } });
   await prisma.transaction.create({ data: {
-    userId: owner.userId, type: 'expense', category: 'Fixture', amount: '2.00', date: currentDate
+    userId: owner.userId, type: 'expense', category: 'Fixture', amount: '2.00', date: currentDate, currency: 'INR', kind: 'expense', financialDate: new Date(currentDate)
   }});
   for (const prefix of ['/api', '/api/v1']) {
     for (const name of ['budgets', 'notifications']) {

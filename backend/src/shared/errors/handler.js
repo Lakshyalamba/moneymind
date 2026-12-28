@@ -1,3 +1,4 @@
+import { FinancialError } from '../finance/financialError.js';
 import { Prisma } from '@prisma/client';
 
 export const isDatabaseUnavailableError = (error) => (
@@ -7,6 +8,9 @@ export const isDatabaseUnavailableError = (error) => (
 );
 
 export const handleRouteError = (res, error, context = 'Request') => {
+  if (error instanceof FinancialError) {
+    return res.status(error.status).json({ error: error.message, code: error.code, field: error.field });
+  }
   if (isDatabaseUnavailableError(error)) {
     console.error(`[moneymind-error] ${context}: database unavailable`);
     return res.status(503).json({

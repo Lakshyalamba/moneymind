@@ -110,7 +110,7 @@ test('CSVImporter - Parses valid CSV correctly', () => {
   const parsed = importer.parse(csv);
 
   assert.strictEqual(parsed.length, 2);
-  assert.strictEqual(parsed[0].amount, 150.50);
+  assert.strictEqual(parsed[0].amount, '150.50');
   assert.strictEqual(parsed[0].type, 'expense');
   assert.strictEqual(parsed[0].category, 'Food & Dining');
   assert.strictEqual(parsed[0].date, '2026-08-24');
@@ -127,32 +127,27 @@ test('CSVImporter - Throws error for missing columns', () => {
   }, /CSV is missing required column: category/);
 });
 
-test('CSVImporter - Throws error for malformed date/amounts', () => {
-  const csvBadDate = `amount,type,category,date,note
-150,expense,Food,2026/08/24,Lunch`;
-
-  const importer = new CSVImporter();
-  assert.throws(() => {
-    importer.parse(csvBadDate);
-  }, /invalid date format/);
+test('CSVImporter preserves the raw date for centralized validation', () => {
+  const csv = 'amount,type,category,date,note\n150,expense,Food,2026/08/24,Lunch';
+  assert.equal(new CSVImporter().parse(csv)[0].date, '2026/08/24');
 });
 
 test('JSONImporter - Parses valid JSON list correctly', () => {
   const json = `[
-    { "amount": 100, "type": "expense", "category": "Shopping", "date": "2026-08-24", "note": "Shirts" },
-    { "amount": 250, "type": "income", "category": "Freelance", "date": "2026-08-20" }
+    { "amount": "100", "type": "expense", "category": "Shopping", "date": "2026-08-24", "note": "Shirts" },
+    { "amount": "250", "type": "income", "category": "Freelance", "date": "2026-08-20" }
   ]`;
 
   const importer = new JSONImporter();
   const parsed = importer.parse(json);
 
   assert.strictEqual(parsed.length, 2);
-  assert.strictEqual(parsed[0].amount, 100);
+  assert.strictEqual(parsed[0].amount, '100');
   assert.strictEqual(parsed[0].type, 'expense');
   assert.strictEqual(parsed[0].category, 'Shopping');
   assert.strictEqual(parsed[0].date, '2026-08-24');
   assert.strictEqual(parsed[0].note, 'Shirts');
-  assert.strictEqual(parsed[1].note, '');
+  assert.strictEqual(parsed[1].note, undefined);
 });
 
 test('CSVExporter - Formats transaction rows correctly', () => {
@@ -180,6 +175,6 @@ test('JSONExporter - Formats normalized JSON list correctly', () => {
 
   assert.strictEqual(parsed.length, 1);
   assert.strictEqual(parsed[0].unusedField, undefined); // should be stripped/normalized
-  assert.strictEqual(parsed[0].amount, 150);
+  assert.strictEqual(parsed[0].amount, '150');
   assert.strictEqual(parsed[0].type, 'expense');
 });

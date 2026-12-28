@@ -45,8 +45,7 @@ export class FallbackAIProvider extends AIProvider {
     } else if (normalizedMessage.includes('subscription') || normalizedMessage.includes('recurring')) {
       if (financialContext.subscriptions.length > 0) {
         const count = financialContext.subscriptions.length;
-        const subCost = financialContext.subscriptions.reduce((sum, s) => sum + s.amount, 0);
-        advice.push(`You have ${count} active subscriptions costing ${this.formatCurrency(subCost)} monthly. Review these to prune unused ones.`);
+        advice.push(`You have ${count} active subscriptions. Their costs are unavailable until schedule currencies are verified.`);
       } else {
         advice.push('No active subscriptions configured. Add them to monitor merchant renewals.');
       }

@@ -58,7 +58,7 @@ export const exportTransactions = async (req, res) => {
 
 export const previewImport = async (req, res) => {
   try {
-    const { format, content } = req.body;
+    const { format, content } = req.body ?? {};
     if (!format || !content) {
       return res.status(400).json({ error: 'Format and file content are required' });
     }
@@ -71,13 +71,20 @@ export const previewImport = async (req, res) => {
 
 export const confirmImport = async (req, res) => {
   try {
-    const { transactions } = req.body;
-    const result = await transactionsService.confirmImportTransactions(req.user.userId, transactions);
-    res.status(201).json({
-      message: `Imported ${result.length} transactions successfully`,
-      count: result.length
-    });
+    await transactionsService.confirmImportTransactions();
   } catch (error) {
     return handleRouteError(res, error, 'Transactions import confirm');
   }
+};
+
+export const summary = async (req, res) => {
+  try { return res.json(await transactionsService.transactionSummary(req.user.userId, req.query)); }
+  catch (error) { return handleRouteError(res, error, 'Transaction summary'); }
+};
+
+export const reconcileCurrency = async (req, res) => {
+  try {
+    const row = await transactionsService.reconcileCurrency(req.params.id, req.user.userId, req.body);
+    return row ? res.json(row) : res.status(404).json({ error: 'Legacy transaction not found' });
+  } catch (error) { return handleRouteError(res, error, 'Transaction reconciliation'); }
 };

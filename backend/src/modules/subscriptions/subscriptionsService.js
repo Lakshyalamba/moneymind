@@ -1,3 +1,4 @@
+import { FinancialError } from '../../shared/finance/financialError.js';
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
@@ -27,66 +28,12 @@ export const calculateNextOccurrence = (currentDateStr, frequency) => {
 export const processRecurringTransactions = async (userId, targetDateStr = null) => {
   const todayStr = targetDateStr || new Date().toISOString().slice(0, 10);
   
-  const dueItems = await prisma.recurringTransaction.findMany({
-    where: {
-      userId,
-      isActive: true,
-      nextOccurrence: { lte: todayStr }
-    }
+  const due = await prisma.recurringTransaction.findFirst({
+    where: { userId, isActive: true, nextOccurrence: { lte: todayStr } }, select: { id: true }
   });
-
-  const generated = [];
-
-  for (const item of dueItems) {
-    if (item.lastProcessedDate === item.nextOccurrence) {
-      const updatedNext = calculateNextOccurrence(item.nextOccurrence, item.frequency);
-      
-      let stillActive = true;
-      if (item.endDate && updatedNext > item.endDate) stillActive = false;
-      if (item.cancellationDate && updatedNext > item.cancellationDate) stillActive = false;
-
-      await prisma.recurringTransaction.update({
-        where: { id: item.id },
-        data: {
-          nextOccurrence: updatedNext,
-          isActive: stillActive
-        }
-      });
-      continue;
-    }
-
-    await prisma.$transaction(async (tx) => {
-      const createdTx = await tx.transaction.create({
-        data: {
-          amount: item.amount,
-          type: item.type,
-          category: item.category,
-          note: item.notes ? `${item.notes} (Recurring: ${item.name})` : `Recurring payment: ${item.name}`,
-          date: item.nextOccurrence,
-          userId: item.userId
-        }
-      });
-
-      const updatedNext = calculateNextOccurrence(item.nextOccurrence, item.frequency);
-      
-      let stillActive = true;
-      if (item.endDate && updatedNext > item.endDate) stillActive = false;
-      if (item.cancellationDate && updatedNext > item.cancellationDate) stillActive = false;
-
-      await tx.recurringTransaction.update({
-        where: { id: item.id },
-        data: {
-          lastProcessedDate: item.nextOccurrence,
-          nextOccurrence: updatedNext,
-          isActive: stillActive
-        }
-      });
-
-      generated.push(createdTx);
-    });
-  }
-
-  return generated;
+  if (due) throw new FinancialError('Recurring posting is unavailable until schedule currency can be verified',
+    { code: 'RECURRING_POSTING_UNAVAILABLE', status: 409 });
+  return [];
 };
 
 export const fetchRecurring = async (userId, isSubscription) => {

@@ -259,7 +259,7 @@ test('Google flow uses actual routes, persistent state and a controlled provider
     const a = await passwordAccount();
     const b = await passwordAccount();
     const money = await prisma.transaction.create({
-      data: { userId: a.userId, amount: '31.24', type: 'expense', category: 'Fixture', date: '2026-01-01' }
+      data: { userId: a.userId, amount: '31.24', type: 'expense', category: 'Fixture', date: '2026-01-01', currency: 'INR', kind: 'expense', financialDate: new Date('2026-01-01') }
     });
     // Link authorization intentionally comes from local password proof, not provider email equality.
     const provider = identity();

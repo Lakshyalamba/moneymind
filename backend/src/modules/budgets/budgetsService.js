@@ -1,3 +1,4 @@
+import { readLegacyINR } from '../../shared/finance/legacyReports.js';
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
@@ -17,13 +18,13 @@ export const fetchBudgetsWithForecast = async (userId) => {
   const daysElapsed = today.getDate();
   const daysRemaining = totalDaysInMonth - daysElapsed;
 
-  const transactions = await prisma.transaction.findMany({
+  const transactions = await readLegacyINR(prisma, userId, db => db.transaction.findMany({
     where: {
       userId,
       date: { startsWith: curMonthStr },
-      type: 'expense'
+      kind: 'expense'
     }
-  });
+  }));
 
   return budgets.map(b => {
     const categoryTx = transactions.filter(t => t.category.toLowerCase() === b.category.toLowerCase());

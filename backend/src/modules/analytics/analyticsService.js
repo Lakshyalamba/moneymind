@@ -1,3 +1,4 @@
+import { readLegacyINR } from '../../shared/finance/legacyReports.js';
 import { PrismaClient } from '@prisma/client';
 import { getPeriods, getThreePeriods, formatDate } from '../../shared/utils/date.js';
 
@@ -141,7 +142,7 @@ export const calculateFinancialHealth = (current, previous, allTime, budgets, go
   // 5. Emergency Buffer (15 pts)
   const allTimeIncome = allTime.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
   const allTimeExpense = allTime.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
-  const netWorth = allTimeIncome - allTimeExpense;
+  const netCashFlow = allTimeIncome - allTimeExpense;
 
   const expenseTransactions = allTime.filter(t => t.type === 'expense');
   if (expenseTransactions.length > 0) {
@@ -153,7 +154,7 @@ export const calculateFinancialHealth = (current, previous, allTime, budgets, go
     const monthsList = Object.values(expenseMonths);
     const avgMonthlyExpense = monthsList.reduce((sum, m) => sum + m, 0) / monthsList.length;
 
-    const bufferMonths = avgMonthlyExpense > 0 ? netWorth / avgMonthlyExpense : 0;
+    const bufferMonths = avgMonthlyExpense > 0 ? netCashFlow / avgMonthlyExpense : 0;
 
     let bufferScore = 0;
     let bufferExplanation = '';
@@ -208,13 +209,13 @@ export const fetchAnalyticsData = async (userId, queryParams) => {
   const prevStart = periods.previous.start;
   const prevEnd = periods.previous.end;
 
-  const [currentTransactions, previousTransactions, allTransactions, goals, budgets] = await Promise.all([
-    prisma.transaction.findMany({ where: { userId, date: { gte: curStart, lte: curEnd } } }),
-    prisma.transaction.findMany({ where: { userId, date: { gte: prevStart, lte: prevEnd } } }),
-    prisma.transaction.findMany({ where: { userId } }),
-    prisma.goal.findMany({ where: { userId } }),
-    prisma.budget.findMany({ where: { userId } })
-  ]);
+  const [currentTransactions, previousTransactions, allTransactions, goals, budgets] = await readLegacyINR(prisma, userId, db => Promise.all([
+    db.transaction.findMany({ where: { userId, date: { gte: curStart, lte: curEnd } } }),
+    db.transaction.findMany({ where: { userId, date: { gte: prevStart, lte: prevEnd } } }),
+    db.transaction.findMany({ where: { userId } }),
+    db.goal.findMany({ where: { userId } }),
+    db.budget.findMany({ where: { userId } })
+  ]));
 
   const formatTx = (txList) => txList.map(t => ({
     ...t,
@@ -240,7 +241,7 @@ export const fetchAnalyticsData = async (userId, queryParams) => {
 
   const allTimeIncome = allTx.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
   const allTimeExpense = allTx.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
-  const netWorth = allTimeIncome - allTimeExpense;
+  const netCashFlow = allTimeIncome - allTimeExpense;
 
   const categorySpending = {};
   curTx.filter(t => t.type === 'expense').forEach(t => {
@@ -379,7 +380,7 @@ export const fetchAnalyticsData = async (userId, queryParams) => {
       totalExpense,
       netSavings,
       savingsRate,
-      netWorth
+      netCashFlow
     },
     comparison: {
       incomeChange,
@@ -424,14 +425,14 @@ export const fetchFinancialHealthScore = async (userId, queryParams) => {
     allTransactions, 
     goals, 
     budgets
-  ] = await Promise.all([
-    prisma.transaction.findMany({ where: { userId, date: { gte: curStart, lte: curEnd } } }),
-    prisma.transaction.findMany({ where: { userId, date: { gte: prevStart, lte: prevEnd } } }),
-    prisma.transaction.findMany({ where: { userId, date: { gte: prePrevStart, lte: prePrevEnd } } }),
-    prisma.transaction.findMany({ where: { userId } }),
-    prisma.goal.findMany({ where: { userId } }),
-    prisma.budget.findMany({ where: { userId } })
-  ]);
+  ] = await readLegacyINR(prisma, userId, db => Promise.all([
+    db.transaction.findMany({ where: { userId, date: { gte: curStart, lte: curEnd } } }),
+    db.transaction.findMany({ where: { userId, date: { gte: prevStart, lte: prevEnd } } }),
+    db.transaction.findMany({ where: { userId, date: { gte: prePrevStart, lte: prePrevEnd } } }),
+    db.transaction.findMany({ where: { userId } }),
+    db.goal.findMany({ where: { userId } }),
+    db.budget.findMany({ where: { userId } })
+  ]));
 
   const formatTx = (txList) => txList.map(t => ({
     ...t,
@@ -496,10 +497,10 @@ export const fetchFinancialHealthScore = async (userId, queryParams) => {
 };
 
 export const fetchAnomalies = async (userId) => {
-  const anomalies = await prisma.transaction.findMany({
-    where: { userId, isAnomaly: true },
+  const anomalies = await readLegacyINR(prisma, userId, db => db.transaction.findMany({
+    where: { userId, isAnomaly: true, legacy: false },
     orderBy: { date: 'desc' }
-  });
+  }));
   return anomalies.map(t => ({
     ...t,
     amount: parseFloat(t.amount)

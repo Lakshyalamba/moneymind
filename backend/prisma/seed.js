@@ -1,3 +1,4 @@
+import { transactionData } from '../src/modules/transactions/transactionContract.js';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
@@ -121,8 +122,8 @@ async function seedDemo(prisma, password) {
     }
 
     // Create all transactions in database
-    for (const tx of transactions) {
-        await prisma.transaction.create({ data: tx });
+    for (const { userId, amount, ...input } of transactions) {
+        await prisma.transaction.create({ data: { ...transactionData({ ...input, amount: String(amount), currency: 'INR' }), userId } });
     }
     console.log(`✅ Successfully seeded ${transactions.length} transactions!`);
 

@@ -1,9 +1,17 @@
-import { PrismaClient } from '@prisma/client';
+import { serializeAmount } from '../../shared/finance/money.js';
+import { Prisma, PrismaClient } from '@prisma/client';
 import categorizationEngine, { GLOBAL_CATEGORIES } from './categorization/CategorizationEngine.js';
 import adapterRegistry from './adapters/AdapterRegistry.js';
 import { dispatchEvent } from '../webhooks/webhookService.js';
 
+import { FinancialError } from '../../shared/finance/financialError.js';
+import { serializeTransaction, transactionData, transactionId } from './transactionContract.js';
+import { confirmLegacyCurrency, summarizeTransactions } from './transactionReports.js';
+
 const prisma = new PrismaClient();
+
+export const transactionSummary = (userId, query) => summarizeTransactions(prisma, userId, query);
+export const reconcileCurrency = (id, userId, body) => confirmLegacyCurrency(prisma, id, userId, body);
 
 export { GLOBAL_CATEGORIES };
 
@@ -38,19 +46,20 @@ export const learnPersonalizedRule = async (userId, note, category) => {
   }
 };
 
-export const detectSpendingAnomaly = async (userId, category, amount) => {
+export const detectSpendingAnomaly = async (userId, category, amount, currency, excludeId) => {
   try {
     const history = await prisma.transaction.findMany({
-      where: { userId, category },
+      where: { userId, category, currency, kind: 'expense', id: excludeId ? { not: excludeId } : undefined },
       take: 30,
-      orderBy: { date: 'desc' }
+      orderBy: { financialDate: 'desc' }
     });
 
     if (history.length < 3) {
       return { isAnomaly: false, anomalyReason: null };
     }
 
-    const amounts = history.map(t => parseFloat(t.amount));
+    // This heuristic is an approximate signal within one denomination, never a reported balance.
+    const amounts = history.map(t => t.amount.toNumber());
     const count = amounts.length;
     const mean = amounts.reduce((sum, val) => sum + val, 0) / count;
     const variance = amounts.reduce((sum, val) => sum + Math.pow(val - mean, 2), 0) / count;
@@ -74,163 +83,97 @@ export const detectSpendingAnomaly = async (userId, category, amount) => {
 };
 
 export const fetchTransactions = async (userId, queryParams) => {
-  const { search = '', filter = 'all', sortBy = 'date', sortOrder = 'desc', page = 1, limit = 7 } = queryParams;
-  const skip = (parseInt(page) - 1) * parseInt(limit);
-
+  const { search = '', filter = 'all', sortBy = 'date', sortOrder = 'desc', page = '1', limit = '7', review } = queryParams;
+  const pageNumber = transactionId(page);
+  const pageSize = transactionId(limit);
+  if (pageSize > 100 || pageNumber > 10_000 || typeof search !== 'string' || search.length > 200 ||
+      !['all', 'income', 'expense'].includes(filter) || !['date', 'amount', 'createdAt'].includes(sortBy) ||
+      !['asc', 'desc'].includes(sortOrder) || (review !== undefined && review !== 'true')) {
+    throw new FinancialError('Invalid transaction list filters');
+  }
   const where = {
-    userId,
-    ...(search && {
-      OR: [
-        { category: { contains: search, mode: 'insensitive' } },
-        { note: { contains: search, mode: 'insensitive' } }
-      ]
-    }),
-    ...(filter !== 'all' && { type: filter })
+    userId, ...(review && { currency: null }), ...(filter !== 'all' && { kind: filter }),
+    ...(search && { OR: [
+      { category: { contains: search, mode: 'insensitive' } },
+      { note: { contains: search, mode: 'insensitive' } }
+    ] })
   };
-
-  const orderBy = {};
-  if (sortBy === 'date') {
-    orderBy.date = sortOrder;
-  } else if (sortBy === 'amount') {
-    orderBy.amount = sortOrder;
-  } else {
-    orderBy.createdAt = sortOrder;
-  }
-
-  const totalCount = await prisma.transaction.count({ where });
-  const transactions = await prisma.transaction.findMany({
-    where,
-    orderBy,
-    skip,
-    take: parseInt(limit)
-  });
-
-  const formattedTransactions = transactions.map(t => ({
-    ...t,
-    amount: parseFloat(t.amount)
-  }));
-
-  const totalPages = Math.ceil(totalCount / parseInt(limit));
-
-  return {
-    transactions: formattedTransactions,
-    totalPages,
-    currentPage: parseInt(page),
-    totalCount
-  };
+  const [totalCount, transactions] = await prisma.$transaction([
+    prisma.transaction.count({ where }),
+    prisma.transaction.findMany({
+      where, orderBy: [{ [sortBy]: sortOrder }, { id: sortOrder }],
+      skip: (pageNumber - 1) * pageSize, take: pageSize
+    })
+  ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  return { transactions: transactions.map(serializeTransaction), totalCount,
+    totalPages: Math.ceil(totalCount / pageSize), currentPage: pageNumber };
 };
 
-export const findTransactionById = async (transactionId, userId) => {
-  const tx = await prisma.transaction.findFirst({
-    where: { id: parseInt(transactionId), userId }
-  });
-  if (tx) {
-    return { ...tx, amount: parseFloat(tx.amount) };
-  }
-  return null;
+export const findTransactionById = async (id, userId) => {
+  const row = await prisma.transaction.findUnique({ where: { id: transactionId(id), userId } });
+  return row ? serializeTransaction(row) : null;
 };
 
-export const createTransaction = async (userId, txData) => {
-  const { amount, type, category: reqCategory, note, date } = txData;
-
-  let category = reqCategory;
-  if (!category || category === 'Other' || category === '') {
-    category = await runLayeredCategorization(userId, note || '');
+export const createTransaction = async (userId, input) => {
+  const data = transactionData(input);
+  if (!input.category || data.category === 'Other') data.category = await runLayeredCategorization(userId, data.note);
+  // Category rules can outlive their original inputs. Validate the final category too.
+  data.category = transactionData({ ...input, category: data.category }).category;
+  const anomaly = data.type === 'expense'
+    ? await detectSpendingAnomaly(userId, data.category, data.amount.toNumber(), data.currency)
+    : {};
+  const row = await prisma.transaction.create({ data: { ...data, ...anomaly, userId } });
+  if (input.category && input.category !== 'Other' && data.note) {
+    await learnPersonalizedRule(userId, data.note, data.category);
   }
-
-  let isAnomaly = false;
-  let anomalyReason = null;
-  if (type === 'expense') {
-    const anomalyResult = await detectSpendingAnomaly(userId, category, parseFloat(amount));
-    isAnomaly = anomalyResult.isAnomaly;
-    anomalyReason = anomalyResult.anomalyReason;
-  }
-
-  const transaction = await prisma.transaction.create({
-    data: {
-      amount: amount.toString(),
-      type,
-      category,
-      note: note || '',
-      date,
-      isAnomaly,
-      anomalyReason,
-      userId
-    }
-  });
-
-  if (reqCategory && reqCategory !== 'Other' && reqCategory !== '' && note) {
-    await learnPersonalizedRule(userId, note, reqCategory);
-  }
-
-  const result = { ...transaction, amount: parseFloat(transaction.amount) };
-  void dispatchEvent(userId, 'transaction.created', { id: result.id });
-  return result;
+  void dispatchEvent(userId, 'transaction.created', { id: row.id });
+  return serializeTransaction(row);
 };
 
-export const updateTransaction = async (transactionId, userId, txData) => {
-  const { amount, type, category: reqCategory, note, date } = txData;
-  const existing = await prisma.transaction.findFirst({
-    where: { id: parseInt(transactionId), userId }
+function protectLegacy(row) {
+  if (row.legacy) throw new FinancialError('Original legacy transaction records are preserved',
+    { code: 'LEGACY_TRANSACTION_READ_ONLY', status: 409 });
+}
+
+export const updateTransaction = async (id, userId, input) => {
+  const where = { id: transactionId(id), userId };
+  const existing = await prisma.transaction.findUnique({ where });
+  if (!existing) return null;
+  protectLegacy(existing);
+  const data = transactionData(input, existing);
+  const changed = !existing.amount.eq(data.amount) || data.type !== existing.type || data.category !== existing.category;
+  const anomaly = changed ? data.type === 'expense'
+    ? await detectSpendingAnomaly(userId, data.category, data.amount.toNumber(), data.currency, existing.id)
+    : { isAnomaly: false, anomalyReason: null } : {};
+  const result = await prisma.transaction.updateMany({
+    where: { ...where, legacy: false, updatedAt: existing.updatedAt }, data: { ...data, ...anomaly }
   });
-
-  if (!existing) {
-    return null;
+  if (!result.count) throw new FinancialError('The transaction changed; reload and retry',
+    { code: 'TRANSACTION_CONFLICT', status: 409 });
+  const row = await prisma.transaction.findUnique({ where });
+  if (!row) return null;
+  if (input.category && input.category !== 'Other' && data.note) {
+    await learnPersonalizedRule(userId, data.note, data.category);
   }
-
-  let category = reqCategory || existing.category;
-  if (!reqCategory || reqCategory === 'Other' || reqCategory === '') {
-    category = await runLayeredCategorization(userId, note || existing.note || '');
-  }
-
-  if (reqCategory && reqCategory !== 'Other' && reqCategory !== '' && note) {
-    await learnPersonalizedRule(userId, note, reqCategory);
-  }
-
-  let isAnomaly = existing.isAnomaly;
-  let anomalyReason = existing.anomalyReason;
-  if (amount && parseFloat(amount) !== parseFloat(existing.amount) && (type || existing.type) === 'expense') {
-    const anomalyResult = await detectSpendingAnomaly(userId, category, parseFloat(amount));
-    isAnomaly = anomalyResult.isAnomaly;
-    anomalyReason = anomalyResult.anomalyReason;
-  }
-
-  const updated = await prisma.transaction.update({
-    where: { id: existing.id },
-    data: {
-      ...(amount && { amount: amount.toString() }),
-      ...(type && { type }),
-      category,
-      ...(note !== undefined && { note }),
-      ...(date && { date }),
-      isAnomaly,
-      anomalyReason
-    }
-  });
-
-  const result = { ...updated, amount: parseFloat(updated.amount) };
-  void dispatchEvent(userId, 'transaction.updated', { id: result.id });
-  return result;
+  void dispatchEvent(userId, 'transaction.updated', { id: row.id });
+  return serializeTransaction(row);
 };
 
-export const deleteTransaction = async (transactionId, userId) => {
-  const existing = await prisma.transaction.findFirst({
-    where: { id: parseInt(transactionId), userId }
-  });
-  if (!existing) {
-    return null;
-  }
-  const deleted = await prisma.transaction.delete({
-    where: { id: existing.id }
-  });
-  void dispatchEvent(userId, 'transaction.deleted', { id: existing.id });
-  return deleted;
+export const deleteTransaction = async (id, userId) => {
+  const where = { id: transactionId(id), userId };
+  const row = await prisma.transaction.findUnique({ where });
+  if (!row) return null;
+  protectLegacy(row);
+  const deleted = await prisma.transaction.deleteMany({ where: { ...where, legacy: false } });
+  if (!deleted.count) return null;
+  void dispatchEvent(userId, 'transaction.deleted', { id: row.id });
+  return row;
 };
 
 export const exportTransactionsData = async (userId, format) => {
   const exporter = adapterRegistry.getExporter(format);
   if (!exporter) {
-    throw new Error(`Unsupported export format: "${format}"`);
+    throw new FinancialError('Use csv or json export', { field: 'format' });
   }
 
   const transactions = await prisma.transaction.findMany({
@@ -238,89 +181,32 @@ export const exportTransactionsData = async (userId, format) => {
     orderBy: { date: 'desc' }
   });
 
-  return exporter.export(transactions);
+  return exporter.export(transactions.map(serializeTransaction));
 };
 
-export const previewImportData = async (userId, format, fileContent) => {
-  if (!fileContent || fileContent.length === 0) {
-    throw new Error('Upload content is empty');
-  }
-
-  // Enforce a maximum file size of 5MB to prevent memory exhaustion
-  if (fileContent.length > 5 * 1024 * 1024) {
-    throw new Error('Uploaded file exceeds size limit of 5MB');
-  }
-
+export const previewImportData = async (_userId, format, fileContent) => {
   const importer = adapterRegistry.getImporter(format);
-  if (!importer) {
-    throw new Error(`Unsupported import format: "${format}"`);
+  if (!importer || typeof fileContent !== 'string' || Buffer.byteLength(fileContent) > 5 * 1024 * 1024 || !fileContent.trim()) {
+    throw new FinancialError('Use a nonempty CSV or JSON file');
   }
-
-  const parsed = importer.parse(fileContent);
-
-  // Fetch current user transactions to perform duplicate checking
-  const currentTransactions = await prisma.transaction.findMany({
-    where: { userId }
-  });
-
-  const validTransactions = [];
+  let parsed;
+  try { parsed = importer.parse(fileContent); }
+  catch { throw new FinancialError('The file does not match the supported import format'); }
+  const transactions = [];
   const errors = [];
-  let potentialDuplicatesCount = 0;
-
-  parsed.forEach((tx, idx) => {
+  parsed.forEach((row, index) => {
     try {
-      // Duplicate detection logic (exact match of date, amount, type, and category)
-      const isDuplicate = currentTransactions.some(ctx => 
-        parseFloat(ctx.amount) === parseFloat(tx.amount) &&
-        ctx.type === tx.type &&
-        ctx.date === tx.date &&
-        ctx.category.toLowerCase() === tx.category.toLowerCase()
-      );
-
-      validTransactions.push({
-        ...tx,
-        isDuplicate
-      });
-
-      if (isDuplicate) {
-        potentialDuplicatesCount++;
-      }
-    } catch (err) {
-      errors.push(`Row #${idx + 1}: ${err.message}`);
+      const { currency, date, type, category, note, amount } = transactionData(row);
+      transactions.push({ currency, date, type, category, note, amount: serializeAmount(amount, currency) });
+    } catch (error) {
+      if (!(error instanceof FinancialError)) throw error;
+      errors.push({ row: index + 1, field: error.field, error: error.message });
     }
   });
-
-  const detectedColumns = ['amount', 'type', 'category', 'date', 'note'];
-
-  return {
-    totalRows: parsed.length,
-    validRows: validTransactions.length,
-    invalidRows: errors.length,
-    detectedColumns,
-    potentialDuplicatesCount,
-    validTransactions,
-    errors
-  };
+  return { totalRows: parsed.length, validRows: transactions.length, transactions, errors };
 };
 
-export const confirmImportTransactions = async (userId, transactions) => {
-  if (!Array.isArray(transactions) || transactions.length === 0) {
-    throw new Error('No transactions provided for confirmation');
-  }
-
-  const createdList = [];
-
-  // Iterate and create transactions sequentially so that we run anomaly checks and personalized learning rules
-  for (const txData of transactions) {
-    const created = await createTransaction(userId, {
-      amount: parseFloat(txData.amount),
-      type: txData.type,
-      category: txData.category,
-      note: txData.note || '',
-      date: txData.date
-    });
-    createdList.push(created);
-  }
-
-  return createdList;
+export const confirmImportTransactions = async () => {
+  throw new FinancialError('Bulk posting is unavailable until verified import and idempotency are supported',
+    { code: 'IMPORT_POSTING_UNAVAILABLE', status: 409 });
 };

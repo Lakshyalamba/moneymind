@@ -30,6 +30,18 @@ model User {
   authSessions          AuthSession[]
 }
 
+enum TransactionCurrency {
+  INR
+  USD
+  EUR
+  JPY
+}
+
+enum TransactionKind {
+  income
+  expense
+}
+
 model Transaction {
   id            Int      @id @default(autoincrement())
   amount        Decimal  @db.Decimal(10, 2)
@@ -37,6 +49,10 @@ model Transaction {
   category      String
   note          String?
   date          String
+  currency      TransactionCurrency?
+  kind          TransactionKind?
+  financialDate DateTime? @db.Date
+  legacy        Boolean @default(false)
   isAnomaly     Boolean  @default(false)
   anomalyReason String?
   createdAt     DateTime @default(now())
@@ -45,6 +61,7 @@ model Transaction {
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, date])
+  @@index([userId, financialDate])
 }
 
 model Goal {

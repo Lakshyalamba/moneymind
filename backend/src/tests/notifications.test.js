@@ -19,7 +19,7 @@ test('budget thresholds and duplicate notification prevention use the production
       ['under', 45, 0], ['half', 50, 50], ['warning', 75, 75], ['high', 90, 90], ['over', 100, 100]
     ]) {
       const budget = await prisma.budget.create({ data: { userId: user.id, category, limit: 100 } });
-      await prisma.transaction.create({ data: { userId: user.id, category, amount, type: 'expense', date } });
+      await prisma.transaction.create({ data: { userId: user.id, category, amount, type: 'expense', date, currency: 'INR', kind: 'expense', financialDate: new Date(date) } });
       if (threshold) {
         expected[`budget-${budget.id}-${threshold}`] = threshold === 100 ? 'budget_exceeded' : 'budget_warning';
       }

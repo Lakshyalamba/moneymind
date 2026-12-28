@@ -1,48 +1,48 @@
+import { compare, percentage, serializeAmount, sum } from '../../shared/finance/money.js';
+import { readLegacyINR } from '../../shared/finance/legacyReports.js';
 import { PrismaClient } from '@prisma/client';
 import notificationRegistry from './providers/Registry.js';
 
 const prisma = new PrismaClient();
 
 export const checkAndGenerateAlerts = async (userId) => {
+  const today = new Date();
+  const curMonthStr = today.toISOString().slice(0, 7);
+  const [transactions, anomalies] = await readLegacyINR(prisma, userId, db => Promise.all([
+    db.transaction.findMany({ where: { userId, date: { startsWith: curMonthStr }, kind: 'expense' } }),
+    db.transaction.findMany({ where: { userId, isAnomaly: true, legacy: false } })
+  ]));
   try {
-    const today = new Date();
-    const curMonthStr = today.toISOString().slice(0, 7);
 
     // 1. Budgets Alerts
     const budgets = await prisma.budget.findMany({ where: { userId } });
-    const transactions = await prisma.transaction.findMany({
-      where: { userId, date: { startsWith: curMonthStr }, type: 'expense' }
-    });
-
     for (const b of budgets) {
-      const spent = transactions
-        .filter(t => t.category.toLowerCase() === b.category.toLowerCase())
-        .reduce((sum, t) => sum + parseFloat(t.amount), 0);
-      const limit = parseFloat(b.limit);
-      if (limit <= 0) continue;
-      const percentageUsed = (spent / limit) * 100;
+      const spent = sum(transactions.filter(t => t.category.toLowerCase() === b.category.toLowerCase()).map(t => t.amount));
+      const limit = b.limit;
+      if (limit.lte(0)) continue;
+      const percentageUsed = percentage(spent, limit);
 
       let type = 'budget_warning';
       let title = '';
       let message = '';
       let threshold = 0;
 
-      if (percentageUsed >= 100) {
+      if (compare(spent.times(100), limit.times(100)) >= 0) {
         type = 'budget_exceeded';
         title = `Budget Exceeded: ${b.category}`;
-        message = `You spent ₹${spent.toLocaleString('en-IN')} exceeding your budget limit of ₹${limit.toLocaleString('en-IN')}.`;
+        message = `You spent ₹${serializeAmount(spent, 'INR')} exceeding your budget limit of ₹${serializeAmount(limit, 'INR')}.`;
         threshold = 100;
-      } else if (percentageUsed >= 90) {
+      } else if (compare(spent.times(100), limit.times(90)) >= 0) {
         title = `High Alert: ${b.category} Budget`;
-        message = `You have used ${percentageUsed.toFixed(0)}% of your ₹${limit.toLocaleString('en-IN')} budget limit.`;
+        message = `You have used ${percentageUsed}% of your ₹${serializeAmount(limit, 'INR')} budget limit.`;
         threshold = 90;
-      } else if (percentageUsed >= 75) {
+      } else if (compare(spent.times(100), limit.times(75)) >= 0) {
         title = `Warning: ${b.category} Budget`;
-        message = `You have used ${percentageUsed.toFixed(0)}% of your ₹${limit.toLocaleString('en-IN')} budget limit.`;
+        message = `You have used ${percentageUsed}% of your ₹${serializeAmount(limit, 'INR')} budget limit.`;
         threshold = 75;
-      } else if (percentageUsed >= 50) {
+      } else if (compare(spent.times(100), limit.times(50)) >= 0) {
         title = `Info: ${b.category} Budget`;
-        message = `You have used ${percentageUsed.toFixed(0)}% of your ₹${limit.toLocaleString('en-IN')} budget limit.`;
+        message = `You have used ${percentageUsed}% of your ₹${serializeAmount(limit, 'INR')} budget limit.`;
         threshold = 50;
       }
 
@@ -75,7 +75,7 @@ export const checkAndGenerateAlerts = async (userId) => {
     for (const item of recurring) {
       const type = item.isSubscription ? 'upcoming_subscription' : 'upcoming_recurring';
       const title = item.isSubscription ? 'Upcoming Subscription Renewal' : 'Upcoming Scheduled Bill';
-      const message = `Your ${item.isSubscription ? 'subscription' : 'scheduled bill'} for ${item.name} of ₹${parseFloat(item.amount).toLocaleString('en-IN')} is due on ${item.nextOccurrence}.`;
+      const message = `Your ${item.isSubscription ? 'subscription' : 'scheduled bill'} for ${item.name} of ${item.amount.toFixed(2)} (schedule currency unverified) is due on ${item.nextOccurrence}.`;
       const refId = `recurring-${item.id}-${item.nextOccurrence}`;
 
       await notificationRegistry.dispatch({
@@ -126,9 +126,6 @@ export const checkAndGenerateAlerts = async (userId) => {
     }
 
     // 4. Unusual Spending Alerts
-    const anomalies = await prisma.transaction.findMany({
-      where: { userId, isAnomaly: true }
-    });
     for (const tx of anomalies) {
       const refId = `anomaly-${tx.id}`;
       await notificationRegistry.dispatch({
@@ -146,10 +143,10 @@ export const checkAndGenerateAlerts = async (userId) => {
 };
 
 export const fetchNotifications = async (userId) => {
-  return prisma.notification.findMany({
+  return readLegacyINR(prisma, userId, db => db.notification.findMany({
     where: { userId },
     orderBy: { createdAt: 'desc' }
-  });
+  }));
 };
 
 export const markAsRead = async (notificationId, userId) => {
