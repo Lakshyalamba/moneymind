@@ -15,6 +15,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 BASELINE = BACKEND / "prisma/migrations/0_init/migration.sql"
 SESSION_MIGRATION = BACKEND / "prisma/migrations/1_auth_sessions/migration.sql"
 GOOGLE_MIGRATION = BACKEND / "prisma/migrations/2_google_oauth/migration.sql"
+WEBHOOK_MIGRATION = BACKEND / "prisma/migrations/3_webhook_secret_encryption/migration.sql"
 BASELINE_SHA256 = "e9b1b1cd70f13c8435a76e59777f3d639d5a7f1135c7e5d732dd8db2620eb317"
 FIXTURE = BACKEND / "scripts/migration-rehearsal-fixture.sql"
 PRISMA = ["node", "node_modules/prisma/build/index.js"]
@@ -100,21 +101,23 @@ class Rehearsal:
             SCHEMA, "--exit-code",
         ], expected=expected)
 
-    def history(self, database, *, pre_google=False):
+    def history(self, database, *, pre_webhooks=False):
         result = self.sql(database, """
             SELECT migration_name || ':' || checksum
             FROM "_prisma_migrations"
             WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
             ORDER BY migration_name;
         """, label="inspect successful migration history")
-        migrations = (BASELINE, SESSION_MIGRATION) if pre_google else (BASELINE, SESSION_MIGRATION, GOOGLE_MIGRATION)
+        migrations = (BASELINE, SESSION_MIGRATION, GOOGLE_MIGRATION)
+        if not pre_webhooks:
+            migrations += (WEBHOOK_MIGRATION,)
         expected = [f"{path.parent.name}:{hashlib.sha256(path.read_bytes()).hexdigest()}" for path in migrations]
         require(result.stdout.splitlines() == expected, "Unexpected migration history")
 
     def snapshot(self, database):
         records = {}
         for table in MODELS:
-            result = self.sql(database, f'SELECT COALESCE(jsonb_agg(t ORDER BY id), \'[]\') FROM "{table}" t;',
+            result = self.sql(database, f'SELECT COALESCE(jsonb_agg(to_jsonb(t) - \'encryptedSecret\' ORDER BY id), \'[]\') FROM "{table}" t;',
                               label=f"snapshot {table}")
             records[table] = json.loads(result.stdout, parse_float=str)
             if table == "User":
@@ -234,18 +237,26 @@ class Rehearsal:
         self.sql("existing", """
             UPDATE "User" SET "googleId" = 'synthetic-legacy-subject' WHERE id = 1;
         """, label="seed representative legacy Google association")
+        self.sql("existing", GOOGLE_MIGRATION.read_text(), label="provision previous OAuth schema")
+        self.sql("existing", """
+            INSERT INTO "GoogleOAuthTransaction" ("stateDigest", "browserDigest", "purpose", "expiresAt", "consumedAt")
+            VALUES (repeat('d', 64), repeat('e', 64), 'SIGN_IN', now() + interval '5 minutes', now());
+        """, label="seed previous OAuth transaction")
+        oauth_query = 'SELECT jsonb_agg(t ORDER BY "stateDigest") FROM "GoogleOAuthTransaction" t;'
+        auth_snapshot[oauth_query] = self.sql("existing", oauth_query, label="snapshot previous OAuth history").stdout
         pending_sql = self.prisma("existing", [
             "migrate", "diff", "--from-schema-datasource", SCHEMA,
             "--to-schema-datamodel", SCHEMA, "--script",
         ]).stdout
-        require(pending_sql.rstrip() == GOOGLE_MIGRATION.read_text().rstrip(),
-                "Existing database differs by more than the reviewed Google OAuth migration")
+        require(pending_sql.rstrip() == WEBHOOK_MIGRATION.read_text().rstrip(),
+                "Existing database differs by more than the reviewed webhook migration")
         require(self.sql("existing", "SELECT to_regclass('public._prisma_migrations') IS NULL;").stdout.strip() == "t",
                 "Existing fixture unexpectedly has migration history")
         before = self.snapshot("existing")
         self.prisma("existing", ["migrate", "resolve", "--applied", "0_init", "--schema", SCHEMA])
         self.prisma("existing", ["migrate", "resolve", "--applied", "1_auth_sessions", "--schema", SCHEMA])
-        self.history("existing", pre_google=True)
+        self.prisma("existing", ["migrate", "resolve", "--applied", "2_google_oauth", "--schema", SCHEMA])
+        self.history("existing", pre_webhooks=True)
         self.prisma("existing", status, expected=1)
         self.prisma("existing", deploy)
         self.history("existing")
@@ -253,7 +264,7 @@ class Rehearsal:
         self.compare("existing")
         for query, original in auth_snapshot.items():
             require(self.sql("existing", query, label="verify previous auth records after upgrade").stdout == original,
-                    "Google OAuth upgrade changed prior session state")
+                    "Webhook upgrade changed prior session or OAuth state")
         after = self.snapshot("existing")
         require(after == before, "Adoption changed user records or financial totals")
         print("Adoption snapshots before and after match:", json.dumps(after, sort_keys=True), flush=True)
@@ -285,6 +296,31 @@ class Rehearsal:
             INSERT INTO "GoogleOAuthTransaction" ("stateDigest", "browserDigest", "purpose", "expiresAt", "consumedAt")
             VALUES (repeat('b', 64), repeat('c', 64), 'SIGN_IN', now() + interval '5 minutes', now());
         """, label="create a synthetic consumed OAuth record before backup")
+        webhook_key = secrets.token_hex(32)
+        self.passwords["webhook_recovery_key"] = webhook_key
+        self.run(["node", "--input-type=module", "-e", """
+            import assert from 'node:assert/strict';
+            import { PrismaClient } from '@prisma/client';
+            import { createWebhookService } from './src/modules/webhooks/webhookService.js';
+            import { decryptSigningSecret } from './src/modules/webhooks/webhookSecrets.js';
+            const prisma = new PrismaClient();
+            try {
+                const original = await prisma.webhookSubscription.findFirstOrThrow({where:{userId:1}});
+                assert.ok(original.secret && original.encryptedSecret === null);
+                const hooks = createWebhookService({database:prisma,resolve:async()=>['8.8.8.8'],
+                    transport:async()=>{throw new Error('Rehearsal forbids external delivery');}});
+                const rotated = await hooks.rotateSubscription(original.id, original.userId);
+                const current = await prisma.webhookSubscription.findUniqueOrThrow({where:{id:original.id}});
+                assert.equal(current.secret, null);
+                assert.ok(Boolean(rotated?.secret) && decryptSigningSecret(current.encryptedSecret, current) === rotated.secret);
+                assert.equal(await prisma.webhookSubscription.count(), 2);
+            } finally { await prisma.$disconnect(); }
+        """], label="rotate legacy webhook in place using runtime role and mocked DNS",
+                 extra_env={"DATABASE_URL": self.url("existing", "app_runtime"),
+                            "WEBHOOK_ENCRYPTION_KEY": webhook_key})
+        backup_snapshot = self.snapshot("existing")
+        require(backup_snapshot["per_user"] == before["per_user"] and
+                backup_snapshot["counts"] == before["counts"], "Webhook rotation changed business totals or row counts")
         archive = self.root / "synthetic.dump"
         started = time.monotonic()
         self.run(["pg_dump", *self.connection("existing", "release_owner"), "-Fc", "-f", str(archive)],
@@ -310,7 +346,27 @@ class Rehearsal:
         self.compare("restored")
         self.history("restored")
         self.prisma("restored", status)
-        require(self.snapshot("restored") == before, "Restore changed records or totals")
+        require(self.snapshot("restored") == backup_snapshot, "Restore changed records or totals")
+        encrypted_query = """SELECT "encryptedSecret" FROM "WebhookSubscription" WHERE "userId"=1;"""
+        encrypted = self.sql("existing", encrypted_query, label="read backed-up ciphertext").stdout
+        require(encrypted.strip() and self.sql("restored", encrypted_query, label="read restored ciphertext").stdout == encrypted,
+                "Restore changed webhook ciphertext")
+        self.run(["node", "--input-type=module", "-e", """
+            import assert from 'node:assert/strict';
+            import { randomBytes } from 'node:crypto';
+            import { PrismaClient } from '@prisma/client';
+            import { decryptSigningSecret } from './src/modules/webhooks/webhookSecrets.js';
+            const prisma = new PrismaClient();
+            try {
+                const row = await prisma.webhookSubscription.findFirstOrThrow({where:{userId:1}});
+                assert.match(decryptSigningSecret(row.encryptedSecret, row), /^[a-f0-9]{64}$/);
+                assert.throws(()=>decryptSigningSecret(row.encryptedSecret,row,randomBytes(32)), {code:'webhook-secret-unavailable'});
+                delete process.env.WEBHOOK_ENCRYPTION_KEY;
+                assert.throws(()=>decryptSigningSecret(row.encryptedSecret,row), {code:'webhook-encryption-unavailable'});
+            } finally { await prisma.$disconnect(); }
+        """], label="recover restored webhook with separate key and reject missing/incorrect key",
+                 extra_env={"DATABASE_URL": self.url("restored", "release_owner"),
+                            "WEBHOOK_ENCRYPTION_KEY": webhook_key})
 
         self.prisma("integration", deploy)
         self.grant_runtime("integration")

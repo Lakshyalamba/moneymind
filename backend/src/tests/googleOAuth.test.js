@@ -79,7 +79,7 @@ test('Google flow uses actual routes, persistent state and a controlled provider
     env: {
       PATH: process.env.PATH, NODE_ENV: 'production', FRONTEND_URL: origin, BACKEND_URL: origin,
       MONEYMIND_SKIP_ENV_FILE: '1', PORT: socket, DATABASE_URL: process.env.DATABASE_URL,
-      AUTH_ACCESS_TOKEN_KEY: randomBytes(32).toString('hex'), GOOGLE_CLIENT_ID: 'synthetic-client',
+      AUTH_ACCESS_TOKEN_KEY: randomBytes(32).toString('hex'), WEBHOOK_ENCRYPTION_KEY: randomBytes(32).toString('hex'), GOOGLE_CLIENT_ID: 'synthetic-client',
       GOOGLE_CLIENT_SECRET: clientSecret, MONEYMIND_GOOGLE_MOCK_FILE: fixtureFile
     }
   });

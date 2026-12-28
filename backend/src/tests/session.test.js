@@ -110,6 +110,7 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
       env: {
         PATH: process.env.PATH,
         NODE_ENV: 'production',
+        WEBHOOK_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
         FRONTEND_URL: 'https://money.fixture.invalid',
         MONEYMIND_SKIP_ENV_FILE: '1',
         DATABASE_URL: process.env.DATABASE_URL,
