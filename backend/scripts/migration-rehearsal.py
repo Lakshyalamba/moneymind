@@ -1,0 +1,291 @@
+"""Exercise the baseline against a newly initialized, socket-only PostgreSQL cluster."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import tempfile
+import time
+from urllib.parse import quote
+
+
+BACKEND = Path(__file__).resolve().parents[1]
+BASELINE = BACKEND / "prisma/migrations/0_init/migration.sql"
+FIXTURE = BACKEND / "scripts/migration-rehearsal-fixture.sql"
+PRISMA = ["node", "node_modules/prisma/build/index.js"]
+SCHEMA = "prisma/schema.prisma"
+MODELS = (
+    "User", "Transaction", "Goal", "Budget", "RecurringTransaction",
+    "CategoryRule", "Notification", "WebhookSubscription",
+)
+ENV = {"PATH": os.environ["PATH"], "LC_ALL": "C", "CI": "true", "MONEYMIND_SKIP_ENV_FILE": "1"}
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+class Rehearsal:
+    def __init__(self, root):
+        self.root = root
+        self.cluster = root / "data"
+        self.socket = root / "socket"
+        self.passwords = {
+            role: secrets.token_hex(24) for role in ("cluster_admin", "release_owner", "app_runtime")
+        }
+
+    def run(self, command, *, label, extra_env=None, sql=None, expected=0):
+        result = subprocess.run(
+            command, cwd=BACKEND, env={**ENV, **(extra_env or {})},
+            input=sql, capture_output=True, text=True, timeout=120,
+        )
+        print(f"{label}: exit {result.returncode}", flush=True)
+        # Commands are logged through fixed labels. Never print argv or environment credentials.
+        if result.returncode != expected:
+            message = result.stdout + result.stderr
+            if command[0] == "pg_ctl" and (self.root / "server.log").exists():
+                message += (self.root / "server.log").read_text()
+            message = message[-4000:]
+            for password in self.passwords.values():
+                message = message.replace(password, "[redacted]")
+            raise RuntimeError(f"{label}: expected exit {expected}\n{message}")
+        return result
+
+    def boot(self):
+        self.socket.mkdir(mode=0o700)
+        password_file = self.root / "bootstrap-password"
+        with password_file.open("x") as file:
+            os.fchmod(file.fileno(), 0o600)
+            file.write(self.passwords["cluster_admin"] + "\n")
+        try:
+            self.run([
+                "initdb", "-D", str(self.cluster), "-U", "cluster_admin",
+                "--auth=scram-sha-256", "--pwfile", str(password_file), "--locale=C",
+            ], label="initdb (isolated SCRAM cluster)")
+        finally:
+            password_file.unlink()
+        self.run([
+            "pg_ctl", "-D", str(self.cluster), "-l", str(self.root / "server.log"),
+            "-o", f"-c listen_addresses='' -k {self.socket}", "-w", "start",
+        ], label="pg_ctl start (private Unix socket, no TCP)")
+
+    def connection(self, database, role):
+        return ["-h", str(self.socket), "-p", "5432", "-U", role, "-d", database]
+
+    def sql(self, database, sql, *, role="release_owner", expected=0, label="psql"):
+        return self.run([
+            "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose",
+            *self.connection(database, role),
+        ], label=label, extra_env={"PGPASSWORD": self.passwords[role]},
+            sql=sql, expected=expected)
+
+    def url(self, database, role):
+        host = quote(str(self.socket), safe="")
+        return f"postgresql://{role}:{self.passwords[role]}@localhost/{database}?host={host}"
+
+    def prisma(self, database, args, *, expected=0):
+        return self.run(PRISMA + args, label="prisma " + " ".join(args),
+                        extra_env={"DATABASE_URL": self.url(database, "release_owner")},
+                        expected=expected)
+
+    def compare(self, database, expected=0):
+        return self.prisma(database, [
+            "migrate", "diff", "--from-schema-datasource", SCHEMA, "--to-schema-datamodel",
+            SCHEMA, "--exit-code",
+        ], expected=expected)
+
+    def history(self, database):
+        result = self.sql(database, """
+            SELECT migration_name || ':' || checksum
+            FROM "_prisma_migrations"
+            WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+            ORDER BY migration_name;
+        """, label="inspect successful migration history")
+        expected = hashlib.sha256(BASELINE.read_bytes()).hexdigest()
+        require(result.stdout.strip() == f"0_init:{expected}", "Unexpected migration history")
+
+    def snapshot(self, database):
+        records = {}
+        for table in MODELS:
+            result = self.sql(database, f'SELECT COALESCE(jsonb_agg(t ORDER BY id), \'[]\') FROM "{table}" t;',
+                              label=f"snapshot {table}")
+            records[table] = json.loads(result.stdout, parse_float=str)
+            if table == "User":
+                continue
+            orphans = self.sql(database, f'''
+                SELECT count(*) FROM "{table}" t LEFT JOIN "User" u ON u.id = t."userId"
+                WHERE u.id IS NULL;
+            ''', label=f"verify {table} ownership").stdout.strip()
+            require(orphans == "0", f"Orphans in {table}")
+        totals = self.sql(database, '''
+            SELECT u.id AS user_id,
+                   (SELECT count(*) FROM "Transaction" t WHERE t."userId" = u.id),
+                   (SELECT sum(amount) FROM "Transaction" t WHERE t."userId" = u.id AND type = 'income'),
+                   (SELECT sum(amount) FROM "Transaction" t WHERE t."userId" = u.id AND type = 'expense'),
+                   (SELECT sum("targetAmount") FROM "Goal" g WHERE g."userId" = u.id),
+                   (SELECT sum("currentAmount") FROM "Goal" g WHERE g."userId" = u.id),
+                   (SELECT sum("limit") FROM "Budget" b WHERE b."userId" = u.id),
+                   (SELECT count(*) FROM "RecurringTransaction" r WHERE r."userId" = u.id)
+            FROM "User" u ORDER BY u.id;
+        ''', label="per-user counts and exact NUMERIC totals").stdout.strip()
+        return {
+            "counts": {table: len(rows) for table, rows in records.items()},
+            "records_sha256": hashlib.sha256(json.dumps(records, sort_keys=True).encode()).hexdigest(),
+            "per_user": totals,
+        }
+
+    def grant_runtime(self, database):
+        tables = ", ".join(f'"{table}"' for table in MODELS)
+        deletable = ", ".join(f'"{table}"' for table in MODELS if table not in ("User", "CategoryRule"))
+        sequences = ", ".join(f'"{table}_id_seq"' for table in MODELS)
+        self.sql(database, f'''
+            REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+            GRANT USAGE ON SCHEMA public TO app_runtime;
+            GRANT SELECT, INSERT, UPDATE ON {tables} TO app_runtime;
+            GRANT DELETE ON {deletable} TO app_runtime;
+            GRANT USAGE ON {sequences} TO app_runtime;
+            REVOKE ALL ON TABLE "_prisma_migrations" FROM app_runtime, PUBLIC;
+        ''', label="grant runtime access to application objects only")
+
+    def rehearse(self):
+        generated = self.run(PRISMA + [
+            "migrate", "diff", "--from-empty", "--to-schema-datamodel", SCHEMA, "--script",
+        ], label="regenerate baseline SQL from active schema")
+        require(generated.stdout.rstrip() == BASELINE.read_text().rstrip(), "Baseline SQL differs")
+
+        self.sql("postgres", f'''
+            CREATE ROLE release_owner LOGIN PASSWORD '{self.passwords["release_owner"]}';
+            CREATE ROLE app_runtime LOGIN PASSWORD '{self.passwords["app_runtime"]}';
+        ''', role="cluster_admin", label="create scoped release and runtime roles")
+        for database in ("fresh", "existing", "restored", "integration", "drift"):
+            self.sql("postgres", f'''
+                CREATE DATABASE {database} OWNER release_owner;
+                REVOKE CONNECT, TEMPORARY ON DATABASE {database} FROM PUBLIC;
+                GRANT CONNECT ON DATABASE {database} TO app_runtime;
+            ''', role="cluster_admin", label=f"provision disposable database {database}")
+
+        deploy = ["migrate", "deploy", "--schema", SCHEMA]
+        status = ["migrate", "status", "--schema", SCHEMA]
+        self.prisma("fresh", deploy)
+        self.compare("fresh")
+        self.prisma("fresh", status)
+        fresh_history = self.sql("fresh", 'SELECT row_to_json(t) FROM "_prisma_migrations" t;').stdout
+        self.sql("fresh", 'INSERT INTO "User" ("name","email","updatedAt") VALUES (\'Fresh\',\'fresh@fixture.invalid\',now());')
+        fresh = self.snapshot("fresh")
+        self.prisma("fresh", deploy)
+        require(self.snapshot("fresh") == fresh, "Repeated deploy modified fresh database records")
+        require(self.sql("fresh", 'SELECT row_to_json(t) FROM "_prisma_migrations" t;').stdout == fresh_history,
+                "Repeated deploy modified migration history")
+        self.history("fresh")
+        self.grant_runtime("fresh")
+        self.run(["node", "--input-type=module", "-e", """
+            import assert from 'node:assert/strict';
+            import { PrismaClient } from '@prisma/client';
+            const prisma = new PrismaClient();
+            try {
+                assert.equal(await prisma.user.count(), 1);
+                await prisma.$transaction(async tx => {
+                    const user = await tx.user.create({data:{name:'Runtime',email:'runtime@fixture.invalid'}});
+                    const entry = await tx.transaction.create({data:{
+                        userId:user.id, amount:'12.34', date:'2026-12-28', category:'Test',type:'expense'
+                    }});
+                    assert.equal(entry.amount.toFixed(2), '12.34');
+                    await tx.transaction.update({where:{id:entry.id},data:{note:'synthetic'}});
+                    await tx.transaction.delete({where:{id:entry.id}});
+                });
+            } finally { await prisma.$disconnect(); }
+        """], label="generated Prisma client runtime read/write", extra_env={"DATABASE_URL": self.url("fresh", "app_runtime")})
+        for statement in (
+            'CREATE TABLE blocked (id int)', 'ALTER TABLE "User" ADD COLUMN blocked int',
+            'DROP TABLE "User"', 'TRUNCATE "Transaction"', 'DELETE FROM "_prisma_migrations"',
+            'CREATE SCHEMA blocked', 'CREATE ROLE blocked', 'DELETE FROM "User" WHERE false',
+        ):
+            denied = self.sql("fresh", f"BEGIN; {statement}; ROLLBACK;", role="app_runtime",
+                             label=f"runtime rejects {statement}", expected=3)
+            require("42501" in denied.stderr, "Expected PostgreSQL insufficient_privilege")
+
+        for database in ("existing", "drift"):
+            self.sql(database, BASELINE.read_text(), label=f"create representative schema in {database} via reviewed SQL")
+        self.sql("existing", FIXTURE.read_text(), label="insert synthetic records across all models")
+        self.compare("existing")
+        require(self.sql("existing", "SELECT to_regclass('public._prisma_migrations') IS NULL;").stdout.strip() == "t",
+                "Existing fixture unexpectedly has migration history")
+        before = self.snapshot("existing")
+        self.prisma("existing", ["migrate", "resolve", "--applied", "0_init", "--schema", SCHEMA])
+        self.history("existing")
+        self.prisma("existing", status)
+        self.prisma("existing", deploy)
+        self.compare("existing")
+        after = self.snapshot("existing")
+        require(after == before, "Adoption changed user records or financial totals")
+        print("Adoption snapshots before and after match:", json.dumps(after, sort_keys=True), flush=True)
+
+        # Compare while each isolated drift is present, then undo only that injected change.
+        drifts = (
+            ('DROP INDEX "Transaction_userId_date_idx"', 'CREATE INDEX "Transaction_userId_date_idx" ON "Transaction" ("userId","date")'),
+            ('ALTER TABLE "Goal" ADD COLUMN drift_fixture int', 'ALTER TABLE "Goal" DROP COLUMN drift_fixture'),
+            ('ALTER TABLE "Budget" ALTER COLUMN "limit" TYPE decimal(12,2)', 'ALTER TABLE "Budget" ALTER COLUMN "limit" TYPE decimal(10,2)'),
+            ('ALTER TABLE "Notification" DROP CONSTRAINT "Notification_userId_fkey"',
+             'ALTER TABLE "Notification" ADD CONSTRAINT "Notification_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE'),
+        )
+        for change, undo in drifts:
+            self.sql("drift", change, label=f"inject drift: {change}")
+            self.compare("drift", expected=2)
+            require(self.sql("drift", "SELECT to_regclass('public._prisma_migrations') IS NULL;").stdout.strip() == "t",
+                    "Drift comparison modified history")
+            self.sql("drift", undo, label="undo synthetic drift")
+        self.compare("drift")
+
+        self.grant_runtime("existing")
+        archive = self.root / "synthetic.dump"
+        started = time.monotonic()
+        self.run(["pg_dump", *self.connection("existing", "release_owner"), "-Fc", "-f", str(archive)],
+                 label="pg_dump -Fc", extra_env={"PGPASSWORD": self.passwords["release_owner"]})
+        print(f"Backup duration: {time.monotonic() - started:.3f}s", flush=True)
+        started = time.monotonic()
+        self.run(["pg_restore", *self.connection("restored", "release_owner"), "--exit-on-error",
+                  "--single-transaction", str(archive)], label="pg_restore --exit-on-error --single-transaction",
+                 extra_env={"PGPASSWORD": self.passwords["release_owner"]})
+        print(f"Restore duration: {time.monotonic() - started:.3f}s", flush=True)
+        metadata_query = 'SELECT row_to_json(t) FROM "_prisma_migrations" t ORDER BY migration_name;'
+        require(self.sql("restored", metadata_query).stdout == self.sql("existing", metadata_query).stdout,
+                "Restore changed migration metadata")
+        sequence_query = "SELECT sequencename, last_value FROM pg_sequences WHERE schemaname = 'public' ORDER BY sequencename;"
+        require(self.sql("restored", sequence_query).stdout == self.sql("existing", sequence_query).stdout,
+                "Restore changed application sequence positions")
+        self.compare("restored")
+        self.history("restored")
+        self.prisma("restored", status)
+        require(self.snapshot("restored") == before, "Restore changed records or totals")
+
+        self.prisma("integration", deploy)
+        self.grant_runtime("integration")
+        self.sql("integration", 'GRANT DELETE ON "User" TO app_runtime;',
+                 label="grant user cleanup only in disposable integration database")
+        results = self.run(["npm", "run", "test"], label="npm run test (disposable integration database)",
+                           extra_env={"MONEYMIND_TEST_DATABASE_URL": self.url("integration", "app_runtime")})
+        print(results.stdout, end="", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--disposable", action="store_true", required=True,
+                        help="authorize a new synthetic cluster with no existing target")
+    parser.parse_args()
+    # A short path keeps the Unix socket inside PostgreSQL's platform-specific length limit.
+    with tempfile.TemporaryDirectory(prefix="mm-p01b-", dir="/tmp") as directory:
+        rehearsal = Rehearsal(Path(directory))
+        try:
+            rehearsal.boot()
+            rehearsal.rehearse()
+        finally:
+            if (rehearsal.cluster / "postmaster.pid").exists():
+                rehearsal.run(["pg_ctl", "-D", str(rehearsal.cluster), "-m", "fast", "-w", "stop"],
+                              label="pg_ctl stop (disposable cleanup)")
+
+
+if __name__ == "__main__":
+    main()

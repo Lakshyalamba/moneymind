@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 
 const getTestFiles = (dir) => {
   let results = [];
@@ -29,8 +29,22 @@ const relativeTestFiles = testFiles.map(f => path.relative(path.resolve('.'), f)
 console.log(`Running ${relativeTestFiles.length} test files:`);
 console.log(relativeTestFiles.map(f => `  - ${f}`).join('\n'));
 
-try {
-  execSync(`node --test ${relativeTestFiles.map(f => `"${f}"`).join(' ')}`, { stdio: 'inherit' });
-} catch (e) {
-  process.exit(1);
+const result = spawnSync(process.execPath, [
+  ...process.execArgv,
+  '--test',
+  ...relativeTestFiles
+], {
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    NODE_ENV: 'test',
+    MONEYMIND_SKIP_ENV_FILE: '1',
+    DATABASE_URL: process.env.MONEYMIND_TEST_DATABASE_URL || '',
+    GEMINI_API_KEY: ''
+  }
+});
+
+if (result.error) {
+  console.error('Could not launch backend tests:', result.error.message);
 }
+process.exitCode = result.status ?? 1;

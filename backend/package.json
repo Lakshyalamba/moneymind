@@ -3,14 +3,14 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "build": "prisma db push --skip-generate --accept-data-loss && prisma generate",
-    "start": "prisma db push --skip-generate --accept-data-loss && node prisma/seed.js && node src/bootstrap.js",
+    "build": "npm run prisma:generate",
+    "start": "node src/bootstrap.js",
     "dev": "nodemon --watch src --watch prisma src/bootstrap.js",
-    "db:push": "prisma db push",
+    "prisma:generate": "node scripts/prisma-offline.js generate",
+    "prisma:validate": "node scripts/prisma-offline.js validate",
+    "db:migrate:deploy": "node scripts/migration-release-blocked.js",
+    "db:migrate": "prisma migrate dev --skip-seed",
     "db:seed": "node prisma/seed.js",
-    "db:migrate": "prisma migrate dev",
-    "db:reset": "prisma migrate reset --force --skip-generate",
-    "postinstall": "prisma generate",
     "test": "node run-tests.js",
     "test:coverage": "node --experimental-test-coverage run-tests.js",
     "lint": "eslint src",
@@ -31,8 +31,5 @@
   "devDependencies": {
     "nodemon": "^3.0.2",
     "eslint": "^8.57.0"
-  },
-  "prisma": {
-    "seed": "node prisma/seed.js"
   }
 }

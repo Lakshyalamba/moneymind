@@ -8,6 +8,8 @@ Path keys used below refer to existing directories. B is `backend/src/`, M is `b
 
 ### P0.1 — Database-independent build and safe release
 
+P0.1A separates build, start, local migration, release migration and demo seed commands. P0.1B provides the migration baseline and verifies fresh deployment, representative adoption, drift detection, restore and privileges in disposable PostgreSQL. Live migration execution remains blocked pending actual-target evidence and separate approval. See the [migration guide](docs/engineering/DATABASE_MIGRATIONS.md).
+
 - **Objective and files.** Separate artifact assembly, migration, startup, and demo fixtures. Review `backend/package.json`, `backend/prisma/schema.prisma`, `backend/prisma/seed.js`, B/bootstrap.js, B/loadEnv.js, `.gitignore`, CI and README.
 - **Dependencies, scope and non-goals.** Start at the audited schema. Replace mutating build/start scripts, track a reviewed baseline migration, define a release-only migration command and role, and isolate demo seeding. Existing environment adoption requires a verified schema comparison and separate release authorization. Financial schema redesign and live execution are outside this subphase.
 - **Security and financial correctness.** Runtime role lacks DDL privileges. Require explicit disposable seed configuration and protect balances, row counts, and ownership during adoption.

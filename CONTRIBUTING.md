@@ -4,7 +4,7 @@ Thank you for your interest in contributing to MoneyMind! To maintain code quali
 
 ## Pull Request Guidelines
 1. Fork the repository and create your branch from `main`.
-2. Ensure all backend tests pass locally:
+2. Run the backend suite locally. See the [backend lifecycle guide](backend/README.md) for isolated database test configuration:
    ```bash
    cd backend
    npm run test

@@ -30,39 +30,11 @@ MoneyMind is a personal finance management web application that helps users trac
 - Node.js (v18+)
 - PostgreSQL Database instance
 
-### Installation
-Clone the repository and install dependencies in both project directories:
+### Installation and local development
 
-```bash
-# Backend setup
-cd backend
-npm install
-npx prisma db push
+Install dependencies from the lockfiles in `backend/` and `frontend/` with `npm ci`. From `backend/`, run `npm run build` to generate Prisma Client. Configure `backend/.env` from the example with a dedicated local PostgreSQL database. Start each app with `npm run dev` from its own directory.
 
-# Frontend setup
-cd ../frontend
-npm install
-```
-
-### Running Locally
-1. Configure environment variables in `backend/.env` (see `backend/.env.example`).
-2. Populate initial database schema and mock records:
-```bash
-# Push database schema
-cd backend
-npx prisma db push
-
-# Seed mock demo records
-npm run db:seed
-```
-3. Start both dev servers:
-```bash
-# Backend dev server (from backend/)
-npm run dev
-
-# Frontend dev server (from frontend/)
-npm run dev
-```
+Initialize a verified disposable database with the checked-in baseline before starting the backend. See the [migration guide](docs/engineering/DATABASE_MIGRATIONS.md) for the local rehearsal and production approval gate, and the [backend lifecycle guide](backend/README.md) for development and demo data.
 
 ---
 

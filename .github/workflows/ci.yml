@@ -9,6 +9,8 @@ on:
 jobs:
   backend-ci:
     runs-on: ubuntu-latest
+    env:
+      PRISMA_SKIP_POSTINSTALL_GENERATE: "true"
     steps:
       - uses: actions/checkout@v3
 
@@ -24,10 +26,11 @@ jobs:
           cd backend
           npm ci
 
-      - name: Generate Prisma Client
+      - name: Build Backend and Generate Prisma Client
         run: |
           cd backend
-          npx prisma generate
+          npm run build
+          npm run prisma:validate
 
       - name: Run Backend Tests
         run: |

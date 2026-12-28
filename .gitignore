@@ -43,6 +43,3 @@ coverage/
 .Trashes
 ehthumbs.db
 Thumbs.db
-
-# Prisma
-backend/prisma/migrations/
