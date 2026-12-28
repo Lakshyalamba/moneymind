@@ -1,48 +1,55 @@
 import * as webhookService from './webhookService.js';
-import { handleRouteError } from '../../shared/errors/handler.js';
+import { WebhookError } from './destination.js';
+
+function safeFailure(res, error) {
+  if (error instanceof WebhookError) return res.status(error.status).json({ error: error.code });
+  console.error('webhook_subscription_operation_failed');
+  return res.status(500).json({ error: 'Webhook operation unavailable' });
+}
 
 export const listWebhooks = async (req, res) => {
   try {
-    const list = await webhookService.listSubscriptions(req.user.userId);
-    res.json(list);
+    res.json(await webhookService.listSubscriptions(req.user.userId));
   } catch (error) {
-    return handleRouteError(res, error, 'Webhook list');
+    return safeFailure(res, error);
   }
 };
 
 export const createWebhook = async (req, res) => {
   try {
-    const { url, events, secret } = req.body;
-    if (!url || !events || !Array.isArray(events)) {
-      return res.status(400).json({ error: 'url and events array are required' });
-    }
-    const created = await webhookService.createSubscription(req.user.userId, { url, events, secret });
-    res.status(201).json(created);
+    const created = await webhookService.createSubscription(req.user.userId, req.body ?? {});
+    res.set('Cache-Control', 'no-store').status(201).json(created);
   } catch (error) {
-    return handleRouteError(res, error, 'Webhook creation');
+    return safeFailure(res, error);
   }
 };
 
 export const updateWebhook = async (req, res) => {
   try {
-    const updated = await webhookService.updateSubscription(req.params.id, req.user.userId, req.body);
-    if (!updated) {
-      return res.status(404).json({ error: 'Webhook subscription not found' });
-    }
+    const updated = await webhookService.updateSubscription(req.params.id, req.user.userId, req.body ?? {});
+    if (!updated) return res.status(404).json({ error: 'Webhook subscription not found' });
     res.json(updated);
   } catch (error) {
-    return handleRouteError(res, error, 'Webhook update');
+    return safeFailure(res, error);
+  }
+};
+
+export const rotateWebhook = async (req, res) => {
+  try {
+    const rotated = await webhookService.rotateSubscription(req.params.id, req.user.userId);
+    if (!rotated) return res.status(404).json({ error: 'Webhook subscription not found' });
+    res.set('Cache-Control', 'no-store').json(rotated);
+  } catch (error) {
+    return safeFailure(res, error);
   }
 };
 
 export const deleteWebhook = async (req, res) => {
   try {
     const deleted = await webhookService.deleteSubscription(req.params.id, req.user.userId);
-    if (!deleted) {
-      return res.status(404).json({ error: 'Webhook subscription not found' });
-    }
+    if (!deleted) return res.status(404).json({ error: 'Webhook subscription not found' });
     res.json({ message: 'Webhook subscription deleted successfully' });
   } catch (error) {
-    return handleRouteError(res, error, 'Webhook deletion');
+    return safeFailure(res, error);
   }
 };

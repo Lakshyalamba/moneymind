@@ -1,0 +1,10 @@
+# MoneyMind engineering instructions
+
+These instructions apply repository-wide. Read [GOALS.md](GOALS.md), [PLANS.md](PLANS.md), and [engineering progress](docs/engineering/PROGRESS.md) before changing code. Use the [audit](docs/engineering/AUDIT.md) and [baseline](docs/engineering/BASELINE.md) as dated evidence. The [2.0 architecture](docs/engineering/ARCHITECTURE.md) records target decisions, and the [contributor architecture guide](docs/ARCHITECTURE.md) describes the existing layout.
+
+- Preserve working functionality and favor incremental changes. Keep domain route/controller/service boundaries and reuse provider and adapter interfaces where appropriate.
+- Keep edits within the approved implementation phase. Document significant architectural decisions with their rationale, alternatives, consequences, and rollback path. Obtain explicit approval before pushing, merging, or deploying.
+- Use exact decimal-safe financial arithmetic and authoritative server-side calculations. Treat browser-supplied identities, amounts already calculated by the client, and imported data as untrusted. Derive identity on the server and enforce authentication and resource-level authorization at every applicable boundary.
+- Use synthetic financial data for development and tests. Never access production databases in development or automated tests, run destructive database commands, or expose credentials, financial records, or environment secrets. Inspect scripts and environment loading before execution. Production releases must never use Prisma `db push --accept-data-loss`. Use the [backend lifecycle guide](backend/README.md) for current commands and migration adoption status.
+- Add regression tests for verified bug fixes. Never weaken tests or disable security checks to pass. Report exact commands, results, skips, and measurement scope. Never fabricate benchmarks, coverage, user counts, or production usage.
+- Update engineering progress after each implementation phase. Record evidence, unresolved findings, decisions, rollback considerations, and the next approval gate.

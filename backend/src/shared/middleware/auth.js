@@ -1,24 +1,22 @@
-import jwt from 'jsonwebtoken';
+import { bearerRequest } from '../../modules/auth/browserPolicy.js';
+import { accessFromRequest, authenticateAccess } from '../../modules/auth/sessionService.js';
 
-export const authenticateToken = (req, res, next) => {
-  let token = req.cookies?.accessToken;
-
+export const authenticateToken = async (req, res, next) => {
+  const token = accessFromRequest(req);
   if (!token) {
-    const authHeader = req.headers['authorization'];
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      token = authHeader.substring(7);
-    }
+    return res.status(401).json({ error: 'Access token required', code: 'SESSION_REQUIRED' });
   }
 
-  if (!token) {
-    return res.status(401).json({ error: 'Access token required' });
+  let identity;
+  try {
+    identity = await authenticateAccess(token);
+  } catch {
+    return res.status(503).json({ error: 'Session verification is temporarily unavailable' });
   }
-
-  jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
-    if (err) {
-      return res.status(403).json({ error: 'Invalid or expired token' });
-    }
-    req.user = user;
-    next();
-  });
+  if (!identity) {
+    if (bearerRequest(req)) return res.status(403).json({ error: 'Invalid or expired token' });
+    return res.status(401).json({ error: 'Invalid or expired session', code: 'SESSION_REQUIRED' });
+  }
+  req.user = identity;
+  next();
 };

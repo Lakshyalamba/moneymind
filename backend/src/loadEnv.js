@@ -21,6 +21,10 @@ function normalizeEnvValue(rawValue) {
 }
 
 export function loadEnvFile(envPath = defaultEnvPath) {
+    if (process.env.MONEYMIND_SKIP_ENV_FILE === '1' || process.env.NODE_ENV === 'test') {
+        return;
+    }
+
     if (!fs.existsSync(envPath)) {
         return;
     }

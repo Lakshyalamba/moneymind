@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { FaArrowLeft, FaRobot, FaChartLine, FaShieldAlt } from 'react-icons/fa';
-import { API_BASE_URL } from '../../utils/auth';
+import { apiMessage, browserAuth } from '../../utils/auth';
 import GoogleOAuthButton from './GoogleOAuthButton';
 
 import '../../styles/auth.css';
@@ -15,6 +15,7 @@ function Signup() {
   const [message, setMessage] = useState('');
   const [messageType, setMessageType] = useState('');
   const navigate = useNavigate();
+  const [isSigningUp, setIsSigningUp] = useState(false);
 
   const handleChange = (e) => {
     setFormData({
@@ -29,6 +30,7 @@ function Signup() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSigningUp) return;
 
     if (!formData.name || !formData.email || !formData.password) {
       setMessage('All fields are required');
@@ -42,32 +44,20 @@ function Signup() {
       return;
     }
 
+    setIsSigningUp(true);
     try {
-      const response = await fetch(`${API_BASE_URL}/api/signup`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(formData),
-      });
-
-      const data = await response.json();
-
+      const response = await browserAuth.signIn('signup', formData);
       if (response.ok) {
-        if (data.token) {
-          localStorage.setItem('accessToken', data.token);
-        }
-        setMessage('Welcome to MoneyMind!');
-        setMessageType('success');
-        setTimeout(() => navigate('/dashboard'), 1500);
+        navigate('/dashboard', { replace: true });
       } else {
-        setMessage(data.error || 'Signup failed');
+        setMessage(await apiMessage(response, 'Signup failed'));
         setMessageType('error');
       }
     } catch (error) {
       setMessage('Network error. Please try again.');
       setMessageType('error');
+    } finally {
+      setIsSigningUp(false);
     }
   };
 
@@ -172,7 +162,7 @@ function Signup() {
                 />
               </div>
 
-              <button type="submit" className="auth-button">
+              <button type="submit" className="auth-button" disabled={isSigningUp}>
                 Create Account
               </button>
             </form>

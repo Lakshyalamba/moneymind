@@ -1,15 +1,14 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { FaBullseye, FaArrowLeft, FaRobot, FaChartLine, FaShieldAlt } from 'react-icons/fa';
-import { API_BASE_URL } from '../../utils/auth';
+import { useState, useSyncExternalStore } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { FaArrowLeft, FaRobot, FaChartLine, FaShieldAlt } from 'react-icons/fa';
+import { apiMessage, browserAuth, logout } from '../../utils/auth';
 import GoogleOAuthButton from './GoogleOAuthButton';
 
 import '../../styles/auth.css';
 
 function Login() {
-  const DEMO_EMAIL = 'moneymind@gmail.com';
-  const DEMO_PASSWORD = 'happytransactions';
-
+  const session = useSyncExternalStore(browserAuth.subscribe, browserAuth.getSnapshot);
+  const [isRetryingLogout, setRetryingLogout] = useState(false);
   const [formData, setFormData] = useState({
     email: '',
     password: ''
@@ -18,6 +17,7 @@ function Login() {
   const [messageType, setMessageType] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const navigate = useNavigate();
+  const [search] = useSearchParams();
 
   const handleChange = (e) => {
     setFormData({
@@ -35,26 +35,11 @@ function Login() {
     setIsLoggingIn(true);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/login`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(formData),
-      });
-
-      const data = await response.json();
-
+      const response = await browserAuth.signIn('login', formData);
       if (response.ok) {
-        if (data.token) {
-          localStorage.setItem('accessToken', data.token);
-        }
-        setMessage(`Welcome back, ${data.user.name}!`);
-        setMessageType('success');
-        setTimeout(() => navigate('/dashboard'), 1500);
+        navigate('/dashboard', { replace: true });
       } else {
-        setMessage(data.error || 'Login failed');
+        setMessage(await apiMessage(response, 'Login failed'));
         setMessageType('error');
       }
     } catch (error) {
@@ -65,11 +50,12 @@ function Login() {
     }
   };
 
-  const handleUseDemoCredentials = () => {
-    setFormData({
-      email: DEMO_EMAIL,
-      password: DEMO_PASSWORD
-    });
+  const retryLogout = async () => {
+    setRetryingLogout(true);
+    const confirmed = await logout();
+    setMessage(confirmed ? 'Server sign-out confirmed.' : 'Server sign-out could not be confirmed. Try again.');
+    setMessageType(confirmed ? 'success' : 'error');
+    setRetryingLogout(false);
   };
 
   return (
@@ -127,22 +113,19 @@ function Login() {
               </div>
             )}
 
+            {search.get('google') === 'failed' && (
+              <p role="alert">Google sign-in could not complete. Try again or sign in with your password to link Google from your profile.</p>
+            )}
             <GoogleOAuthButton />
             <div className="auth-divider">or continue with email</div>
 
-            <div className="demo-credentials">
-              <div className="demo-header">
-                <FaBullseye className="demo-icon" />
-                <strong>Demo Account</strong>
+            {session === 'logout-unconfirmed' && (
+              <div role="alert">
+                Signed out locally. Server sign-out has not been confirmed.
+                <button type="button" onClick={retryLogout} disabled={isRetryingLogout}>Retry server sign-out</button>
               </div>
-              <div className="demo-info">
-                <p><strong>Email:</strong> {DEMO_EMAIL}</p>
-                <p><strong>Password:</strong> {DEMO_PASSWORD}</p>
-              </div>
-              <button type="button" className="use-demo-button" onClick={handleUseDemoCredentials}>
-                Use Demo Credentials
-              </button>
-            </div>
+            )}
+            {session === 'expired' && <p role="status">Your session expired. Sign in again.</p>}
 
             <form className="auth-form" onSubmit={handleSubmit}>
               <div className="form-group">

@@ -27,6 +27,7 @@ model User {
   categoryRules         CategoryRule[]
   notifications         Notification[]
   webhookSubscriptions WebhookSubscription[]
+  authSessions          AuthSession[]
 }
 
 model Transaction {
@@ -130,11 +131,54 @@ model WebhookSubscription {
   userId    Int
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   url       String
-  secret    String
+  secret    String?
+  encryptedSecret String?
   isActive  Boolean  @default(true)
   events    String[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([userId])
+}
+
+model AuthSession {
+  id          String                  @id @db.Uuid
+  userId      Int
+  user        User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime                @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  credentials AuthRefreshCredential[]
+  googleOAuthTransactions GoogleOAuthTransaction[]
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model AuthRefreshCredential {
+  digest     String      @id @db.Char(64)
+  sessionId  String      @db.Uuid
+  session    AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  createdAt  DateTime    @default(now())
+  consumedAt DateTime?
+
+  @@index([sessionId])
+}
+
+enum GoogleOAuthPurpose {
+  SIGN_IN
+  LINK
+}
+
+model GoogleOAuthTransaction {
+  stateDigest   String             @id @db.Char(64)
+  browserDigest String             @db.Char(64)
+  purpose       GoogleOAuthPurpose
+  sessionId     String?            @db.Uuid
+  session       AuthSession?       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  expiresAt     DateTime
+  consumedAt    DateTime?
+
+  @@index([sessionId])
+  @@index([expiresAt])
 }

@@ -1,44 +1,28 @@
-import '../src/loadEnv.js';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
-const prisma = new PrismaClient();
+import { getDemoSeedConfig } from './seed-config.js';
 
-async function main() {
-    console.log('Starting seed...');
-
-    // 1. Create or find the demo user
-    const demoEmail = 'moneymind@gmail.com';
-    const demoPassword = 'happytransactions';
-
-    let user = await prisma.user.findUnique({
-        where: { email: demoEmail }
+async function seedDemo(prisma, password) {
+    const demoEmail = 'demo@moneymind.invalid';
+    const existingUser = await prisma.user.findUnique({
+        where: { email: demoEmail },
+        select: { id: true }
     });
 
-    if (!user) {
-        console.log('Creating demo user...');
-        const hashedPassword = await bcrypt.hash(demoPassword, 10);
-        user = await prisma.user.create({
-            data: {
-                email: demoEmail,
-                password: hashedPassword,
-                name: 'Demo User',
-                phone: '+1234567890',
-                bio: 'This is a demo account with sample transactions'
-            }
-        });
-        console.log(`✅ Created demo user: ${user.email}`);
-    } else {
-        console.log(`Using existing demo user: ${user.email}`);
+    if (existingUser) {
+        console.log('Demo account already exists. No data changed.');
+        return;
     }
 
-    // 2. Clean up existing user data to keep it idempotent
-    console.log('Cleaning up existing data...');
-    await prisma.transaction.deleteMany({ where: { userId: user.id } });
-    await prisma.budget.deleteMany({ where: { userId: user.id } });
-    await prisma.goal.deleteMany({ where: { userId: user.id } });
-    await prisma.recurringTransaction.deleteMany({ where: { userId: user.id } });
-    await prisma.notification.deleteMany({ where: { userId: user.id } });
+    const user = await prisma.user.create({
+        data: {
+            email: demoEmail,
+            password: await bcrypt.hash(password, 10),
+            name: 'Demo User',
+            bio: 'This is a demo account with sample transactions'
+        }
+    });
 
     // Helper to generate dates relative to today
     const today = new Date();
@@ -291,15 +275,25 @@ async function main() {
         await prisma.notification.create({ data: n });
     }
     console.log(`✅ Successfully seeded ${notifications.length} notifications!`);
-
-    console.log('Seed completed successfully!');
 }
 
-main()
-    .catch((e) => {
-        console.error(e);
-        process.exit(1);
-    })
-    .finally(async () => {
+let config;
+try {
+    config = getDemoSeedConfig(process.env);
+} catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+}
+
+if (config) {
+    const prisma = new PrismaClient({ datasources: { db: { url: config.url } } });
+    try {
+        await prisma.$transaction(tx => seedDemo(tx, config.password), { timeout: 30000 });
+        console.log('Demo seed finished.');
+    } catch {
+        console.error('Demo seed failed. Check the disposable database schema and permissions.');
+        process.exitCode = 1;
+    } finally {
         await prisma.$disconnect();
-    });
+    }
+}

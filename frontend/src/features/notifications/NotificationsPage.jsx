@@ -20,11 +20,13 @@ function NotificationsPage() {
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = async (refresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      const response = await apiRequest(`${API_BASE_URL}/api/notifications`);
+      const response = refresh
+        ? await apiRequest(`${API_BASE_URL}/api/notifications/refresh`, { method: 'POST' })
+        : await apiRequest(`${API_BASE_URL}/api/notifications`);
       if (response.ok) {
         const data = await response.json();
         setNotifications(data);
@@ -131,6 +133,9 @@ function NotificationsPage() {
           <p>Important budget forecasts, recurring bills, and spending anomalies</p>
         </div>
         <div className="filter-controls" style={{ gap: '1rem', border: 'none', background: 'transparent', boxShadow: 'none', padding: 0 }}>
+          <button type="button" className="panel-header-action-btn" onClick={() => fetchNotifications(true)} disabled={loading}>
+            Check for alerts
+          </button>
           {notifications.length > 0 && (
             <>
               <button 
@@ -164,7 +169,7 @@ function NotificationsPage() {
         <div className="analytics-error-card">
           <FaExclamationCircle className="error-icon" />
           <p>{error}</p>
-          <button onClick={fetchNotifications} className="retry-btn">Retry</button>
+          <button onClick={() => fetchNotifications()} className="retry-btn">Retry</button>
         </div>
       ) : notifications.length === 0 ? (
         <div className="analytics-dashboard-loading" style={{ padding: '6rem 2rem' }}>

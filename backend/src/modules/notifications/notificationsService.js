@@ -146,7 +146,6 @@ export const checkAndGenerateAlerts = async (userId) => {
 };
 
 export const fetchNotifications = async (userId) => {
-  await checkAndGenerateAlerts(userId);
   return prisma.notification.findMany({
     where: { userId },
     orderBy: { createdAt: 'desc' }
