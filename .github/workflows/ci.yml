@@ -2,79 +2,147 @@ name: MoneyMind CI Pipeline
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   backend-ci:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: backend
     env:
-      PRISMA_SKIP_POSTINSTALL_GENERATE: "true"
+      PRISMA_SKIP_POSTINSTALL_GENERATE: 'true'
+      MONEYMIND_SKIP_ENV_FILE: '1'
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v3
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          node-version: 18
-          cache: 'npm'
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
           cache-dependency-path: backend/package-lock.json
-
-      - name: Install Backend Dependencies
+      - name: Clean backend install
+        run: npm ci --no-audit
+      - name: Generate Prisma Client and validate schema
         run: |
-          cd backend
-          npm ci
-
-      - name: Build Backend and Generate Prisma Client
-        run: |
-          cd backend
           npm run build
           npm run prisma:validate
-
-      - name: Run Backend Tests
+      - name: Unit tests with application-source coverage
+        run: npm run test:coverage
+      - name: Lint and validate merchant rules
         run: |
-          cd backend
-          npm run test
-
-      - name: Lint Backend Code
-        run: |
-          cd backend
           npm run lint
-
-      - name: Validate Merchant Pattern Rules
-        run: |
-          cd backend
           npm run validate:merchant-rules
+      - name: Verify production migration refusal
+        run: |
+          status=0
+          npm run db:migrate:deploy > "$RUNNER_TEMP/migration-refusal.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/migration-refusal.log"
+          test "$status" -eq 1
+          grep -F 'Release migrations are blocked pending target schema comparison' "$RUNNER_TEMP/migration-refusal.log"
+      - name: Install disposable PostgreSQL tooling
+        run: |
+          if ! test -x /usr/lib/postgresql/16/bin/initdb; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-16
+          fi
+          echo '/usr/lib/postgresql/16/bin' >> "$GITHUB_PATH"
+      - name: Rehearse migrations and run all database integration tests
+        run: python3 scripts/migration-rehearsal.py --disposable --coverage
 
   frontend-ci:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v3
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          node-version: 18
-          cache: 'npm'
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
           cache-dependency-path: frontend/package-lock.json
-
-      - name: Install Frontend Dependencies
+      - name: Clean frontend install
+        run: npm ci --no-audit
+      - name: Test frontend modules with coverage
         run: |
-          cd frontend
-          npm ci
-
-      - name: Run Frontend Tests
+          npm run test:coverage
+          npm run test:calculator
+      - name: Lint frontend
+        run: npm run lint
+      - name: Build SPA and verify deployment headers and assets
         run: |
-          cd frontend
-          npm run test
-
-      - name: Lint Frontend Code
-        run: |
-          cd frontend
-          npm run lint
-
-      - name: Build Frontend (Production compilation check)
-        run: |
-          cd frontend
           npm run build
+          node scripts/check-build.mjs
+
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [backend, frontend]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - name: Audit full lockfile including development dependencies
+        working-directory: ${{ matrix.package }}
+        run: npm audit --audit-level=high
+
+  secret-scan:
+    runs-on: ubuntu-24.04
+    env:
+      GITLEAKS_VERSION: '8.30.1'
+      GITLEAKS_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install checksum-pinned Gitleaks
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL --retry 3 "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan committed tree with redaction
+        run: |
+          tree="$RUNNER_TEMP/moneymind-tree"
+          mkdir -p "$tree"
+          git archive HEAD | tar -x -C "$tree"
+          "$RUNNER_TEMP/gitleaks" dir --config .gitleaks.toml --redact=100 --no-banner "$tree"
+      - name: Scan commits introduced by the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: '"$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact=100 --no-banner --log-opts="${BASE_SHA}..${HEAD_SHA}" .'
+
+  codeql:
+    runs-on: ubuntu-24.04
+    if: github.event.repository.private == false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@1ae25a2e63a270ed588caaa7e9f2d4e9e29179c2 # v4
+        with:
+          languages: javascript-typescript
+          build-mode: none
+      - uses: github/codeql-action/analyze@1ae25a2e63a270ed588caaa7e9f2d4e9e29179c2 # v4
+        with:
+          upload: never
+          output: ${{ runner.temp }}/codeql-results
+      - name: Fail on CodeQL error results
+        run: python3 .github/scripts/check-codeql.py "$RUNNER_TEMP/codeql-results"
