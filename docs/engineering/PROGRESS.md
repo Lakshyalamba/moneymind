@@ -8,7 +8,8 @@
 | P0.1B Migration baseline and schema adoption | Implemented and verified on disposable PostgreSQL |
 | P0.2A Token purpose, session rotation and revocation | Implemented and verified on disposable PostgreSQL |
 | P0.2B Browser cookies, CSRF and coordinated recovery | Implemented and verified locally |
-| P0.2C–P0.4 OAuth, integration and release work | Pending approval |
+| P0.2C Google OAuth binding and explicit linking | Implemented and verified with a controlled provider |
+| P0.3–P0.4 Webhook containment and dependency hygiene | Pending approval |
 | P1 Financial correctness and reliable ingestion | Pending |
 | P2 Production delivery and verification | Pending |
 | P3 Read-only financial copilot | Pending |
@@ -22,11 +23,13 @@
 | Owner phase | Open work |
 |---|---|
 | P0.1B release follow-up | Actual target schema and history, backup evidence, privilege review, and separate deployment approval. The npm release command is blocked. |
-| P0.2C–P0.4 | OAuth binding and account linking, webhook destinations and secrets, stale generated Prisma client, and tracked dependencies. Hosted HTTPS routing and SPA headers remain unverified. |
+| P0.2C release follow-up | Verify actual Google Cloud client, production HTTPS callback behavior, historical association provenance and gateway log redaction. |
+| P0.3–P0.4 | Webhook destinations and secrets, tracked dependencies, and hosted HTTPS routing and SPA headers. |
 | P1 | Exact money/currency and date constraints, ledger and net-worth semantics, import/CSV validation and atomicity, recurrence races, schedule edge cases and statement reconciliation. |
 | P2 | Durable webhook and notification delivery, monthly alert deduplication, request-triggered jobs, unbounded reads, shared limits, frontend and database test gaps, reproducible CI, observability and recovery. |
 | P3–P5 | AI minimization, grounding, trace and evaluation gaps, forecast/anomaly validity, subscription inference and deterministic simulations. |
-| P6–P7 | Calculator eval and SPA CSP must be resolved before release, along with accessibility, localization, documentation links and unsupported usage claims. Expedite policy/code remediation in an approved P0 security review if deployment requires it. |
+| Required P0 hardening | Replace the SPA calculator eval, verify hosted CSP, and move notification writes and outbound webhook side effects out of budgets and notifications GET routes. |
+| P6–P7 | Accessibility, localization, documentation links and unsupported usage claims. |
 
 [AUDIT.md](AUDIT.md) records severity and file evidence. The audit is historical. P0.1A resolved automatic build/start schema changes and startup seeding in the local checkout.
 
@@ -34,7 +37,7 @@
 
 Keep React/Vite, modular Express and PostgreSQL/Prisma. Use a shared client per process, an outbox and a PostgreSQL worker. Implement the first copilot as read-only and evidence-backed. Require evidence and explicit scope before MCP or approval-bound financial writes.
 
-Planning started on the same clean commit as the audit. Hosting commands, topology and production schema are unverified. An authorized owner must establish those facts before an existing-database migration is scheduled. Decide the legacy currency and timezone policy before the financial backfill. Measure workload and set SLOs before performance and infrastructure choices. P0.2C implementation awaits user approval.
+Planning started on the same clean commit as the audit. Hosting commands, topology and production schema are unverified. An authorized owner must establish those facts before an existing-database migration is scheduled. Decide the legacy currency and timezone policy before the financial backfill. Measure workload and set SLOs before performance and infrastructure choices. P0.3 implementation awaits user approval.
 
 ## Update process
 
@@ -86,3 +89,15 @@ Final scratch checks used `env -i PATH="$PATH" CI=true npm run <script>`. Backen
 `env -i PATH="$PATH" python3 scripts/migration-rehearsal.py --disposable` returned 0 with 53 backend tests passed, including browser cookie/CSRF checks, refresh replay, cross-user isolation and webhook CRUD. A separate local headless Chrome run used the production-built SPA on an ephemeral HTTP loopback proxy with a disposable PostgreSQL cluster. Signup, login, protected routing, local cookie attributes, legacy storage cleanup, reload, one refresh across two tabs, missing-CSRF rejection and cross-tab logout passed. It simulated expiration by deleting the access cookie. HTTPS production cookie headers were asserted by the backend HTTP suite. No real Google credentials or hosted environment were used.
 
 Release migration still exits 1 before database access. Hosted SPA routing, SPA CSP and production deployment checks remain pending. OAuth state and account linking remain P0.2C. See [browser authentication](AUTHENTICATION.md#browser-authentication-p02b).
+
+## P0.2C verification
+
+Independently reviewed the full P0.2B snapshot. All 26 paths matched the approved snapshots, and the independent backend rehearsal passed 53 tests with no skips. Frontend passed nine tests, and temporary headless Chrome reproduced cookie-only login/signup, reload, one cross-tab refresh, CSRF rejection and cross-tab logout. The approved local checkpoint is `e0f8236a3e8a0517dc82ebe485b2af81af05b615`. The duplicate-refresh revocation behavior and browser Web Lock fallback are unchanged.
+
+P0.2C replaces the implicit Passport connection with one Google-specific database transaction, S256 and verified UserInfo. It adds password-confirmed linking without email-only account assignment. See [authentication](AUTHENTICATION.md#google-oauth-p02c) for exact deployment and rollback requirements.
+
+Backend build, Prisma validation, unit-only tests, lint and merchant-rule validation exited 0 in a credential-free scratch checkout. Unit-only passed 46 with four integration skips and no failures. Lint had 25 existing warnings and no errors. All 36 merchant mappings passed. Frontend test, lint and build exited 0. Frontend passed ten tests with no skips, had nine existing lint warnings, and retained the existing calculator eval and bundle-size build warnings.
+
+`env -i PATH="$PATH" python3 scripts/migration-rehearsal.py --disposable` passed all 62 backend tests with no failures or skips. The fresh deployment, upgrade, drift and restore checks preserved all 19 financial and user fixture records and the existing session and refresh metadata. The before, after and restored financial/user digest for this run was `9203cf362c61a40cb6e77144528ee829e9e63c72ae5b3dbb77a1d9b8dc3df229`. The disposable synthetic dump and restore took 0.048 s and 0.040 s respectively. A separate headless Chrome run intercepted the authorization redirect and supplied a controlled token and UserInfo fixture. It passed invalid-state rejection, existing-email collision, explicit linking, provider-subject sign-in, new-account creation, reload, cookie-only session and logout. No live Google credentials, production database, or hosted environment were used.
+
+Both prior migrations are byte-for-byte intact. The production release command still refuses before opening a datasource. Hosted verification remains pending. P0.2C is uncommitted.

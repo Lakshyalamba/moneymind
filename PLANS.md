@@ -18,13 +18,17 @@ P0.1A separates build, start, local migration, release migration and demo seed c
 
 ### P0.2 — Sessions, CSRF and OAuth
 
-P0.2A introduces purpose-bound access credentials and durable session rotation and revocation. P0.2B provides same-origin cookies, session-bound CSRF and coordinated browser refresh. P0.2C owns OAuth request binding and account linking. See [authentication architecture](docs/engineering/AUTHENTICATION.md).
+P0.2A introduces purpose-bound access credentials and durable session rotation and revocation. P0.2B provides same-origin cookies, session-bound CSRF and coordinated browser refresh. P0.2C adds persistent Google request binding, S256 and explicit password-confirmed linking. Hosted HTTPS and live Google verification remain pending. See [authentication architecture](docs/engineering/AUTHENTICATION.md).
 
 - **Objective and files.** Make session lifecycle and authorization enforceable. Review M/auth, B/shared/middleware/auth.js, B/config/passport.js, B/index.js, the User model, F/features/auth and F/utils/auth.js.
 - **Dependencies, scope and non-goals.** P0.1 for session storage changes. Choose same-origin HttpOnly sessions, preferably opaque browser credentials. If access/refresh tokens coexist during transition, validate separate purposes and use hashed per-session refresh state with atomic rotation and reuse detection. Add revocation, CSRF and OAuth request binding and explicit account linking. SSO expansion and household roles are deferred.
 - **Security and financial correctness.** Authenticate every protected resource and derive ownership server-side. Preserve existing user identifiers and financial associations. Redact authentication telemetry.
 - **Tests and acceptance.** Verify expiry, logout, revoked/replayed credentials, refresh concurrency, purpose mismatch, OAuth binding and cookie-CSRF rejection. Prove two-user isolation on representative financial routes. Browser session flows contain zero bearer persistence in localStorage.
 - **Migration, rollback and PRs.** Add session storage and server support, then migrate browser flow and remove legacy trust in separate PRs. Plan forced reauthentication and keep a secure compatibility window short. Rollback uses a compatible secure flow or temporarily gates login.
+
+### Required P0 browser and GET hardening
+
+Replace the SPA calculator eval with a bounded arithmetic parser and verify CSP at the hosted SPA origin before rollout. Move durable alert generation and webhook side effects out of budgets and notifications GET routes into explicit authorized operations or a worker. These findings remain open after P0.2C.
 
 ### P0.3 — Restricted webhook delivery
 

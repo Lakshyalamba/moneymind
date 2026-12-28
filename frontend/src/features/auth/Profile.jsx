@@ -1,13 +1,33 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FaCamera, FaUser, FaEnvelope, FaPhone, FaInfoCircle, FaCheckCircle, FaExclamationCircle, FaChartLine, FaCalendarAlt, FaExchangeAlt, FaSave, FaTimes, FaEdit } from 'react-icons/fa';
 import { apiRequest, API_BASE_URL } from '../../utils/auth';
+import { startGoogleAuthorization } from './googleAuthorization';
 import { useTranslation } from '../../utils/LanguageContext';
 import { useTheme } from '../../utils/ThemeContext';
 import '../../styles/profile.css';
 
 function Profile() {
   const navigate = useNavigate();
+  const [search] = useSearchParams();
+  const [linkPassword, setLinkPassword] = useState('');
+  const [linkPending, setLinkPending] = useState(false);
+  const [linkError, setLinkError] = useState('');
+
+  const linkGoogle = async event => {
+    event.preventDefault();
+    setLinkError('');
+    setLinkPending(true);
+    try {
+      const url = await startGoogleAuthorization(linkPassword);
+      setLinkPassword('');
+      window.location.assign(url);
+    } catch (error) {
+      setLinkError(error.message);
+      setLinkPassword('');
+      setLinkPending(false);
+    }
+  };
   const { language, setLanguage, currency, setCurrency } = useTranslation();
   const { theme, setTheme } = useTheme();
   const [user, setUser] = useState(null);
@@ -211,6 +231,21 @@ function Profile() {
           </button>
         )}
       </div>
+
+      <section className="profile-form-card" aria-labelledby="google-link-heading">
+        <h2 id="google-link-heading">Link Google</h2>
+        <p>Confirm your MoneyMind password to add Google as a sign-in method for this account.</p>
+        {search.get('google') === 'linked' && <p role="status">Google is linked to this account.</p>}
+        {(linkError || search.get('google') === 'failed') && (
+          <p role="alert">{linkError || 'Google linking could not complete. Confirm your password and try again.'}</p>
+        )}
+        <form onSubmit={linkGoogle}>
+          <label htmlFor="google-link-password">Current password</label>
+          <input id="google-link-password" type="password" autoComplete="current-password" required
+            value={linkPassword} disabled={linkPending} onChange={event => setLinkPassword(event.target.value)} />
+          <button type="submit" className="profile-edit-btn" disabled={linkPending}>Link Google</button>
+        </form>
+      </section>
 
       <div className="profile-stats-row">
         <div className="profile-stat-card">

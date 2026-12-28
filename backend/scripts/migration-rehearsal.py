@@ -14,6 +14,7 @@ from urllib.parse import quote
 BACKEND = Path(__file__).resolve().parents[1]
 BASELINE = BACKEND / "prisma/migrations/0_init/migration.sql"
 SESSION_MIGRATION = BACKEND / "prisma/migrations/1_auth_sessions/migration.sql"
+GOOGLE_MIGRATION = BACKEND / "prisma/migrations/2_google_oauth/migration.sql"
 BASELINE_SHA256 = "e9b1b1cd70f13c8435a76e59777f3d639d5a7f1135c7e5d732dd8db2620eb317"
 FIXTURE = BACKEND / "scripts/migration-rehearsal-fixture.sql"
 PRISMA = ["node", "node_modules/prisma/build/index.js"]
@@ -99,14 +100,14 @@ class Rehearsal:
             SCHEMA, "--exit-code",
         ], expected=expected)
 
-    def history(self, database, *, baseline_only=False):
+    def history(self, database, *, pre_google=False):
         result = self.sql(database, """
             SELECT migration_name || ':' || checksum
             FROM "_prisma_migrations"
             WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
             ORDER BY migration_name;
         """, label="inspect successful migration history")
-        migrations = (BASELINE,) if baseline_only else (BASELINE, SESSION_MIGRATION)
+        migrations = (BASELINE, SESSION_MIGRATION) if pre_google else (BASELINE, SESSION_MIGRATION, GOOGLE_MIGRATION)
         expected = [f"{path.parent.name}:{hashlib.sha256(path.read_bytes()).hexdigest()}" for path in migrations]
         require(result.stdout.splitlines() == expected, "Unexpected migration history")
 
@@ -149,7 +150,7 @@ class Rehearsal:
             GRANT USAGE ON SCHEMA public TO app_runtime;
             GRANT SELECT, INSERT, UPDATE ON {tables} TO app_runtime;
             GRANT DELETE ON {deletable} TO app_runtime;
-            GRANT SELECT, INSERT, UPDATE ON "AuthSession", "AuthRefreshCredential" TO app_runtime;
+            GRANT SELECT, INSERT, UPDATE ON "AuthSession", "AuthRefreshCredential", "GoogleOAuthTransaction" TO app_runtime;
             GRANT USAGE ON {sequences} TO app_runtime;
             REVOKE ALL ON TABLE "_prisma_migrations" FROM app_runtime, PUBLIC;
         ''', label="grant runtime access to application objects only")
@@ -205,6 +206,7 @@ class Rehearsal:
             'DROP TABLE "User"', 'TRUNCATE "Transaction"', 'DELETE FROM "_prisma_migrations"',
             'CREATE SCHEMA blocked', 'CREATE ROLE blocked', 'DELETE FROM "User" WHERE false',
             'DELETE FROM "AuthSession" WHERE false', 'ALTER TABLE "AuthRefreshCredential" ADD COLUMN blocked int',
+            'DELETE FROM "GoogleOAuthTransaction" WHERE false',
         ):
             denied = self.sql("fresh", f"BEGIN; {statement}; ROLLBACK;", role="app_runtime",
                              label=f"runtime rejects {statement}", expected=3)
@@ -218,22 +220,40 @@ class Rehearsal:
                 "googleId" = 'synthetic-google-id', "refreshToken" = 'synthetic-legacy-value'
             WHERE id = 1;
         """, label="seed representative legacy identity fields")
+        self.sql("existing", SESSION_MIGRATION.read_text(), label="provision previous session schema")
+        self.sql("existing", """
+            INSERT INTO "AuthSession" ("id", "userId", "expiresAt")
+              VALUES ('10000000-0000-4000-8000-000000000001', 1, now() + interval '1 day');
+            INSERT INTO "AuthRefreshCredential" ("digest", "sessionId")
+              VALUES (repeat('a', 64), '10000000-0000-4000-8000-000000000001');
+        """, label="seed previous session and synthetic refresh digest")
+        auth_snapshot = {}
+        for table, order in (("AuthSession", "id"), ("AuthRefreshCredential", "digest")):
+            query = f'SELECT jsonb_agg(t ORDER BY "{order}") FROM "{table}" t;'
+            auth_snapshot[query] = self.sql("existing", query, label=f"snapshot previous {table}").stdout
+        self.sql("existing", """
+            UPDATE "User" SET "googleId" = 'synthetic-legacy-subject' WHERE id = 1;
+        """, label="seed representative legacy Google association")
         pending_sql = self.prisma("existing", [
             "migrate", "diff", "--from-schema-datasource", SCHEMA,
             "--to-schema-datamodel", SCHEMA, "--script",
         ]).stdout
-        require(pending_sql.rstrip() == SESSION_MIGRATION.read_text().rstrip(),
-                "Existing database differs by more than the reviewed authentication migration")
+        require(pending_sql.rstrip() == GOOGLE_MIGRATION.read_text().rstrip(),
+                "Existing database differs by more than the reviewed Google OAuth migration")
         require(self.sql("existing", "SELECT to_regclass('public._prisma_migrations') IS NULL;").stdout.strip() == "t",
                 "Existing fixture unexpectedly has migration history")
         before = self.snapshot("existing")
         self.prisma("existing", ["migrate", "resolve", "--applied", "0_init", "--schema", SCHEMA])
-        self.history("existing", baseline_only=True)
+        self.prisma("existing", ["migrate", "resolve", "--applied", "1_auth_sessions", "--schema", SCHEMA])
+        self.history("existing", pre_google=True)
         self.prisma("existing", status, expected=1)
         self.prisma("existing", deploy)
         self.history("existing")
         self.prisma("existing", status)
         self.compare("existing")
+        for query, original in auth_snapshot.items():
+            require(self.sql("existing", query, label="verify previous auth records after upgrade").stdout == original,
+                    "Google OAuth upgrade changed prior session state")
         after = self.snapshot("existing")
         require(after == before, "Adoption changed user records or financial totals")
         print("Adoption snapshots before and after match:", json.dumps(after, sort_keys=True), flush=True)
@@ -261,6 +281,10 @@ class Rehearsal:
         """], label="create and rotate a real session before backup",
                  extra_env={"DATABASE_URL": self.url("existing", "app_runtime"),
                             "AUTH_ACCESS_TOKEN_KEY": secrets.token_hex(32)})
+        self.sql("existing", """
+            INSERT INTO "GoogleOAuthTransaction" ("stateDigest", "browserDigest", "purpose", "expiresAt", "consumedAt")
+            VALUES (repeat('b', 64), repeat('c', 64), 'SIGN_IN', now() + interval '5 minutes', now());
+        """, label="create a synthetic consumed OAuth record before backup")
         archive = self.root / "synthetic.dump"
         started = time.monotonic()
         self.run(["pg_dump", *self.connection("existing", "release_owner"), "-Fc", "-f", str(archive)],
@@ -277,8 +301,9 @@ class Rehearsal:
         sequence_query = "SELECT sequencename, last_value FROM pg_sequences WHERE schemaname = 'public' ORDER BY sequencename;"
         require(self.sql("restored", sequence_query).stdout == self.sql("existing", sequence_query).stdout,
                 "Restore changed application sequence positions")
-        for table, order in (("AuthSession", "id"), ("AuthRefreshCredential", "digest")):
-            query = f'SELECT jsonb_agg(t ORDER BY {order}) FROM "{table}" t;'
+        for table, order in (("AuthSession", "id"), ("AuthRefreshCredential", "digest"),
+                             ("GoogleOAuthTransaction", "stateDigest")):
+            query = f'SELECT jsonb_agg(t ORDER BY "{order}") FROM "{table}" t;'
             restored = self.sql("restored", query, label=f"read restored {table}").stdout
             original = self.sql("existing", query, label=f"read backed up {table}").stdout
             require(restored == original and restored.strip(), f"Restore changed {table}")

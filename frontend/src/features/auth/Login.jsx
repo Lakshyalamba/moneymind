@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { FaArrowLeft, FaRobot, FaChartLine, FaShieldAlt } from 'react-icons/fa';
 import { apiMessage, browserAuth, logout } from '../../utils/auth';
 import GoogleOAuthButton from './GoogleOAuthButton';
@@ -17,6 +17,7 @@ function Login() {
   const [messageType, setMessageType] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const navigate = useNavigate();
+  const [search] = useSearchParams();
 
   const handleChange = (e) => {
     setFormData({
@@ -112,6 +113,9 @@ function Login() {
               </div>
             )}
 
+            {search.get('google') === 'failed' && (
+              <p role="alert">Google sign-in could not complete. Try again or sign in with your password to link Google from your profile.</p>
+            )}
             <GoogleOAuthButton />
             <div className="auth-divider">or continue with email</div>
 

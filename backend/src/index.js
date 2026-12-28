@@ -1,9 +1,7 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import passport from 'passport';
 import routes from './routes.js';
 import { createBrowserSecurity } from './shared/middleware/browserSecurity.js';
-import './config/passport.js';
 
 const app = express();
 const PORT = process.env.PORT || 3333;
@@ -56,7 +54,6 @@ app.use(browserSecurity.cors);
 
 app.use(express.json());
 app.use(cookieParser());
-app.use(passport.initialize());
 
 app.use(['/api/v1', '/api'], browserSecurity.protect, routes);
 

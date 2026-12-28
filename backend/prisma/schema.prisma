@@ -148,6 +148,7 @@ model AuthSession {
   expiresAt   DateTime
   revokedAt   DateTime?
   credentials AuthRefreshCredential[]
+  googleOAuthTransactions GoogleOAuthTransaction[]
 
   @@index([userId])
   @@index([expiresAt])
@@ -161,4 +162,22 @@ model AuthRefreshCredential {
   consumedAt DateTime?
 
   @@index([sessionId])
+}
+
+enum GoogleOAuthPurpose {
+  SIGN_IN
+  LINK
+}
+
+model GoogleOAuthTransaction {
+  stateDigest   String             @id @db.Char(64)
+  browserDigest String             @db.Char(64)
+  purpose       GoogleOAuthPurpose
+  sessionId     String?            @db.Uuid
+  session       AuthSession?       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  expiresAt     DateTime
+  consumedAt    DateTime?
+
+  @@index([sessionId])
+  @@index([expiresAt])
 }

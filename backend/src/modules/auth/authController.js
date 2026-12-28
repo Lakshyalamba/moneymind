@@ -1,49 +1,7 @@
-import passport from 'passport';
 import { handleRouteError } from '../../shared/errors/handler.js';
 import * as authService from './authService.js';
 import { bearerSignIn, browserCredentials } from './browserPolicy.js';
 import * as sessions from './sessionService.js';
-
-export const handleGoogleAuth = (req, res, next) => {
-  if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
-    return res.status(501).json({ error: 'Google authentication is not configured on the server.' });
-  }
-  const authOptions = {
-    scope: ['profile', 'email']
-  };
-  
-  if (req.query.prompt === 'select_account') {
-    authOptions.prompt = 'select_account';
-  }
-  
-  passport.authenticate('google', authOptions)(req, res, next);
-};
-
-export const handleGoogleCallback = (req, res, next) => {
-  const firstFrontendUrl = (process.env.FRONTEND_URL || 'http://localhost:5173')
-    .split(',')
-    .map(url => url.trim())
-    .filter(Boolean)[0] || 'http://localhost:5173';
-
-  if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
-    return res.redirect(`${firstFrontendUrl}/login?error=oauth_not_configured`);
-  }
-  
-  passport.authenticate('google', { session: false }, async (err, user) => {
-    if (err || !user) {
-      console.error('Google OAuth authentication failed.');
-      return res.redirect(`${firstFrontendUrl}/login?error=oauth_failed`);
-    }
-    
-    try {
-      sessions.setTokenCookies(res, await sessions.createSession(user.id), { newSession: true });
-      res.redirect(`${firstFrontendUrl}/dashboard`);
-    } catch {
-      console.error('Google OAuth session creation failed.');
-      res.redirect(`${firstFrontendUrl}/login?error=oauth_failed`);
-    }
-  })(req, res, next);
-};
 
 export const refreshTokens = async (req, res) => {
   res.set('Cache-Control', 'no-store');

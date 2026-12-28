@@ -32,7 +32,7 @@ MoneyMind is a personal finance management web application that helps users trac
 
 ### Installation and local development
 
-Install dependencies from the lockfiles in `backend/` and `frontend/` with `npm ci`. From `backend/`, run `npm run build` to generate Prisma Client. Configure `backend/.env` from the example with a dedicated local PostgreSQL database. Start each app with `npm run dev` from its own directory. Open the Vite URL so browser requests use the same-origin `/api` proxy. For hosted routing and session behavior, see [browser authentication](docs/engineering/AUTHENTICATION.md#browser-authentication-p02b).
+Install dependencies from the lockfiles in `backend/` and `frontend/` with `npm ci`. From `backend/`, run `npm run build` to generate Prisma Client. Configure `backend/.env` from the example with a dedicated local PostgreSQL database. Start each app with `npm run dev` from its own directory. Open the Vite URL so browser requests use the same-origin `/api` proxy. For hosted routing and session behavior, see [browser authentication](docs/engineering/AUTHENTICATION.md#browser-authentication-p02b). Optional Google sign-in requires the [Google OAuth configuration](docs/engineering/AUTHENTICATION.md#google-oauth-p02c).
 
 Initialize a verified disposable database with the checked-in baseline before starting the backend. See the [migration guide](docs/engineering/DATABASE_MIGRATIONS.md) for the local rehearsal and production approval gate, and the [backend lifecycle guide](backend/README.md) for development and demo data.
 
