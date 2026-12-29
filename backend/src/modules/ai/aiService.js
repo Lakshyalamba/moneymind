@@ -1,13 +1,12 @@
-import { readLegacyINR } from '../../shared/finance/legacyReports.js';
+import { completeINRReport, readLegacyINR } from '../../shared/finance/legacyReports.js';
 import { PrismaClient } from '@prisma/client';
 import aiProviderFactory from './providers/ProviderFactory.js';
-import FallbackAIProvider from './providers/FallbackAIProvider.js';
+import FallbackAIProvider, { buildLocalFinancialAdvice } from './providers/FallbackAIProvider.js';
+import { percentage, serializeAmount } from '../../shared/finance/money.js';
+import { getThreePeriods } from '../../shared/utils/date.js';
+import { budgetActual, budgetCategory, cashFlow, expenseTotals, reportingFields, reportingWhere } from '../transactions/transactionReports.js';
 
 const prisma = new PrismaClient();
-
-function formatCurrency(value) {
-  return `₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-}
 
 /**
  * Strips PII (emails, phone numbers) from text strings.
@@ -23,76 +22,28 @@ export function sanitizePII(text) {
   return clean;
 }
 
-/**
- * Programmatically sanitizes all text values in a financial context object.
- */
-export function sanitizeFinancialContext(obj) {
-  if (!obj) return obj;
-  
-  if (typeof obj === 'string') {
-    return sanitizePII(obj);
-  }
-  
-  if (Array.isArray(obj)) {
-    return obj.map(item => sanitizeFinancialContext(item));
-  }
-  
-  if (typeof obj === 'object') {
-    const sanitized = {};
-    for (const key of Object.keys(obj)) {
-      sanitized[key] = sanitizeFinancialContext(obj[key]);
-    }
-    return sanitized;
-  }
-  
-  return obj;
+// Sanitize user-authored labels only. Decimal strings and calendar periods come from validated data.
+function sanitizeFinancialContext(context) {
+  return {
+    ...context,
+    budgets: context.budgets.map(row => ({ ...row, category: sanitizePII(row.category) })),
+    goals: context.goals.map(row => ({ ...row, title: sanitizePII(row.title), deadline: sanitizePII(row.deadline) })),
+    recurringTransactions: context.recurringTransactions?.map(row => ({
+      ...row, name: sanitizePII(row.name), frequency: sanitizePII(row.frequency), nextOccurrence: sanitizePII(row.nextOccurrence)
+    })),
+    subscriptions: context.subscriptions.map(row => ({
+      ...row, name: sanitizePII(row.name), provider: sanitizePII(row.provider),
+      frequency: sanitizePII(row.frequency), nextOccurrence: sanitizePII(row.nextOccurrence)
+    }))
+  };
 }
 
-export function buildLocalFinancialAdvice(userMessage, financialContext) {
-  // Call synchronous contextual advisor
-  // We use this logic directly
-  const cur = financialContext.currentMonth;
-  const balance = cur.savings;
-  const sortedBudgets = [...financialContext.budgets].sort((a, b) => b.spent - a.spent);
-  const topCategory = sortedBudgets.length > 0 ? sortedBudgets[0].category : 'None';
-  const advice = [];
-
-  if (cur.income === 0 && cur.expenses === 0) {
-    advice.push('I do not see any financial activity yet. Start by adding your income and usual monthly expenses.');
-  } else if (balance < 0) {
-    advice.push(`Your monthly expenses exceed earnings by ${formatCurrency(Math.abs(balance))}. Consider capping spending in ${topCategory}.`);
-  } else {
-    advice.push(`You have a positive savings of ${formatCurrency(balance)} (savings rate: ${cur.savingsRate}%). Protect this by auto-saving part of it.`);
-  }
-
-  const normalizedMessage = userMessage.toLowerCase();
-  if (normalizedMessage.includes('budget') || normalizedMessage.includes('limit')) {
-    const exceeded = financialContext.budgets.filter(b => b.exceeded);
-    if (exceeded.length > 0) {
-      advice.push(`Warning: You have exceeded budgets for ${exceeded.map(e => e.category).join(', ')}.`);
-    } else {
-      advice.push('Great job keeping all your active category budgets within limits this month.');
-    }
-  } else if (normalizedMessage.includes('save') || normalizedMessage.includes('goal')) {
-    if (financialContext.goals.length > 0) {
-      const lowGoal = financialContext.goals.sort((a, b) => a.progressPercent - b.progressPercent)[0];
-      advice.push(`Focus on savings goal "${lowGoal.title}" which is currently at ${lowGoal.progressPercent.toFixed(0)}% completion.`);
-    } else {
-      advice.push('Consider setting up savings goals to automatically track targets and deadlines.');
-    }
-  } else if (normalizedMessage.includes('subscription') || normalizedMessage.includes('recurring')) {
-    if (financialContext.subscriptions.length > 0) {
-      const count = financialContext.subscriptions.length;
-      advice.push(`You have ${count} active subscriptions. Their costs are unavailable until schedule currencies are verified.`);
-    } else {
-      advice.push('No active subscriptions configured. Add them to monitor merchant renewals.');
-    }
-  }
-
-  return advice.slice(0, 2).join(' ');
-}
+export { buildLocalFinancialAdvice };
 
 export async function getFinancialAdvice(userMessage, financialContext) {
+  if (financialContext.reporting?.complete === false) {
+    return buildLocalFinancialAdvice(userMessage, financialContext);
+  }
   // 1. Sanitize user data to remove PII
   const cleanMessage = sanitizePII(userMessage);
   const cleanContext = sanitizeFinancialContext(financialContext);
@@ -115,7 +66,7 @@ ${JSON.stringify(cleanContext, null, 2)}
 User's Question: ${cleanMessage}
 
 INSTRUCTIONS & CONSTRAINTS:
-1. Base your answer STRICTLY on the user's provided financial summary.
+1. Base your answer STRICTLY on these server-computed financial values. Quote totals exactly with their currency and period.
 2. Clearly distinguish between facts (e.g. actual numbers, savings rates, budgets exceeded) and general suggestions.
 3. Do NOT fabricate, invent, or hallucinate financial numbers. If the data is missing or incomplete, explicitly say that you do not have access to that information.
 4. Provide safe, practical educational personal finance suggestions (e.g. cutting discretionary spending, building emergency buffers).
@@ -125,8 +76,8 @@ INSTRUCTIONS & CONSTRAINTS:
     const system = 'You are a professional personal finance advisor.';
     const textResponse = await provider.generateResponse(prompt, system);
 
-    if (textResponse) {
-      return textResponse;
+    if (typeof textResponse === 'string' && textResponse.trim()) {
+      return textResponse.trim();
     }
   } catch {
     console.error('[aiService]: Provider failed, falling back to local advisor.');
@@ -136,93 +87,36 @@ INSTRUCTIONS & CONSTRAINTS:
   return buildLocalFinancialAdvice(cleanMessage, cleanContext);
 }
 
-export const aggregateFinancialContext = async (userId) => {
-  const today = new Date();
-  const curMonthStr = today.toISOString().slice(0, 7);
-  const prevMonthDate = new Date(today.getFullYear(), today.getMonth() - 1, 1);
-  const prevMonthStr = prevMonthDate.toISOString().slice(0, 7);
-
-  const [
-    transactions,
-    budgets,
-    goals,
-    recurring
-  ] = await readLegacyINR(prisma, userId, db => Promise.all([
-    db.transaction.findMany({ where: { userId } }),
+export const aggregateFinancialContext = async userId => {
+  const periods = getThreePeriods('current-month');
+  const [current, previous, budgets, goals, recurring] = await readLegacyINR(prisma, userId, db => Promise.all([
+    db.transaction.findMany({ where: reportingWhere(userId, periods.current, 'INR'), select: reportingFields }),
+    db.transaction.findMany({ where: reportingWhere(userId, periods.previous, 'INR'), select: reportingFields }),
     db.budget.findMany({ where: { userId } }),
     db.goal.findMany({ where: { userId } }),
-    db.recurringTransaction.findMany({ where: { userId } })
+    db.recurringTransaction.findMany({ where: { userId, isActive: true } })
   ]));
-
-  const curMonthTx = transactions.filter(t => t.date.startsWith(curMonthStr));
-  const prevMonthTx = transactions.filter(t => t.date.startsWith(prevMonthStr));
-
-  const curIncome = curMonthTx
-    .filter(t => t.type === 'income')
-    .reduce((sum, t) => sum + parseFloat(t.amount), 0);
-  const curExpense = curMonthTx
-    .filter(t => t.type === 'expense')
-    .reduce((sum, t) => sum + parseFloat(t.amount), 0);
-  const curSavings = curIncome - curExpense;
-  const savingsRate = curIncome > 0 ? (curSavings / curIncome) * 100 : 0;
-
-  const prevIncome = prevMonthTx
-    .filter(t => t.type === 'income')
-    .reduce((sum, t) => sum + parseFloat(t.amount), 0);
-  const prevExpense = prevMonthTx
-    .filter(t => t.type === 'expense')
-    .reduce((sum, t) => sum + parseFloat(t.amount), 0);
-
-  const budgetSummary = budgets.map(b => {
-    const spent = curMonthTx
-      .filter(t => t.type === 'expense' && t.category.toLowerCase() === b.category.toLowerCase())
-      .reduce((sum, t) => sum + parseFloat(t.amount), 0);
-    return {
-      category: b.category,
-      limit: parseFloat(b.limit),
-      spent,
-      exceeded: spent > parseFloat(b.limit)
-    };
-  });
-
-  const goalSummary = goals.map(g => ({
-    title: g.title,
-    targetAmount: parseFloat(g.targetAmount),
-    currentAmount: parseFloat(g.currentAmount),
-    progressPercent: parseFloat(g.targetAmount) > 0 ? (parseFloat(g.currentAmount) / parseFloat(g.targetAmount)) * 100 : 0,
-    deadline: g.deadline
-  }));
-
-  const activeRecurring = recurring.filter(r => r.isActive && !r.isSubscription);
-  const activeSubs = recurring.filter(r => r.isActive && r.isSubscription);
-
-  const recurringSummary = activeRecurring.map(r => ({
-    name: r.name,
-    frequency: r.frequency,
-    nextOccurrence: r.nextOccurrence
-  }));
-
-  const subscriptionSummary = activeSubs.map(s => ({
-    name: s.name,
-    provider: s.provider,
-    frequency: s.frequency,
-    nextOccurrence: s.nextOccurrence
-  }));
-
+  const money = amount => serializeAmount(amount, 'INR');
+  const summary = (rows, period) => {
+    const { income, expenses, netCashFlow } = cashFlow(rows);
+    return { period, income: money(income), expenses: money(expenses), savings: money(netCashFlow),
+      savingsRate: percentage(netCashFlow, income) ?? '0.0000' };
+  };
+  const byCategory = expenseTotals(current, budgetCategory);
+  const schedule = row => ({ name: row.name, frequency: row.frequency, nextOccurrence: row.nextOccurrence });
   return {
-    currentMonth: {
-      income: curIncome,
-      expenses: curExpense,
-      savings: curSavings,
-      savingsRate: parseFloat(savingsRate.toFixed(1))
-    },
-    previousMonth: {
-      income: prevIncome,
-      expenses: prevExpense
-    },
-    budgets: budgetSummary,
-    goals: goalSummary,
-    recurringTransactions: recurringSummary,
-    subscriptions: subscriptionSummary
+    reporting: completeINRReport,
+    currentMonth: summary(current, periods.current),
+    previousMonth: summary(previous, periods.previous),
+    budgets: budgets.map(budget => ({ category: budget.category, ...budgetActual(budget, byCategory) })),
+    goals: goals.map(goal => ({
+      title: goal.title,
+      targetAmount: money(goal.targetAmount),
+      currentAmount: money(goal.currentAmount),
+      progressPercent: goal.targetAmount.gt(0) ? Number(percentage(goal.currentAmount, goal.targetAmount)) : 0,
+      deadline: goal.deadline
+    })),
+    recurringTransactions: recurring.filter(row => !row.isSubscription).map(schedule),
+    subscriptions: recurring.filter(row => row.isSubscription).map(row => ({ ...schedule(row), provider: row.provider }))
   };
 };

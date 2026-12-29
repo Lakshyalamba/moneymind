@@ -35,8 +35,8 @@ export function createBrowserAuth({
   let logoutInFlight;
   const listeners = new Set();
 
-  function publish(status) {
-    if (snapshot === status) return;
+  function publish(status, generationChanged = false) {
+    if (snapshot === status && !generationChanged) return;
     snapshot = status;
     listeners.forEach(listener => listener());
   }
@@ -44,7 +44,7 @@ export function createBrowserAuth({
   function invalidate(status) {
     generation++;
     initial = undefined;
-    publish(status);
+    publish(status, true);
   }
 
   function stopped() {
@@ -120,7 +120,7 @@ export function createBrowserAuth({
     if (stopped()) return new Response(JSON.stringify({ error: 'Sign in to continue' }), { status: 401 });
     const response = safe ? await send(input, options) : await protectedSend(input, options, false,
       () => requestedGeneration === generation && !stopped());
-    if (!await needsSession(response) || requestedGeneration !== generation) return response;
+    if (!await needsSession(response) || requestedGeneration !== generation || options.signal?.aborted) return response;
 
     // A mutation is never automatically sent a second time. Recover for the next explicit action.
     const recovered = await recover();
@@ -195,6 +195,7 @@ export function createBrowserAuth({
   return {
     request, verify, signIn, logout,
     getSnapshot: () => snapshot,
+    getGeneration: () => generation,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

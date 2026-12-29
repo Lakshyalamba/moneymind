@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest, API_BASE_URL } from '../../utils/auth';
+import { useLatestRequest } from '../../utils/useLatestRequest';
 
 const SUGGESTIONS = [
   'Analyze my spending',
@@ -36,6 +37,8 @@ export function useFinanceChat({ onUnauthorized } = {}) {
   ]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const sending = useRef(false);
+  const { start, cancel } = useLatestRequest();
 
   useEffect(() => {
     debugLog('messages:state', messages.map(({ id, role, type, content }) => ({
@@ -65,10 +68,12 @@ export function useFinanceChat({ onUnauthorized } = {}) {
       currentMessageCount: messages.length
     });
 
-    if (!messageText || isLoading) {
+    if (!messageText || sending.current) {
       return false;
     }
 
+    const { signal, isCurrent } = start();
+    sending.current = true;
     setErrorMessage('');
     setMessages((prev) => [...prev, createMessage('user', messageText)]);
     setIsLoading(true);
@@ -76,6 +81,7 @@ export function useFinanceChat({ onUnauthorized } = {}) {
     try {
       const response = await apiRequest(`${API_BASE_URL}/api/ai/chat`, {
         method: 'POST',
+        signal,
         headers: {
           'Content-Type': 'application/json'
         },
@@ -95,6 +101,7 @@ export function useFinanceChat({ onUnauthorized } = {}) {
         debugLog('response:parse-failed', parseError);
       }
 
+      if (!isCurrent()) return false;
       debugLog('response:body', data);
 
       if (response.status === 401) {
@@ -115,6 +122,7 @@ export function useFinanceChat({ onUnauthorized } = {}) {
       setMessages((prev) => [...prev, createMessage('assistant', assistantText)]);
       return true;
     } catch (error) {
+      if (!isCurrent() || error.name === 'AbortError') return false;
       const visibleError = error?.message || 'Unable to get a response right now. Please try again.';
 
       debugLog('request:error', {
@@ -126,14 +134,20 @@ export function useFinanceChat({ onUnauthorized } = {}) {
       setMessages((prev) => [...prev, createMessage('assistant', visibleError, 'error')]);
       return false;
     } finally {
-      setIsLoading(false);
+      if (isCurrent()) {
+        sending.current = false;
+        setIsLoading(false);
+      }
     }
-  }, [isLoading, messages.length, onUnauthorized]);
+  }, [start, isLoading, messages.length, onUnauthorized]);
 
   const clearConversation = useCallback(() => {
+    cancel();
+    sending.current = false;
+    setIsLoading(false);
     setMessages([createMessage('assistant', WELCOME_MESSAGE)]);
     setErrorMessage('');
-  }, []);
+  }, [cancel]);
 
   const hasConversation = messages.some((message) => message.role === 'user');
   const showSuggestions = !hasConversation && !isLoading;

@@ -1,8 +1,51 @@
 import { Prisma } from '@prisma/client';
 import { calendarDate } from '../../shared/finance/calendar.js';
 import { FinancialError } from '../../shared/finance/financialError.js';
-import { currencyScale, totalsByCurrency } from '../../shared/finance/money.js';
+import { add, compare, currencyScale, percentage, serializeAmount, subtract, sum, totalsByCurrency } from '../../shared/finance/money.js';
 import { legacyClassification, serializeTransaction, transactionId } from './transactionContract.js';
+
+export function reportingWhere(userId, period, currency) {
+  return {
+    userId,
+    currency: currency ?? { not: null },
+    kind: { in: ['income', 'expense'] },
+    financialDate: {
+      not: null,
+      ...(period && { gte: calendarDate(period.start), lte: calendarDate(period.end) })
+    }
+  };
+}
+
+export const reportingFields = { kind: true, currency: true, financialDate: true, amount: true, category: true, note: true };
+
+export function cashFlow(rows) {
+  const income = sum(rows.filter(row => row.kind === 'income').map(row => row.amount));
+  const expenses = sum(rows.filter(row => row.kind === 'expense').map(row => row.amount));
+  return { income, expenses, netCashFlow: subtract(income, expenses) };
+}
+
+export function expenseTotals(rows, key) {
+  const totals = new Map();
+  for (const row of rows) {
+    if (row.kind !== 'expense') continue;
+    const name = key(row);
+    totals.set(name, add(totals.get(name) ?? '0', row.amount));
+  }
+  return totals;
+}
+
+export const budgetCategory = row => row.category.toLowerCase();
+
+export function budgetActual(budget, totals) {
+  const spent = totals.get(budgetCategory(budget)) ?? '0';
+  return {
+    spent: serializeAmount(spent, 'INR'),
+    limit: serializeAmount(budget.limit, 'INR'),
+    remaining: serializeAmount(subtract(budget.limit, spent), 'INR'),
+    percentageUsed: compare(budget.limit, '0') > 0 ? Number(percentage(spent, budget.limit)) : 0,
+    exceeded: compare(spent, budget.limit) > 0
+  };
+}
 
 function dateRange({ from, to }) {
   if (from === undefined && to === undefined) return undefined;
@@ -10,19 +53,19 @@ function dateRange({ from, to }) {
     const gte = calendarDate(from);
     const lte = calendarDate(to);
     if (gte > lte) throw new RangeError('Start must be on or before end');
-    return { gte, lte };
+    return { start: from, end: to };
   } catch (error) {
     throw new FinancialError(error.message, { field: 'dateRange' });
   }
 }
 
 export async function summarizeTransactions(prisma, userId, query) {
-  const financialDate = dateRange(query);
+  const period = dateRange(query);
   const legacy = { userId, currency: null };
   const [groups, excludedCount] = await prisma.$transaction([
     prisma.transaction.groupBy({
       by: ['currency', 'kind'],
-      where: { userId, currency: { not: null }, financialDate },
+      where: reportingWhere(userId, period),
       _sum: { amount: true },
       _count: { _all: true }
     }),

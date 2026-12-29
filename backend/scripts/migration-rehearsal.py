@@ -39,6 +39,44 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def test_failure_summary(output):
+    failures, diagnostics, suite = [], [], []
+    inside_failure = False
+    safe_value = r"(?:-?[0-9]+|true|false|null|undefined|\[redacted\])"
+    oauth_error = (
+        r"error: 'OAuth (?:fixture API failed to start|test request timed out|"
+        r"fixture response was not valid JSON|assertion (?:equal|ok|match|deepEqual): "
+        rf"expected {safe_value}, actual {safe_value})'"
+    )
+    oauth_diagnostic = (
+        r"# oauth (?:fixture [a-zA-Z0-9_= .-]{1,140}|http (?:GET|POST) "
+        r"/api/[a-zA-Z0-9/_-]+ status=(?:[0-9]{3}|error) duration_ms=[0-9]+)"
+    )
+    for line in map(str.strip, output.splitlines()):
+        if re.fullmatch(r"not ok [0-9]+ - [a-zA-Z0-9 .(),/_-]{1,140}", line):
+            failures.append(line)
+            inside_failure = True
+        elif line == "...":
+            inside_failure = False
+        elif re.fullmatch(r"Running [0-9]+ test files:|# (?:tests|pass|fail|cancelled|skipped|duration_ms) [0-9.]+", line):
+            suite.append(line)
+        elif re.fullmatch(oauth_diagnostic, line):
+            diagnostics.append(line)
+        elif inside_failure:
+            if (re.fullmatch(r"(?:duration_ms: [0-9.]+|failureType: '[a-zA-Z]+')", line)
+                    or re.fullmatch(oauth_error, line)
+                    or line in {
+                        "error: 'Fixture API exited before listening'",
+                        "error: 'Fixture API readiness cancelled by test deadline'",
+                    }):
+                failures.append(line)
+            elif line.startswith(("at ", "location:")):
+                location = re.search(r"\b[a-zA-Z0-9]+\.test\.js:[0-9]+(?::[0-9]+)?", line)
+                if location:
+                    failures.append(location.group())
+    return "\n".join(suite + failures[-60:] + diagnostics[-40:])
+
+
 class Rehearsal:
     def __init__(self, root):
         self.root = root
@@ -59,8 +97,10 @@ class Rehearsal:
             message = result.stdout + result.stderr
             if command[0] == "pg_ctl" and (self.root / "server.log").exists():
                 message += (self.root / "server.log").read_text()
-            failed_tests = re.findall(r"^\s*not ok .*", result.stdout, re.MULTILINE) if command[0] == "npm" else []
-            message = "\n".join(failed_tests[-15:] + [message[-4000:]])
+            if command[0] == "npm":
+                message = test_failure_summary(result.stdout) or "No allowlisted TAP failure details were emitted."
+            else:
+                message = message[-4000:]
             for password in self.passwords.values():
                 message = message.replace(password, "[redacted]")
             raise RuntimeError(f"{label}: expected exit {expected}\n{message}")

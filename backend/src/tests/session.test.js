@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import http from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { browserOrigins } from '../modules/auth/browserPolicy.js';
-import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { PrismaClient } from '@prisma/client';
+import { waitForServer } from './fixtures/serverReady.mjs';
 import jwt from 'jsonwebtoken';
 import { getAccessSigningKey, issueAccessToken, readAccessToken } from '../modules/auth/accessToken.js';
 
@@ -86,7 +86,7 @@ function cookieValue(response, name) {
 }
 
 async function stop(server) {
-  if (!server || server.exitCode !== null || server.signalCode !== null) return;
+  if (!server?.pid || server.exitCode !== null || server.signalCode !== null) return;
   await new Promise(resolve => {
     server.once('exit', resolve);
     server.kill();
@@ -123,12 +123,7 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
     });
     server.stdout.on('data', chunk => output.push(chunk.toString()));
     server.stderr.on('data', chunk => output.push(chunk.toString()));
-    for (let attempt = 0; attempt < 100; attempt++) {
-      if (server.exitCode !== null) throw new Error('Authentication server exited before listening');
-      if (await stat(socketPath).then(() => true, () => false)) return;
-      await delay(25);
-    }
-    throw new Error('Authentication server did not start');
+    await waitForServer(server, socketPath, t.signal);
   };
   const password = randomBytes(24).toString('hex');
   credentials.push(password);
@@ -236,6 +231,23 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
     assert.deepEqual(report.body.totals, [{ currency: 'USD', income: '0.20', expenses: '0.00', netCashFlow: '0.20', count: 1 }]);
     assert.equal((await send('/api/budgets', 'GET')).body.code, 'FINANCIAL_REPORT_UNSUPPORTED');
     assert.equal((await send(endpoint, 'DELETE')).status, 200);
+    const date = new Date().toISOString().slice(0, 7) + '-01';
+    const historical = await prisma.transaction.create({ data: {
+      userId, legacy: true, amount: '0.30', type: ' Expense ', category: 'Fixture', date
+    } });
+    for (const prefix of ['/api', '/api/v1']) {
+      const blocked = await send(prefix + '/analytics', 'GET');
+      assert.equal(blocked.status, 409);
+      assert.equal(blocked.body.reporting.unresolvedCount, 1);
+    }
+    assert.equal((await send('/api/v1/transactions/' + historical.id + '/reconcile', 'POST', { currency: 'INR' })).status, 200);
+    for (const prefix of ['/api', '/api/v1']) {
+      const dashboard = await send(prefix + '/analytics', 'GET');
+      assert.equal(dashboard.status, 200);
+      assert.equal(dashboard.body.summary.totalExpense, '0.30');
+      const canonical = await send(prefix + '/transactions/summary', 'GET');
+      assert.equal(canonical.body.totals[0].expenses, dashboard.body.summary.totalExpense);
+    }
   });
 
   const independent = await login();

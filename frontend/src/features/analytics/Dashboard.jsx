@@ -34,6 +34,7 @@ import {
   Legend
 } from 'recharts';
 import { apiRequest, API_BASE_URL } from '../../utils/auth';
+import { useLatestRequest } from '../../utils/useLatestRequest';
 import FinanceChatPanel from '../ai/FinanceChatPanel';
 import { useFinanceChat } from '../ai/useFinanceChat';
 
@@ -53,31 +54,33 @@ import '../../styles/dashboard.css';
 function Dashboard() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [analyticsLoading, setAnalyticsLoading] = useState(true);
-  const [analyticsError, setAnalyticsError] = useState(null);
   const navigate = useNavigate();
 
   const { t, language } = useTranslation();
   const currency = 'INR';
 
-  // Recent Transactions state
-  const [recentTx, setRecentTx] = useState([]);
-  const [recentTxLoading, setRecentTxLoading] = useState(true);
-  const [recentTxError, setRecentTxError] = useState(null);
-
-  // Filter State
-  const [period, setPeriod] = useState('current-month');
+  const [selection, setSelection] = useState({ period: 'current-month' });
   const [customDates, setCustomDates] = useState({ startDate: '', endDate: '' });
-  const [analyticsData, setAnalyticsData] = useState(null);
-
-  // Financial Health State
-  const [healthData, setHealthData] = useState(null);
+  const [revision, setRevision] = useState(0);
+  const [report, setReport] = useState(null);
+  const { start: startReport, cancel: cancelReport } = useLatestRequest();
+  const { start: startProfile, cancel: cancelProfile } = useLatestRequest();
+  const { period, startDate, endDate } = selection;
+  const awaitingCustomDates = period === 'custom' && !startDate;
+  const activeReport = report?.selection === selection && report.revision === revision ? report : null;
+  const analyticsLoading = !awaitingCustomDates && !activeReport;
+  const analyticsError = activeReport?.error;
+  const analyticsData = activeReport?.analytics;
+  const healthData = activeReport?.health;
+  const anomalies = activeReport?.anomalies ?? [];
+  const recentTx = activeReport?.recent ?? [];
+  const recentTxError = activeReport?.recentError;
+  const userBudgets = activeReport?.budgets ?? [];
+  const budgetsError = activeReport?.budgetsError;
   const [showHealthDetails, setShowHealthDetails] = useState(false);
-  const [anomalies, setAnomalies] = useState([]);
 
   // Budget management Modal State
   const [showBudgetModal, setShowBudgetModal] = useState(false);
-  const [userBudgets, setUserBudgets] = useState([]);
   const [budgetForm, setBudgetForm] = useState({ category: 'Food & Dining', limit: '' });
   const [budgetSaving, setBudgetSaving] = useState(false);
   const [toast, setToast] = useState(null);
@@ -123,100 +126,65 @@ function Dashboard() {
     setTimeout(() => setToast(null), 3000);
   }, []);
 
-  const fetchRecentTransactions = async () => {
-    setRecentTxLoading(true);
-    setRecentTxError(null);
-    try {
-      const res = await apiRequest(`${API_BASE_URL}/api/transactions?page=1&limit=5`);
-      if (res.ok) {
-        const data = await res.json();
-        setRecentTx(data.transactions || []);
-      } else {
-        setRecentTxError('Failed to load recent transactions');
+  useEffect(() => {
+    if (awaitingCustomDates) return;
+    const { signal, isCurrent } = startReport();
+    const query = new URLSearchParams(selection);
+    const read = async path => {
+      const response = await apiRequest(`${API_BASE_URL}/api/${path}`, { signal });
+      const body = await response.json().catch(() => null);
+      return { ok: response.ok && body != null, body };
+    };
+    const optional = path => read(path).catch(() => ({ ok: false }));
+    async function load() {
+      try {
+        const [analytics, health, anomalyRows, recent, budgets] = await Promise.all([
+          read(`analytics?${query}`),
+          optional(`analytics/financial-health?${query}`),
+          optional('analytics/anomalies'),
+          optional('transactions?page=1&limit=5'),
+          optional('budgets')
+        ]);
+        if (!isCurrent()) return;
+
+        const excluded = analytics.body?.reporting?.excludedCount;
+        const reportError = analytics.body?.error || 'Failed to load financial analytics';
+        setReport({
+          selection,
+          revision,
+          analytics: analytics.ok ? analytics.body : null,
+          error: analytics.ok ? null : excluded
+            ? `${reportError} ${excluded} transactions prevent this report. See Transactions for per-currency totals.`
+            : reportError,
+          health: health.ok ? health.body : null,
+          anomalies: anomalyRows.ok ? anomalyRows.body : [],
+          recent: recent.ok ? recent.body.transactions ?? [] : [],
+          recentError: recent.ok ? null : 'Failed to load recent transactions.',
+          budgets: budgets.ok ? budgets.body : [],
+          budgetsError: budgets.ok ? null : budgets.body?.error || 'Unable to load budgets.'
+        });
+      } catch (error) {
+        if (!isCurrent() || error.name === 'AbortError') return;
+        setReport({ selection, revision, error: 'Network error. Failed to connect to server.' });
       }
-    } catch (err) {
-      console.error('Error loading recent transactions:', err);
-      setRecentTxError('Network error. Failed to load recent transactions.');
-    } finally {
-      setRecentTxLoading(false);
     }
+    void load();
+    return cancelReport;
+  }, [selection, revision, awaitingCustomDates, startReport, cancelReport]);
+
+  const refreshReport = () => setRevision(value => value + 1);
+
+  const handlePeriodChange = event => {
+    setSelection({ period: event.target.value });
   };
 
-  const fetchAnalytics = async (selectedPeriod, start, end) => {
-    setAnalyticsLoading(true);
-    setAnalyticsError(null);
-    try {
-      let analyticsUrl = `${API_BASE_URL}/api/analytics?period=${selectedPeriod}`;
-      let healthUrl = `${API_BASE_URL}/api/analytics/financial-health?period=${selectedPeriod}`;
-      if (selectedPeriod === 'custom' && start && end) {
-        analyticsUrl += `&startDate=${start}&endDate=${end}`;
-        healthUrl += `&startDate=${start}&endDate=${end}`;
-      }
-
-      const [resAnalytics, resHealth, resAnomalies] = await Promise.all([
-        apiRequest(analyticsUrl),
-        apiRequest(healthUrl),
-        apiRequest(`${API_BASE_URL}/api/analytics/anomalies`),
-        fetchRecentTransactions()
-      ]);
-
-      if (resAnalytics.ok) {
-        const data = await resAnalytics.json();
-        setAnalyticsData(data);
-      } else {
-        setAnalyticsData(null);
-        const errData = await resAnalytics.json().catch(() => ({}));
-        setAnalyticsError(errData.error || 'Failed to load financial analytics');
-      }
-
-      if (resHealth.ok) {
-        const data = await resHealth.json();
-        setHealthData(data);
-      } else {
-        setHealthData(null);
-      }
-
-      if (resAnomalies.ok) {
-        const data = await resAnomalies.json();
-        setAnomalies(data);
-      } else {
-        setAnomalies([]);
-      }
-    } catch (error) {
-      console.error('Error fetching analytics:', error);
-      setAnalyticsError('Network error. Failed to connect to server.');
-    } finally {
-      setAnalyticsLoading(false);
-    }
-  };
-
-  const fetchUserBudgets = async () => {
-    try {
-      const response = await apiRequest(`${API_BASE_URL}/api/budgets`);
-      if (response.ok) {
-        const data = await response.json();
-        setUserBudgets(data);
-      }
-    } catch (err) {
-      console.error('Error loading budgets:', err);
-    }
-  };
-
-  const handlePeriodChange = (e) => {
-    const val = e.target.value;
-    setPeriod(val);
-    if (val !== 'custom') {
-      fetchAnalytics(val);
-    }
-  };
-
-  const handleCustomDateSubmit = (e) => {
-    e.preventDefault();
+  const handleCustomDateSubmit = event => {
+    event.preventDefault();
     if (!customDates.startDate || !customDates.endDate) {
       showToast('Please enter both start and end dates', 'error');
       return;
     }
-    fetchAnalytics('custom', customDates.startDate, customDates.endDate);
+    setSelection({ period: 'custom', ...customDates });
   };
 
   const handleBudgetSubmit = async (e) => {
@@ -239,9 +207,7 @@ function Dashboard() {
 
       if (response.ok) {
         showToast('Budget configured successfully', 'success');
-        fetchUserBudgets();
-        // Refresh analytics as well to update utilization chart
-        fetchAnalytics(period, customDates.startDate, customDates.endDate);
+        refreshReport();
         setShowBudgetModal(false);
         setBudgetForm(prev => ({ ...prev, limit: '' }));
       } else {
@@ -263,8 +229,7 @@ function Dashboard() {
       });
       if (response.ok) {
         showToast('Budget deleted', 'success');
-        fetchUserBudgets();
-        fetchAnalytics(period, customDates.startDate, customDates.endDate);
+        refreshReport();
       }
     } catch (err) {
       showToast('Failed to delete budget', 'error');
@@ -366,26 +331,26 @@ function Dashboard() {
   };
 
   useEffect(() => {
+    const { signal, isCurrent } = startProfile();
     const fetchUserProfile = async () => {
       try {
-        const response = await apiRequest(`${API_BASE_URL}/api/profile`);
+        const response = await apiRequest(`${API_BASE_URL}/api/profile`, { signal });
         if (response.ok) {
           const data = await response.json();
-          setUser(data.user);
-        } else {
+          if (isCurrent()) setUser(data.user);
+        } else if (isCurrent()) {
           navigate('/login');
         }
       } catch (error) {
-        navigate('/login');
+        if (isCurrent() && error.name !== 'AbortError') navigate('/login');
       } finally {
-        setLoading(false);
+        if (isCurrent()) setLoading(false);
       }
     };
 
-    fetchUserProfile();
-    fetchAnalytics('current-month');
-    fetchUserBudgets();
-  }, [navigate]);
+    void fetchUserProfile();
+    return cancelProfile;
+  }, [navigate, startProfile, cancelProfile]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -410,18 +375,18 @@ function Dashboard() {
 
   // Pre-process charts datasets
   const donutData = analyticsData ? [
-    { name: 'Income', value: analyticsData.summary.totalIncome, color: '#10b981' },
-    { name: 'Expenses', value: analyticsData.summary.totalExpense, color: '#ef4444' }
+    { name: 'Income', value: Number(analyticsData.summary.totalIncome), color: '#10b981' },
+    { name: 'Expenses', value: Number(analyticsData.summary.totalExpense), color: '#ef4444' }
   ] : [];
 
   const fixedVsVariableData = analyticsData ? [
-    { name: 'Fixed Expenses', value: analyticsData.breakdowns.fixedExpenses, color: '#f59e0b' },
-    { name: 'Variable Expenses', value: analyticsData.breakdowns.variableExpenses, color: '#8b5cf6' }
+    { name: 'Fixed Expenses', value: Number(analyticsData.breakdowns.fixedExpenses), color: '#f59e0b' },
+    { name: 'Variable Expenses', value: Number(analyticsData.breakdowns.variableExpenses), color: '#8b5cf6' }
   ] : [];
 
   const recurringVsOneTimeData = analyticsData ? [
-    { name: 'Recurring', value: analyticsData.breakdowns.recurringExpenses, color: '#3b82f6' },
-    { name: 'One-Time', value: analyticsData.breakdowns.oneTimeExpenses, color: '#ec4899' }
+    { name: 'Recurring', value: Number(analyticsData.breakdowns.recurringExpenses), color: '#3b82f6' },
+    { name: 'One-Time', value: Number(analyticsData.breakdowns.oneTimeExpenses), color: '#ec4899' }
   ] : [];
 
 
@@ -478,7 +443,9 @@ function Dashboard() {
       )}
 
       {/* Main Analytics Content */}
-      {analyticsLoading ? (
+      {awaitingCustomDates ? (
+        <p role="status">Select a start and end date to load this report.</p>
+      ) : analyticsLoading ? (
         <div className="analytics-inner-loading">
           <div className="analytics-spinner" />
           <p>Aggregating and calculating metrics...</p>
@@ -487,10 +454,11 @@ function Dashboard() {
         <div className="analytics-error-card">
           <FaExclamationCircle className="error-icon" />
           <p>{analyticsError}</p>
-          <button onClick={() => fetchAnalytics(period, customDates.startDate, customDates.endDate)} className="retry-btn">Retry</button>
+          <button onClick={refreshReport} className="retry-btn">Retry</button>
         </div>
       ) : (
         <>
+          {period === 'custom' && <p>Showing {startDate} to {endDate}</p>}
           {/* Financial Health Hero Card */}
           {healthData && (
             <div className="health-score-hero-card">
@@ -634,7 +602,7 @@ function Dashboard() {
                 <span className="kpi-icon-wrapper kpi-worth"><FaWallet /></span>
               </div>
               <div className="kpi-value">{formatCurrency(analyticsData.summary.netCashFlow, currency, language)}</div>
-              <div className="kpi-bottom-text">Legacy INR estimate</div>
+              <div className="kpi-bottom-text">All recorded INR transactions</div>
             </div>
           </div>
 
@@ -661,7 +629,7 @@ function Dashboard() {
             <div className="chart-card-wrapper chart-span-2">
               <h3>Daily Spending Trend</h3>
               <div className="chart-container-inner">
-                {analyticsData.summary.totalExpense === 0 ? (
+                {analyticsData.summary.totalExpense === '0.00' ? (
                   <div className="chart-empty-state">No expense transactions recorded in this period.</div>
                 ) : (
                   <ResponsiveContainer width="100%" height={300}>
@@ -687,7 +655,7 @@ function Dashboard() {
             <div className="chart-card-wrapper">
               <h3>Cash Distribution</h3>
               <div className="chart-container-inner">
-                {analyticsData.summary.totalIncome === 0 && analyticsData.summary.totalExpense === 0 ? (
+                {analyticsData.summary.totalIncome === '0.00' && analyticsData.summary.totalExpense === '0.00' ? (
                   <div className="chart-empty-state">No data available for this range.</div>
                 ) : (
                   <ResponsiveContainer width="100%" height={300}>
@@ -743,8 +711,8 @@ function Dashboard() {
                       <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="rgba(15, 118, 110, 0.05)" />
                       <XAxis type="number" stroke="#888" fontSize={11} tickLine={false} tickFormatter={(val) => `₹${val}`} />
                       <YAxis dataKey="category" type="category" stroke="#888" fontSize={11} width={80} tickLine={false} />
-                      <Tooltip formatter={(val) => `₹${val.toLocaleString('en-IN')}`} />
-                      <Bar dataKey="amount" fill="#0f766e" radius={[0, 4, 4, 0]} />
+                      <Tooltip formatter={(val, _name, item) => formatCurrency(item.payload.amount ?? val, currency, language)} />
+                      <Bar dataKey={row => Number(row.amount)} fill="#0f766e" radius={[0, 4, 4, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 )}
@@ -755,7 +723,7 @@ function Dashboard() {
             <div className="chart-card-wrapper">
               <h3>Fixed vs Variable Expenses</h3>
               <div className="chart-container-inner">
-                {analyticsData.summary.totalExpense === 0 ? (
+                {analyticsData.summary.totalExpense === '0.00' ? (
                   <div className="chart-empty-state">No expense details.</div>
                 ) : (
                   <ResponsiveContainer width="100%" height={260}>
@@ -784,7 +752,7 @@ function Dashboard() {
             <div className="chart-card-wrapper">
               <h3>Recurring vs One-Time</h3>
               <div className="chart-container-inner">
-                {analyticsData.summary.totalExpense === 0 ? (
+                {analyticsData.summary.totalExpense === '0.00' ? (
                   <div className="chart-empty-state">No expense details.</div>
                 ) : (
                   <ResponsiveContainer width="100%" height={260}>
@@ -841,7 +809,7 @@ function Dashboard() {
 
             <RecentTransactionsWidget
               transactions={recentTx}
-              loading={recentTxLoading}
+              loading={analyticsLoading}
               error={recentTxError}
               currency={currency}
               language={language}
@@ -1041,13 +1009,14 @@ function Dashboard() {
 
             <div className="configured-budgets-list">
               <h3>Active Monthly Limits</h3>
-              {userBudgets.length === 0 ? (
+              {analyticsLoading ? <p role="status">Loading budgets…</p> :
+                budgetsError ? <p role="status">{budgetsError}</p> : userBudgets.length === 0 ? (
                 <p className="no-budgets-msg">No budgets configured yet.</p>
               ) : (
                 <div className="budgets-scroll-wrapper">
                   {userBudgets.map(b => (
                     <div key={b.id} className="configured-budget-row">
-                      <span>{b.category}: <strong>₹{b.limit.toLocaleString('en-IN')}</strong></span>
+                      <span>{b.category}: <strong>{formatCurrency(b.limit, currency, language)}</strong></span>
                       <button className="delete-budget-btn" onClick={() => deleteBudget(b.id)} aria-label={`Delete budget for ${b.category}`}>Delete</button>
                     </div>
                   ))}

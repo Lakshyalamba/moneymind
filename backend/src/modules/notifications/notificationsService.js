@@ -1,23 +1,27 @@
-import { compare, percentage, serializeAmount, sum } from '../../shared/finance/money.js';
+import { compare, percentage, serializeAmount } from '../../shared/finance/money.js';
 import { readLegacyINR } from '../../shared/finance/legacyReports.js';
 import { PrismaClient } from '@prisma/client';
+import { formatDate, monthToDate, shiftDays } from '../../shared/utils/date.js';
+import { budgetCategory, expenseTotals, reportingWhere } from '../transactions/transactionReports.js';
 import notificationRegistry from './providers/Registry.js';
 
 const prisma = new PrismaClient();
 
 export const checkAndGenerateAlerts = async (userId) => {
   const today = new Date();
-  const curMonthStr = today.toISOString().slice(0, 7);
-  const [transactions, anomalies] = await readLegacyINR(prisma, userId, db => Promise.all([
-    db.transaction.findMany({ where: { userId, date: { startsWith: curMonthStr }, kind: 'expense' } }),
-    db.transaction.findMany({ where: { userId, isAnomaly: true, legacy: false } })
+  const period = monthToDate(today);
+  const [transactions, anomalies, budgets] = await readLegacyINR(prisma, userId, db => Promise.all([
+    db.transaction.findMany({ where: { ...reportingWhere(userId, period, 'INR'), kind: 'expense' } }),
+    db.transaction.findMany({ where: { ...reportingWhere(userId, undefined, 'INR'), kind: 'expense', isAnomaly: true, legacy: false } }),
+    db.budget.findMany({ where: { userId } })
   ]));
   try {
 
     // 1. Budgets Alerts
-    const budgets = await prisma.budget.findMany({ where: { userId } });
+    const totals = expenseTotals(transactions, budgetCategory);
     for (const b of budgets) {
-      const spent = sum(transactions.filter(t => t.category.toLowerCase() === b.category.toLowerCase()).map(t => t.amount));
+      const spent = totals.get(budgetCategory(b));
+      if (!spent) continue;
       const limit = b.limit;
       if (limit.lte(0)) continue;
       const percentageUsed = percentage(spent, limit);
@@ -27,11 +31,16 @@ export const checkAndGenerateAlerts = async (userId) => {
       let message = '';
       let threshold = 0;
 
-      if (compare(spent.times(100), limit.times(100)) >= 0) {
+      const limitComparison = compare(spent, limit);
+      if (limitComparison > 0) {
         type = 'budget_exceeded';
         title = `Budget Exceeded: ${b.category}`;
         message = `You spent ₹${serializeAmount(spent, 'INR')} exceeding your budget limit of ₹${serializeAmount(limit, 'INR')}.`;
         threshold = 100;
+      } else if (limitComparison === 0) {
+        title = `Budget Limit Reached: ${b.category}`;
+        message = `You reached your ₹${serializeAmount(limit, 'INR')} budget limit for ${b.category}.`;
+        threshold = 'reached';
       } else if (compare(spent.times(100), limit.times(90)) >= 0) {
         title = `High Alert: ${b.category} Budget`;
         message = `You have used ${percentageUsed}% of your ₹${serializeAmount(limit, 'INR')} budget limit.`;
@@ -46,7 +55,7 @@ export const checkAndGenerateAlerts = async (userId) => {
         threshold = 50;
       }
 
-      if (threshold > 0) {
+      if (threshold) {
         const refId = `budget-${b.id}-${threshold}`;
         await notificationRegistry.dispatch({
           userId,
@@ -59,10 +68,8 @@ export const checkAndGenerateAlerts = async (userId) => {
     }
 
     // 2. Upcoming Recurring & Subscription Alerts
-    const threeDaysLater = new Date();
-    threeDaysLater.setDate(today.getDate() + 3);
-    const threeDaysLaterStr = `${threeDaysLater.getFullYear()}-${String(threeDaysLater.getMonth() + 1).padStart(2, '0')}-${String(threeDaysLater.getDate()).padStart(2, '0')}`;
-    const todayStr = today.toISOString().slice(0, 10);
+    const threeDaysLaterStr = formatDate(shiftDays(today, 3));
+    const todayStr = formatDate(today);
 
     const recurring = await prisma.recurringTransaction.findMany({
       where: {
@@ -90,26 +97,26 @@ export const checkAndGenerateAlerts = async (userId) => {
     // 3. Goal Milestones
     const goals = await prisma.goal.findMany({ where: { userId } });
     for (const g of goals) {
-      const target = parseFloat(g.targetAmount);
-      const current = parseFloat(g.currentAmount);
-      if (target <= 0) continue;
-      const progress = (current / target) * 100;
+      const target = g.targetAmount;
+      const current = g.currentAmount;
+      if (target.lte(0)) continue;
+      const progress = percentage(current, target);
 
       let title = '';
       let message = '';
       let milestone = 0;
 
-      if (progress >= 100) {
+      if (compare(current.times(100), target.times(100)) >= 0) {
         title = `Goal Achieved: ${g.title}`;
-        message = `Congratulations! You have reached 100% of your ₹${target.toLocaleString('en-IN')} target for ${g.title}!`;
+        message = `Congratulations! You have reached 100% of your ₹${serializeAmount(target, 'INR')} target for ${g.title}!`;
         milestone = 100;
-      } else if (progress >= 90) {
+      } else if (compare(current.times(100), target.times(90)) >= 0) {
         title = `Almost There: ${g.title}`;
-        message = `You have reached ${progress.toFixed(0)}% of your ₹${target.toLocaleString('en-IN')} target for ${g.title}.`;
+        message = `You have reached ${progress}% of your ₹${serializeAmount(target, 'INR')} target for ${g.title}.`;
         milestone = 90;
-      } else if (progress >= 50) {
+      } else if (compare(current.times(100), target.times(50)) >= 0) {
         title = `Halfway Milestone: ${g.title}`;
-        message = `You have reached ${progress.toFixed(0)}% of your ₹${target.toLocaleString('en-IN')} target for ${g.title}.`;
+        message = `You have reached ${progress}% of your ₹${serializeAmount(target, 'INR')} target for ${g.title}.`;
         milestone = 50;
       }
 
@@ -132,7 +139,7 @@ export const checkAndGenerateAlerts = async (userId) => {
         userId,
         type: 'unusual_spending',
         title: 'Unusual Spending Detected',
-        message: `Unusual spend of ₹${parseFloat(tx.amount).toLocaleString('en-IN')} in category ${tx.category} on ${tx.date}. ${tx.anomalyReason}`,
+        message: `Unusual spend of ₹${serializeAmount(tx.amount, 'INR')} in category ${tx.category} on ${formatDate(tx.financialDate)}. ${tx.anomalyReason}`,
         refId
       });
     }

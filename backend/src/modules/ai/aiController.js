@@ -16,11 +16,7 @@ export async function chatWithAI(req, res) {
         res.json({
             success: true,
             message: aiResponse,
-            context: {
-                income: financialContext.currentMonth.income,
-                expenses: financialContext.currentMonth.expenses,
-                savings: financialContext.currentMonth.savings
-            }
+            context: { ...financialContext.currentMonth, reporting: financialContext.reporting }
         });
 
     } catch (error) {

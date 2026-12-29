@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { PrismaClient } from '@prisma/client';
+import { waitForServer } from './fixtures/serverReady.mjs';
 import { googleConfiguration, googleIdentity } from '../modules/auth/googleProvider.js';
 
 const origin = 'https://oauth.fixture.invalid';
@@ -44,10 +44,16 @@ function request(socketPath, path, options = {}) {
       res.setEncoding('utf8');
       let raw = '';
       res.on('data', chunk => { raw += chunk; });
-      res.on('end', () => resolve({
-        status: res.statusCode, headers: res.headers,
-        body: String(res.headers['content-type']).includes('application/json') ? JSON.parse(raw) : null
-      }));
+      res.on('end', () => {
+        try {
+          resolve({
+            status: res.statusCode, headers: res.headers,
+            body: String(res.headers['content-type']).includes('application/json') ? JSON.parse(raw) : null
+          });
+        } catch {
+          reject(new Error('OAuth fixture response was not valid JSON'));
+        }
+      });
     });
     req.on('error', reject);
     req.setTimeout(4000, () => req.destroy(new Error('OAuth test request timed out')));
@@ -59,9 +65,34 @@ const cookies = response => (response.headers['set-cookie'] ?? [])
   .filter(value => !value.split(';')[0].endsWith('=')).map(value => value.split(';')[0]).join('; ');
 const joinCookies = (...parts) => parts.filter(Boolean).join('; ');
 
+
+// Keep assertions strict while preventing TAP from printing cookies, secrets or response bodies.
+const safeValue = value => value == null || typeof value === 'boolean' || Number.isSafeInteger(value)
+  ? String(value) : '[redacted]';
+const browserAssert = Object.fromEntries(['equal', 'ok', 'match', 'deepEqual'].map(method => [
+  method, function check(...args) {
+    try {
+      assert[method](...args);
+    } catch (error) {
+      const failure = new Error(`OAuth assertion ${method}: expected ${safeValue(error.expected)}, actual ${safeValue(error.actual)}`);
+      failure.code = 'ERR_ASSERTION';
+      Error.captureStackTrace(failure, check);
+      throw failure;
+    }
+  }
+]));
+
 test('Google flow uses actual routes, persistent state and a controlled provider', {
   skip: !process.env.DATABASE_URL, timeout: 30000
 }, async t => {
+  const assert = browserAssert;
+  const started = performance.now();
+  const elapsed = () => Math.round(performance.now() - started);
+  const calls = [];
+  let phase = 'creating-fixture';
+  let inFlight = 0;
+  let peak = 0;
+  let serverError = false;
   const prisma = new PrismaClient();
   const scratch = await mkdtemp('/tmp/mm-google-');
   const socket = join(scratch, 'api.sock');
@@ -84,23 +115,41 @@ test('Google flow uses actual routes, persistent state and a controlled provider
       GOOGLE_CLIENT_SECRET: clientSecret, MONEYMIND_GOOGLE_MOCK_FILE: fixtureFile
     }
   });
+  phase = 'waiting-for-socket';
+  server.on('error', () => { serverError = true; });
   server.stdout.on('data', chunk => logs.push(chunk.toString()));
   server.stderr.on('data', chunk => logs.push(chunk.toString()));
   t.after(async () => {
-    if (server.exitCode === null && server.signalCode === null) {
+    t.diagnostic(`oauth fixture phase=${phase} elapsed_ms=${elapsed()} peak_http=${peak} child_exit=${server.exitCode ?? 'none'} spawn_error=${serverError}`);
+    for (const call of calls) t.diagnostic(`oauth http ${call}`);
+    if (server.pid && server.exitCode === null && server.signalCode === null) {
       await new Promise(resolve => { server.once('exit', resolve); server.kill(); });
     }
     await prisma.user.deleteMany({ where: { email: { in: [...emails] } } });
     await prisma.$disconnect();
     await rm(scratch, { recursive: true, force: true });
+    t.diagnostic(`oauth fixture cleanup=complete users=${emails.size} elapsed_ms=${elapsed()}`);
     assert.ok(secrets.every(secret => !logs.join('').includes(secret)), 'Provider credentials must never enter logs');
   });
-  for (let tries = 0; !(await stat(socket).then(() => true, () => false)); tries++) {
-    if (tries > 100 || server.exitCode !== null) throw new Error('OAuth fixture API failed to start');
-    await delay(25);
-  }
+  await waitForServer(server, socket, t.signal);
 
-  const call = (path, opts) => request(socket, path, opts);
+  phase = 'running';
+  t.diagnostic(`oauth fixture socket_ready_ms=${elapsed()}`);
+  const call = async (path, opts) => {
+    const begin = performance.now();
+    const pathname = path.split('?')[0];
+    let status = 'error';
+    peak = Math.max(peak, ++inFlight);
+    try {
+      const reply = await request(socket, path, opts);
+      status = reply.status;
+      return reply;
+    } finally {
+      inFlight--;
+      calls.push(`${opts?.method === 'POST' ? 'POST' : 'GET'} ${pathname} status=${status} duration_ms=${Math.round(performance.now() - begin)}`);
+      if (calls.length > 16) calls.shift();
+    }
+  };
   const newEmail = () => {
     const email = 'google-' + randomUUID() + '@fixture.invalid';
     emails.add(email);

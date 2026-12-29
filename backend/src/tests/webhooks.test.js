@@ -10,6 +10,7 @@ import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PrismaClient } from '@prisma/client';
+import { waitForServer } from './fixtures/serverReady.mjs';
 import { validateDestination, parseDestination, publicAddress } from '../modules/webhooks/destination.js';
 import { deliverWebhook } from '../modules/webhooks/webhookTransport.js';
 import { createWebhookService, signPayload } from '../modules/webhooks/webhookService.js';
@@ -219,7 +220,7 @@ test('Webhook Pipeline - CRUD operations, legacy rotation, tenant routes and rea
   const attempts = join(temp, 'outbound');
   const emails = [];
   const server = spawn(process.execPath, ['--import', './src/tests/fixtures/webhookNetworkMock.mjs', '--import', './src/tests/fixtures/coverageOnExit.mjs', 'src/bootstrap.js'], {
-    cwd: backend, stdio: 'ignore',
+    cwd: backend, stdio: ['ignore', 'pipe', 'ignore'],
     env: {
       PATH: process.env.PATH,
       ...(process.env.NODE_V8_COVERAGE && { NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE }), NODE_ENV: 'production', FRONTEND_URL: 'https://app.fixture.invalid',
@@ -229,17 +230,14 @@ test('Webhook Pipeline - CRUD operations, legacy rotation, tenant routes and rea
     }
   });
   t.after(async () => {
-    if (server.exitCode === null && server.signalCode === null) {
+    if (server.pid && server.exitCode === null && server.signalCode === null) {
       await new Promise(resolve => { server.once('exit', resolve); server.kill(); });
     }
     await prisma.user.deleteMany({ where: { email: { in: emails } } });
     await prisma.$disconnect();
     await rm(temp, { recursive: true, force: true });
   });
-  for (let tries = 0; !(await stat(socket).then(() => true, () => false)); tries++) {
-    if (tries > 100 || server.exitCode !== null) throw new Error('Webhook fixture API failed to start');
-    await delay(25);
-  }
+  await waitForServer(server, socket, t.signal);
 
   const call = (path, opts) => request(socket, path, opts);
   async function signup() {

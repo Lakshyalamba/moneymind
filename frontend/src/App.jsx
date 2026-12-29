@@ -21,6 +21,7 @@ const NotificationsPage = lazy(() => import('./features/notifications/Notificati
 function AppContent() {
   const location = useLocation();
   const session = useSyncExternalStore(browserAuth.subscribe, browserAuth.getSnapshot);
+  const sessionGeneration = useSyncExternalStore(browserAuth.subscribe, browserAuth.getGeneration);
 
   const hideFloatingChat = ['/', '/login', '/signup', '/chat', '/dashboard'].includes(location.pathname);
 
@@ -31,7 +32,7 @@ function AppContent() {
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
-          <Route element={<AppLayout />}>
+          <Route element={<AppLayout key={sessionGeneration} />}>
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/add-transaction" element={<AddTransaction />} />
             <Route path="/transactions" element={<Transactions />} />
@@ -44,7 +45,7 @@ function AppContent() {
           </Route>
         </Routes>
       </Suspense>
-      {session === 'authenticated' && !hideFloatingChat && <AIFloatingWidget />}
+      {session === 'authenticated' && !hideFloatingChat && <AIFloatingWidget key={sessionGeneration} />}
     </div>
   );
 }

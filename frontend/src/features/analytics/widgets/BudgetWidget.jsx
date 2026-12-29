@@ -45,7 +45,7 @@ export function BudgetWidget({ userBudgets, loading, error, onManageBudgets, cur
               </div>
               <div className="budget-progress-outer">
                 <div 
-                  className={`budget-progress-fill ${b.percentageUsed > 100 ? 'budget-over' : b.percentageUsed > 85 ? 'budget-warning' : ''}`}
+                  className={`budget-progress-fill ${b.exceeded ? 'budget-over' : b.percentageUsed > 85 ? 'budget-warning' : ''}`}
                   style={{ width: `${Math.min(100, b.percentageUsed || 0)}%` }}
                 />
               </div>
@@ -54,7 +54,7 @@ export function BudgetWidget({ userBudgets, loading, error, onManageBudgets, cur
                 <span>{(b.percentageUsed || 0).toFixed(0)}% utilized</span>
                 {b.hasData ? (
                   <span style={{ 
-                    color: b.projectedSpending > b.limit ? '#ef4444' : '#10b981', 
+                    color: b.forecastExceedsLimit ? '#ef4444' : '#10b981',
                     fontWeight: '600' 
                   }}>
                     Proj: {formatCurrency(b.projectedSpending, currency, language)}

@@ -16,7 +16,7 @@ test('budget thresholds and duplicate notification prevention use the production
     const date = new Date().toISOString().slice(0, 10);
     const expected = {};
     for (const [category, amount, threshold] of [
-      ['under', 45, 0], ['half', 50, 50], ['warning', 75, 75], ['high', 90, 90], ['over', 100, 100]
+      ['under', 45, 0], ['half', 50, 50], ['warning', 75, 75], ['high', 90, 90], ['reached', 100, 'reached'], ['over', 101, 100]
     ]) {
       const budget = await prisma.budget.create({ data: { userId: user.id, category, limit: 100 } });
       await prisma.transaction.create({ data: { userId: user.id, category, amount, type: 'expense', date, currency: 'INR', kind: 'expense', financialDate: new Date(date) } });

@@ -5,8 +5,9 @@ import { dispatchEvent } from '../../webhooks/webhookService.js';
 const prisma = new PrismaClient();
 
 export class InAppProvider extends NotificationProvider {
-  constructor() {
+  constructor(emitWebhook = dispatchEvent) {
     super('in-app');
+    this.emitWebhook = emitWebhook;
   }
 
   async send({ userId, type, title, message, refId }) {
@@ -40,11 +41,11 @@ export class InAppProvider extends NotificationProvider {
 
       // Dispatch Webhooks on specific new notifications
       if (type === 'budget_exceeded') {
-        void dispatchEvent(userId, 'budget.exceeded');
+        void this.emitWebhook(userId, 'budget.exceeded');
       } else if (type === 'goal_milestone' && refId && refId.endsWith('-100')) {
-        void dispatchEvent(userId, 'goal.completed');
+        void this.emitWebhook(userId, 'goal.completed');
       } else if (type === 'upcoming_subscription') {
-        void dispatchEvent(userId, 'subscription.upcoming');
+        void this.emitWebhook(userId, 'subscription.upcoming');
       }
 
       return true;

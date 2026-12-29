@@ -10,7 +10,8 @@
  * @returns {string} The formatted currency string
  */
 export const formatCurrency = (value, currencyCode = 'INR', language = 'en') => {
-  const num = Number(value || 0);
+  const amount = value ?? 0;
+  const exact = typeof amount === 'string';
   const code = (currencyCode || 'INR').toUpperCase();
   
   // Determine standard locale mapping for target currency and language
@@ -27,13 +28,13 @@ export const formatCurrency = (value, currencyCode = 'INR', language = 'en') => 
     return new Intl.NumberFormat(locale, {
       style: 'currency',
       currency: code,
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 2
-    }).format(num);
+      minimumFractionDigits: exact && code !== 'JPY' ? 2 : 0,
+      maximumFractionDigits: code === 'JPY' ? 0 : 2
+    }).format(amount);
   } catch (err) {
     console.error(`Error formatting currency (${code}, ${locale}):`, err.message);
     // Generic fallback
-    return `${code} ${num.toFixed(2)}`;
+    return `${code} ${amount}`;
   }
 };
 
@@ -53,7 +54,8 @@ export const formatDate = (dateVal, language = 'en') => {
     return d.toLocaleDateString(locale, {
       year: 'numeric',
       month: 'long',
-      day: 'numeric'
+      day: 'numeric',
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(dateVal) && { timeZone: 'UTC' })
     });
   } catch (err) {
     return d.toDateString();

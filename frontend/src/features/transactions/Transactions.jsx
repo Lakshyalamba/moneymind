@@ -2,14 +2,15 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FaEdit, FaTrash, FaSearch, FaTimes, FaChevronLeft, FaChevronRight, FaExclamationTriangle } from 'react-icons/fa';
 import { apiRequest, API_BASE_URL } from '../../utils/auth';
+import { useLatestRequest } from '../../utils/useLatestRequest';
 import '../../styles/transactions.css';
 import { formatTransactionMoney, transactionCurrencies } from '../../utils/transactionMoney';
 
 function Transactions() {
   const navigate = useNavigate();
-  const [transactions, setTransactions] = useState([]);
-  const [summary, setSummary] = useState(null);
-  const [summaryError, setSummaryError] = useState('');
+  const [report, setReport] = useState(null);
+  const [revision, setRevision] = useState(0);
+  const { start, cancel } = useLatestRequest();
   const [dates, setDates] = useState({ from: '', to: '' });
   const [range, setRange] = useState(null);
   const [error, setError] = useState('');
@@ -29,48 +30,61 @@ function Transactions() {
   const [sortBy, setSortBy] = useState('date');
   const [sortOrder, setSortOrder] = useState('desc');
   const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const limit = 8;
+  const listQuery = new URLSearchParams({
+    page: currentPage,
+    limit: 8,
+    search,
+    filter,
+    ...(review && { review: 'true' }),
+    sortBy,
+    sortOrder
+  }).toString();
+  const rangeQuery = range ? '?' + new URLSearchParams(range) : '';
+  const active = report?.listQuery === listQuery && report.rangeQuery === rangeQuery &&
+    report.revision === revision ? report : null;
+  const transactions = active?.transactions ?? [];
+  const summary = active?.summary;
+  const summaryError = active?.summaryError;
+  const totalPages = active?.totalPages ?? 1;
+  const refresh = () => setRevision(value => value + 1);
 
   useEffect(() => {
-    fetchTransactions();
-  }, [search, filter, review, sortBy, sortOrder, currentPage, range]);
-
-  const fetchTransactions = async () => {
-    try {
-      const params = new URLSearchParams({
-        page: currentPage,
-        limit,
-        search,
-        filter,
-        ...(review && { review: 'true' }),
-        sortBy,
-        sortOrder
-      });
-
-      const [response, totals] = await Promise.all([
-        apiRequest(`${API_BASE_URL}/api/transactions?${params}`),
-        apiRequest(`${API_BASE_URL}/api/transactions/summary${range ? '?' + new URLSearchParams(range) : ''}`)
-      ]);
-      const report = await totals.json();
-      setSummary(totals.ok ? report : null);
-      setSummaryError(totals.ok ? '' : report.error || 'Transaction totals unavailable.');
-
-
-      if (response.ok) {
-        const data = await response.json();
-        setTransactions(data.transactions || []);
-        setTotalPages(data.totalPages);
-      } else if (response.status === 401) {
-        navigate('/login');
-      } else {
-        setTransactions([]);
+    const { signal, isCurrent } = start();
+    async function load() {
+      try {
+        const [response, totals] = await Promise.all([
+          apiRequest(`${API_BASE_URL}/api/transactions?${listQuery}`, { signal }),
+          apiRequest(`${API_BASE_URL}/api/transactions/summary${rangeQuery}`, { signal })
+        ]);
+        const [summaryBody, list] = await Promise.all([
+          totals.json().catch(() => null),
+          response.ok ? response.json() : null
+        ]);
+        if (!isCurrent()) return;
+        if (response.status === 401) {
+          navigate('/login');
+          return;
+        }
+        setReport({
+          listQuery, rangeQuery, revision,
+          summary: totals.ok ? summaryBody : null,
+          summaryError: totals.ok && summaryBody ? '' : summaryBody?.error || 'Transaction totals unavailable.',
+          transactions: list?.transactions ?? [],
+          totalPages: list?.totalPages ?? 1,
+          listError: response.ok ? '' : 'Unable to load transactions.'
+        });
+      } catch (error) {
+        if (!isCurrent() || error.name === 'AbortError') return;
+        setReport({
+          listQuery, rangeQuery, revision,
+          summaryError: 'Transaction totals unavailable.',
+          listError: 'Unable to load transactions.'
+        });
       }
-    } catch (error) {
-      console.error('Error fetching transactions:', error);
-      navigate('/login');
     }
-  };
+    void load();
+    return cancel;
+  }, [listQuery, rangeQuery, revision, navigate, start, cancel]);
 
   const handleEdit = (transaction) => {
     setError('');
@@ -93,7 +107,7 @@ function Transactions() {
           method: 'DELETE'
         });
         if (response.ok) {
-          fetchTransactions();
+          refresh();
         }
       } catch (error) {
         console.error('Error deleting transaction:', error);
@@ -110,7 +124,7 @@ function Transactions() {
         body: JSON.stringify(reconciling ? { currency: confirmedCurrency } : formData)
       });
       if (response.ok) {
-        fetchTransactions();
+        refresh();
         setShowEditModal(false);
         setEditingTransaction(null);
       } else {
@@ -155,6 +169,7 @@ function Transactions() {
           <button type="button" onClick={() => { setDates({ from: '', to: '' }); setRange(null); }}>All time</button>
         </form>
         {summary ? <>
+          {range && <p>Showing {range.from} to {range.to}</p>}
           {!summary.complete && <p role="status">{summary.excludedCount} transactions need review. Totals include confirmed amounts only.</p>}
           {summary.totals.map(row => (
             <p key={row.currency}>Income {formatTransactionMoney(row.income, row.currency)} · Expenses {formatTransactionMoney(row.expenses, row.currency)} · Net cash flow {formatTransactionMoney(row.netCashFlow, row.currency)}</p>
@@ -252,7 +267,7 @@ function Transactions() {
               ))}
               {transactions.length === 0 && (
                 <div className="tx-empty">
-                  <p>No transactions found</p>
+                  <p>{active ? active.listError || 'No transactions found' : 'Loading transactions…'}</p>
                   {hasActiveFilters && <button onClick={clearFilters} className="tx-clear-btn">Clear filters</button>}
                 </div>
               )}

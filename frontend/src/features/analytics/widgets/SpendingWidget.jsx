@@ -33,8 +33,8 @@ export function SpendingWidget({ categoryBreakdown, loading, error, currency, la
               <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="rgba(15, 118, 110, 0.05)" />
               <XAxis type="number" stroke="#888" fontSize={11} tickLine={false} tickFormatter={(val) => `${val}`} />
               <YAxis dataKey="category" type="category" stroke="#888" fontSize={11} width={80} tickLine={false} />
-              <Tooltip formatter={(val) => formatCurrency(val, currency, language)} />
-              <Bar dataKey="amount" fill="#0f766e" radius={[0, 4, 4, 0]} />
+              <Tooltip formatter={(val, _name, item) => formatCurrency(item.payload.amount ?? val, currency, language)} />
+              <Bar dataKey={row => Number(row.amount)} fill="#0f766e" radius={[0, 4, 4, 0]} />
             </BarChart>
           </ResponsiveContainer>
         )}
