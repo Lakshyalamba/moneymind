@@ -96,6 +96,8 @@ Implementation and verification use the [account ledger contract](docs/engineeri
 - **Tests and acceptance.** Verify month-end, leap-year, ending/cancellation boundaries and backlog processing. Concurrent attempts for one occurrence produce exactly one posting and a consistent next date.
 - **Migration, rollback and PRs.** Add occurrence lineage and quarantine ambiguous historic matches. One PR for recurrence policy and schema, one for processor switching. Pause processing to roll back while retaining occurrence identities.
 
+The [recurring engine](docs/engineering/RECURRING_ENGINE.md) and [invariants](docs/engineering/RECURRENCE_INVARIANTS.md) define owner-triggered processing and the future worker handoff. Independent P1.3 acceptance passed. P1.4 requires separate approval.
+
 ### P1.4 — Staged import and reconciliation
 
 - **Objective and files.** Make preview and confirmation reliable in M/transactions/adapters, transaction routes/services, schema and F/features/transactions.

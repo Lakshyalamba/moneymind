@@ -90,6 +90,10 @@ The local advisor distinguishes no activity, positive, balanced and negative rec
 
 The [account ledger](ACCOUNT_LEDGER.md) preserves canonical cash-flow semantics for assigned and unassigned income and expenses. Opening positions, internal transfer pairs and their reversals affect account balances only. An audited income or expense reversal retires the original from financial calculations while preserving the original transaction and posting status in history and exports.
 
+## P1.3 recurring financial activity
+
+Each committed [recurring occurrence](RECURRING_ENGINE.md) contributes one dated canonical income or expense. Future and unresolved schedules have no effect on actuals, and audited reversals retain the original posting while removing it from cash flow.
+
 ## Verified baseline findings
 
 These references refer to foundation commit `a96c04023ff02998a8a79a9e904cc500eda4f8e9`.

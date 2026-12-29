@@ -1,0 +1,17 @@
+# Recurrence invariants
+
+## Identity and atomic writes
+
+The PostgreSQL primary key of a recurring occurrence is `(scheduleId, dueDate)`. Each committed occurrence references one canonical transaction, one account journal event and a processing timestamp. Both references are unique. Composite foreign keys bind them to the occurrence owner and denomination as applicable. The deferred constraint rejects incomplete reservations and requires the account, kind and financial date on the linked posting to agree at commit. A completed occurrence cannot be updated or deleted. The original ledger guards keep the linked canonical transaction and journal event immutable, with corrections represented by compensating ledger events.
+
+The processor takes the request reservation, then the owner-scoped schedule row lock, then the account lock using the existing ledger lock helper. The schedule pins the cutoff and cursor for each invocation and does not wait on a second account. Reservation, financial transaction, journal event, occurrence completion, schedule advancement and request response share one PostgreSQL transaction. No nested transaction commits them independently. Every subsequent reader sees either all committed state or none. A unique occurrence already present is recognized and never reposted. The transaction-created webhook is dispatched only after commit, once per newly returned occurrence in that execution. There is no exactly-once external delivery promise.
+
+## Concurrency, bounds and failure
+
+A public invocation processes exactly one schedule and defaults to three occurrences with a maximum of five. Multiple missed dates advance in ascending order with their original financial dates. The persisted next due date and returned backlog flag support an explicit subsequent batch. A long-inactive verified schedule follows the same bounded policy. An unresolved legacy schedule has no eligible backlog at all. Calendar exhaustion beyond the supported year range ends the schedule. Forecasting derives the first future occurrence without iterating through the missed dates or changing the stored cursor.
+
+Two callers serialize at the schedule row. Identical request keys share an immutable persisted outcome even when a successful response was lost. Different keys can process successive bounded batches. The service retries recognized serialization or deadlock failures at most three times. Edit, pause and end compare under the same schedule lock; account archive and posting serialize on the account lock. The existing ledger's order applies across multi-account operations.
+
+An archived account, incompatible denomination, invalid effective date, stale revision or unresolved lifecycle state returns a structured error. Retryable transaction failures remain distinguishable from changes an owner must make. A failed batch rolls back its reservation and all financial effects and leaves the cursor unchanged. No durable queue or failure record is mistaken for a financial occurrence. Resubmission with the same key is safe. The browser never automatically replays an unsafe mutation under a replacement identity.
+
+The database enforces structural ownership, denomination, shape, link uniqueness, immutable evidence and outcome completion. The application posting service and its locks enforce deterministic recurrence, UTC cutoff, archive and pause policy, versioning, bounded catch-up and authorization. A runtime credential with SQL access remains trusted to use those application transactions.

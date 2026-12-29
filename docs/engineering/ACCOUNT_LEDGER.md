@@ -44,6 +44,10 @@ Both `/api` and `/api/v1` expose these routes. Browser cookie requests use the v
 | `POST /transactions`, `POST /transactions/{id}/assignment` | Existing transaction creation with optional `accountId` and explicit assignment |
 | `POST /account-postings/{id}/reverse` | Full, reasoned correction of an income or expense posting |
 
+## Scheduled postings
+
+The [recurring engine](RECURRING_ENGINE.md) calls the shared transaction and account journal writer inside its own occurrence transaction. A committed occurrence links the canonical transaction and ledger event. Future dates remain projections until processed.
+
 ## Migration and deployment
 
 Migration `5_account_ledger` is additive. It introduces account, event and idempotency tables, a signed movement view, and constraints, triggers and indexes. Existing financial history stays in place. It also introduces a composite key on the existing Transaction table to enforce owner consistency on its posting link. Fresh and upgraded databases undergo Prisma drift checks and explicit catalog checks for SQL objects Prisma does not model.

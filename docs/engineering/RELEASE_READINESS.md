@@ -154,3 +154,15 @@ Production retains the existing migration guard. Actual target schema and histor
 **P1.2 passed. P1.3 is ready for isolated development after separate authorization.** The independent review verified the exact transfer, historical balances, journal and transaction consistency, idempotency, rollback, owner isolation and recovery. Future-dated account assignment now uses the same posting-date guard as a direct posting. See the [verification record](PROGRESS.md#independent-p12-acceptance).
 
 Production release remains blocked by the existing CodeQL CSRF gate, historical credential containment, target migration adoption, runtime grant and backup evidence, and hosted infrastructure verification. The migration command still refuses access before connecting. P1.2 is a local checkpoint awaiting push approval.
+
+## P1.3 local verification gate
+
+**Recurring financial processing passed local implementation verification.** Both disposable PostgreSQL versions and the controlled browser suites covered atomic processing, concurrent attempts, failure rollback, dated catch-up, legacy activation, subscription actuals, and replay after restore. See the [verification record](PROGRESS.md#p13-recurring-engine-verification).
+
+Owner-triggered processing is the current entrypoint. Always-on processing and durable external delivery require P2. The existing CodeQL CSRF gate, historical credential containment, production migration adoption and grants, backup evidence and hosted verification remain open. Production migrations still refuse before datasource access. P1.3 awaits independent acceptance and commit approval. P1.4 requires separate approval.
+
+## Independent P1.3 acceptance
+
+**P1.3 passed independent local acceptance. P1.4 is ready for isolated development after separate authorization.** The subscription projection fix preserves authoritative spending and keeps old backlog out of the future-bill totals. Independent verification covered the multi-batch financial outcome, full rollback, immutable occurrence evidence, owner isolation, date rules and recovery. See the [independent verification record](PROGRESS.md#independent-p13-acceptance).
+
+The local checkpoint awaits push approval. The current processor remains owner-triggered. Production retains the open CodeQL CSRF gate, historical credential containment, target migration adoption, runtime grants, backup evidence and hosted infrastructure verification. The production migration command still refuses before database access.

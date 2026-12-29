@@ -34,6 +34,8 @@ The browser auth lifecycle binds the React generation to an opaque tag verified 
 The P1.2 account journal stores append-only asset activity and projects two movements from each transfer fact. Canonical income and expense still use the transaction table, with audited reversals excluded from reports. PostgreSQL owns transfer integrity, request keys and exact account balances. See the [account ledger](ACCOUNT_LEDGER.md) and [transfer invariants](TRANSFER_INVARIANTS.md).
 
 
+Typed recurring schedules commit bounded occurrence batches through the shared ledger writer and a persistent request receipt. The owner-triggered API is the current entrypoint. A trusted P2 worker can reuse the same processing service. See the [recurring engine](RECURRING_ENGINE.md) and [invariants](RECURRENCE_INVARIANTS.md).
+
 ## Target
 
 ```mermaid

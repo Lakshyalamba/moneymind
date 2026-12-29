@@ -14,7 +14,8 @@
 | Independent P0 review | Conditional local pass. Production blocked |
 | P1.1 Financial transaction core | Implemented and verified locally. Production release remains blocked |
 | P1.1-R3 Cross-tab owner isolation | Independent local acceptance passed. P1.2 requires separate approval |
-| P1.2 Multi-account asset ledger | Independent local acceptance passed. Push and P1.3 await approval |
+| P1.2 Multi-account asset ledger | Independently accepted and published on the ledger feature branch |
+| P1.3 Reliable recurring transactions | Independent local acceptance passed. Push and P1.4 await approval |
 | P2 Production delivery and verification | Pending |
 | P3 Read-only financial copilot | Pending |
 | P4 Predictive financial intelligence | Pending |
@@ -317,3 +318,45 @@ R1 reporting still agreed on INR 100.00 income, INR 40.00 expenses and INR 60.00
 The initial expanded ledger regression failed on the future-date assignment path. A later PostgreSQL 18.6 run used the wrong SQLSTATE expectation for its RESTRICT violation, which also interrupted the permission fixture before it could reverse its temporary movement. PostgreSQL versions report the RESTRICT violation with different integrity SQLSTATEs. The final test checks either valid violation and uses separate fixture accounts. The first combined browser run attempted to use the original dashboard period control before it rendered. The fixture now waits for the control, and the full run passed without relaxing assertions.
 
 P1.2 passed independent local acceptance. P1.3 is ready for isolated development after separate approval. P2 retains bounded aggregate and shared rate-limit work. P6 retains improved pending and retry feedback. See the [release decision](RELEASE_READINESS.md#independent-p12-acceptance).
+
+## P1.3 recurring engine verification
+
+Started from the clean accepted P1.2 checkpoint at `f833732946004ef4dcdb395236981e8f7ca46898`, with 104 backend integration tests, 35 frontend tests, 83.98% backend application lines and 80.21% frontend lines. The verified GitHub repository received only the accepted P1.2 history on `feat/moneymind-account-ledger`. The local `feat/moneymind-recurring-engine` branch starts at that exact commit.
+
+The [implementation contract](RECURRING_ENGINE.md) records the focused audit, architecture, effective dates, scheduling policy, subscription totals, legacy resolution and API. The [invariants](RECURRENCE_INVARIANTS.md) explain the occurrence key, lock order, rollback, processing bound and P2 handoff. PostgreSQL regressions exercise actual services at each fault boundary, including after occurrence reservation, transaction creation, journal creation and before cursor advancement. All financial state and the receipt rolled back together. Two distinct processors and repeated identical keys produced one occurrence per scheduled date, including after losing a response and restarting the API. Archive and edits competed against posting with consistent outcomes.
+
+| Verification | Measured result |
+| --- | --- |
+| PostgreSQL 16.15 | 111 integration cases passed, zero failures or skips. Application coverage was 87.15% lines, 84.36% branches and 86.27% functions. |
+| PostgreSQL 18.6 | 111 integration cases passed, zero failures or skips. Application coverage was 87.15% lines, 84.32% branches and 86.27% functions. |
+| Migration and restore | Both versions passed fresh deploy, upgrade from the six-migration checkpoint, drift and catalog checks and restricted-role backup/restore. The original 19 fixtures and exact totals, prior ledger and reversal evidence, auth and OAuth data, encrypted webhook configuration and original recurring records were preserved. Replaying restored recurrence state left two dated postings and the same account balance. |
+| Backend | Build, Prisma validation, merchant-rule validation and lint passed. Database-free tests passed 63 with 13 database skips. Lint reported 20 warnings and zero errors. |
+| Frontend and browser | 35 frontend tests passed with no failures or skips. Coverage was 80.21% lines, 77.21% branches and 66.67% functions. Four calculator tests, the production build and SPA checks passed. Lint reported seven warnings. Five controlled Chrome scenarios passed, including recurring creation, pause/resume, history, separated subscription totals and a pending processing request blocked on owner switch. |
+| API, dependencies and source gates | Both OpenAPI documents served all 13 recurrence methods. Both npm audits and Gitleaks found zero issues. CodeQL reported 40 warnings and the existing CSRF error. It added no rule/path findings against the accepted checkpoint. Five previous rate-limit findings dropped from the scan after the route refactor, which does not change the shared production throttling policy. |
+| Production migration and Git | Release migration still exits 1 before datasource access. All six accepted migrations and CI/security gates retain their bytes. Diff checks passed and the index is empty. |
+
+The first migration and candidate runs passed at their respective scope. The final runs added typed recurrence to analytics and independently verified that future schedules do not change actuals, posting contributes once, and both API prefixes remain guarded. R1 reporting still produced INR 100.00 income, INR 40.00 expenses and INR 60.00 net cash flow for the aligned fixture. P1.2 and R2/R3 regressions passed.
+
+P1.3 stays local and uncommitted pending independent acceptance and explicit commit approval. P1.4 requires separate approval. Production release remains blocked.
+
+## Independent P1.3 acceptance
+
+The review started on `feat/moneymind-recurring-engine` at `f833732946004ef4dcdb395236981e8f7ca46898` with 22 modified files, 13 new files, 1,801 insertions, 1,242 deletions and an empty index. A read-only GitHub ref check confirmed that the accepted ledger checkpoint was published. The six checkpoint migration files and the reviewed seventh migration retained their exact bytes.
+
+A subscription outlook backed by real PostgreSQL reproduced an understated EUR next-future-bills total of EUR 121.20 instead of EUR 131.32. The query had required the current cursor to be future-dated. That dropped active schedules with arrears even when a later bill remained due. The corrected forecast derives the first future occurrence from the UTC cutoff and calendar anchor without iterating the backlog, advancing the cursor, creating a posting, or including dates past the schedule end. Recorded spending and monthly estimates retain their existing formulas. The new tests cover all four frequency equivalents, paused and terminal coverage, per-currency totals, JPY half-even rounding, leap-day projections and year-range boundaries.
+
+Independent disposable tests recorded ten EUR daily occurrences in batches of three, five and two. An interruption after the second journal write in the middle batch rolled back the entire batch while preserving the first three historical postings. Retrying the first receipt returned its original dates without any new journal entry. The four existing write-boundary injections, concurrent identical and distinct keys, pause and account-archive races, ordinary ledger activity, concurrent legacy activation, owner and operation scopes, and explicit forfeiture all passed. Posting a recurring expense can still expose an exact negative asset balance under the accepted ledger policy. Database constraints protect compound occurrence identity, matching transaction and journal references and immutable evidence. Cursor, effective-date, ownership and lifecycle decisions also require the production service and its locks.
+
+The Chrome review exercised the recurring workflow and the accepted OAuth and financial-account journeys. The recurring scenario suppressed duplicate submission, recovered a deliberately lost response using the original key, edited the future amount while retaining the original dated posting, ended a schedule and then verified that a pending processing request sent no POST after changing owners. An initial browser assertion read the details element while a refreshed view was loading. The fixture now waits for the original conditions without reducing its assertions. The original uncorrected forecast regression remains recorded as a failing run.
+
+| Check | Independent result |
+| --- | --- |
+| PostgreSQL 16.15 and 18.6 | 115 passed on each, zero failures or skips. Both measured 87.24% application lines, 84.79% branches and 86.31% functions. |
+| Migration and recovery | Both versions passed fresh deploy, upgrade, drift and catalog checks, restricted grants and backup/restore. The 19 original fixture records, ledger transfers and reversals, session and OAuth state, encrypted webhook evidence, original schedules, typed schedules and posted occurrence receipts were preserved. A restored replay left two dated postings and the same balance. |
+| Backend and frontend | Backend build, Prisma validation and merchant rules passed. Database-free tests passed 64 with 13 database skips. Frontend passed 35 with no skips at 80.21% lines, 77.21% branches and 66.67% functions. Four calculator cases passed. The build and SPA checks passed. |
+| Browser and API | All five controlled Chrome scenarios passed. Both OpenAPI prefixes served all 13 recurrence methods, including authenticated, CSRF and request-key contracts where applicable. |
+| Source and release checks | Both lints passed with 20 backend and seven frontend warnings. Both npm audits and Gitleaks found zero issues. CodeQL had the same 40 warnings and one CSRF error by rule and path as starting P1.3. Compared with P1.2 it added no findings and reported five fewer route rate-limit warnings. The configured CSRF gate still exits 1. Production migration still refuses before datasource access. |
+
+R1 transaction summary, dashboard and advisor agreed on INR 100.00 income, INR 40.00 expenses and INR 60.00 net cash flow. Recurring actuals, neutral internal transfers, budget utilization, notification and webhook contracts, historical reconciliation, R2 request ordering, R3 cross-tab isolation and the bulk-import posting block remained covered. Webhook delivery continues after commit and remains best-effort.
+
+The local checkpoint separates the backend engine, downstream accounting and integration coverage from the frontend/browser changes and documentation. P1.3 passed independent local acceptance. P1.4 is ready for isolated development after separate authorization. P2 retains the trusted worker, durable external delivery, shared throttling and aggregate scalability. P6 retains clearer pending, retry and backlog presentation.
