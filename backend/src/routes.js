@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import express from 'express';
 import { PrismaClient } from '@prisma/client';
+import ledgerRoutes from './modules/ledger/ledgerRoutes.js';
+import { ledgerOpenApiPaths, ledgerSecuritySchemes } from './modules/ledger/ledgerOpenApi.js';
 import authRoutes from './modules/auth/authRoutes.js';
 import transactionsRoutes from './modules/transactions/transactionsRoutes.js';
 import budgetsRoutes from './modules/budgets/budgetsRoutes.js';
@@ -17,6 +19,7 @@ const prisma = new PrismaClient();
 // Mount domain modules
 router.use(authRoutes);
 router.use(transactionsRoutes);
+router.use(ledgerRoutes);
 router.use(budgetsRoutes);
 router.use(goalsRoutes);
 router.use(subscriptionsRoutes);
@@ -56,7 +59,9 @@ router.get('/openapi.json', (req, res) => {
       version: '1.0.0',
       description: 'Production-grade personal finance management API spec.'
     },
+    components: { securitySchemes: ledgerSecuritySchemes },
     paths: {
+      ...ledgerOpenApiPaths,
       '/api/health': {
         get: {
           summary: 'Retrieve server status and database connectivity',
@@ -74,6 +79,12 @@ router.get('/openapi.json', (req, res) => {
         },
         post: {
           summary: 'Create a transaction with an explicit denomination and exact decimal amount',
+          security: [{ browserSession: [] }, { bearerSession: [] }],
+          parameters: [
+            { name: 'X-MoneyMind-Session-Context', in: 'header', schema: { type: 'string' } },
+            { name: 'X-CSRF-Token', in: 'header', schema: { type: 'string' }, description: 'Required for cookie mutations' },
+            { name: 'Idempotency-Key', in: 'header', schema: { type: 'string' }, description: 'Required when accountId is supplied' }
+          ],
           requestBody: {
             required: true,
             content: { 'application/json': { schema: {
@@ -81,6 +92,7 @@ router.get('/openapi.json', (req, res) => {
               required: ['amount', 'currency', 'type', 'date'],
               properties: {
                 amount: { type: 'string', example: '12.30' },
+                accountId: { type: 'string', format: 'uuid', description: 'Eligible active account in this currency' },
                 currency: { type: 'string', enum: ['INR', 'USD', 'EUR', 'JPY'] },
                 type: { type: 'string', enum: ['income', 'expense'] },
                 date: { type: 'string', format: 'date' },

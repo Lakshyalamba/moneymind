@@ -2,11 +2,12 @@ import { Prisma } from '@prisma/client';
 import { calendarDate } from '../../shared/finance/calendar.js';
 import { FinancialError } from '../../shared/finance/financialError.js';
 import { add, compare, currencyScale, percentage, serializeAmount, subtract, sum, totalsByCurrency } from '../../shared/finance/money.js';
-import { legacyClassification, serializeTransaction, transactionId } from './transactionContract.js';
+import { excludeVoidedTransactions, legacyClassification, postingFields, serializeTransaction, transactionId } from './transactionContract.js';
 
 export function reportingWhere(userId, period, currency) {
   return {
     userId,
+    ...excludeVoidedTransactions,
     currency: currency ?? { not: null },
     kind: { in: ['income', 'expense'] },
     financialDate: {
@@ -88,7 +89,7 @@ export async function confirmLegacyCurrency(prisma, id, userId, body) {
   catch (error) { throw new FinancialError(error.message, { field: 'currency' }); }
   return prisma.$transaction(async db => {
     const where = { id: transactionId(id), userId, legacy: true };
-    const row = await db.transaction.findFirst({ where });
+    const row = await db.transaction.findFirst({ where, include: { accountPosting: postingFields } });
     if (!row) return null;
     if (row.currency === currency) return serializeTransaction(row);
     if (row.currency) throw new FinancialError('Currency was already confirmed', { code: 'RECONCILIATION_CONFLICT', status: 409 });
@@ -100,7 +101,7 @@ export async function confirmLegacyCurrency(prisma, id, userId, body) {
     const updated = await db.transaction.updateMany({
       where: { ...where, currency: null }, data: { currency, kind, financialDate, updatedAt: row.updatedAt }
     });
-    const current = await db.transaction.findFirst({ where });
+    const current = await db.transaction.findFirst({ where, include: { accountPosting: postingFields } });
     if (!updated.count && current?.currency !== currency) {
       throw new FinancialError('Currency was already confirmed', { code: 'RECONCILIATION_CONFLICT', status: 409 });
     }

@@ -62,13 +62,22 @@ export function legacyClassification(row) {
   };
 }
 
+export const postingFields = {
+  select: { id: true, accountId: true, reversal: { select: { id: true } } }
+};
+
+export const excludeVoidedTransactions = { NOT: { accountPosting: { is: { reversal: { isNot: null } } } } };
+
 export function serializeTransaction(row) {
-  const { financialDate, kind, ...source } = row;
+  const { financialDate, kind, accountPosting, ...source } = row;
   const classified = row.legacy && !row.currency ? legacyClassification(row) : null;
   return {
     ...source,
     amount: row.currency ? serializeAmount(row.amount, row.currency) : row.amount.toString(),
     type: kind ?? row.type,
+    accountId: accountPosting?.accountId ?? null,
+    postingId: accountPosting?.id ?? null,
+    postingStatus: accountPosting?.reversal ? 'reversed' : accountPosting ? 'posted' : 'unassigned',
     date: financialDate?.toISOString().slice(0, 10) ?? row.date,
     ...(row.legacy && { isAnomaly: false, anomalyReason: null }),
     ...(row.legacy && { originalType: row.type, originalDate: row.date }),

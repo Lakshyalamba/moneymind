@@ -12,7 +12,7 @@ export const listTransactions = async (req, res) => {
 
 export const createTransaction = async (req, res) => {
   try {
-    const transaction = await transactionsService.createTransaction(req.user.userId, req.body);
+    const transaction = await transactionsService.createTransaction(req.user.userId, req.body, req.get('Idempotency-Key'));
     res.status(201).json(transaction);
   } catch (error) {
     return handleRouteError(res, error, 'Transaction creation');

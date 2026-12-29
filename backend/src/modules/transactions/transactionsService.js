@@ -5,7 +5,8 @@ import adapterRegistry from './adapters/AdapterRegistry.js';
 import { dispatchEvent } from '../webhooks/webhookService.js';
 
 import { FinancialError } from '../../shared/finance/financialError.js';
-import { serializeTransaction, transactionData, transactionId } from './transactionContract.js';
+import { excludeVoidedTransactions, postingFields, serializeTransaction, transactionData, transactionId } from './transactionContract.js';
+import { postTransaction } from '../ledger/postingService.js';
 import { confirmLegacyCurrency, summarizeTransactions } from './transactionReports.js';
 
 const prisma = new PrismaClient();
@@ -49,7 +50,7 @@ export const learnPersonalizedRule = async (userId, note, category) => {
 export const detectSpendingAnomaly = async (userId, category, amount, currency, excludeId) => {
   try {
     const history = await prisma.transaction.findMany({
-      where: { userId, category, currency, kind: 'expense', id: excludeId ? { not: excludeId } : undefined },
+      where: { userId, ...excludeVoidedTransactions, category, currency, kind: 'expense', id: excludeId ? { not: excludeId } : undefined },
       take: 30,
       orderBy: { financialDate: 'desc' }
     });
@@ -83,16 +84,16 @@ export const detectSpendingAnomaly = async (userId, category, amount, currency, 
 };
 
 export const fetchTransactions = async (userId, queryParams) => {
-  const { search = '', filter = 'all', sortBy = 'date', sortOrder = 'desc', page = '1', limit = '7', review } = queryParams;
+  const { search = '', filter = 'all', sortBy = 'date', sortOrder = 'desc', page = '1', limit = '7', review, unassigned } = queryParams;
   const pageNumber = transactionId(page);
   const pageSize = transactionId(limit);
   if (pageSize > 100 || pageNumber > 10_000 || typeof search !== 'string' || search.length > 200 ||
       !['all', 'income', 'expense'].includes(filter) || !['date', 'amount', 'createdAt'].includes(sortBy) ||
-      !['asc', 'desc'].includes(sortOrder) || (review !== undefined && review !== 'true')) {
+      !['asc', 'desc'].includes(sortOrder) || (review !== undefined && review !== 'true') || (unassigned !== undefined && unassigned !== 'true')) {
     throw new FinancialError('Invalid transaction list filters');
   }
   const where = {
-    userId, ...(review && { currency: null }), ...(filter !== 'all' && { kind: filter }),
+    userId, ...(unassigned && { accountPosting: { is: null } }), ...(review && { currency: null }), ...(filter !== 'all' && { kind: filter }),
     ...(search && { OR: [
       { category: { contains: search, mode: 'insensitive' } },
       { note: { contains: search, mode: 'insensitive' } }
@@ -101,7 +102,7 @@ export const fetchTransactions = async (userId, queryParams) => {
   const [totalCount, transactions] = await prisma.$transaction([
     prisma.transaction.count({ where }),
     prisma.transaction.findMany({
-      where, orderBy: [{ [sortBy]: sortOrder }, { id: sortOrder }],
+      where, include: { accountPosting: postingFields }, orderBy: [{ [sortBy]: sortOrder }, { id: sortOrder }],
       skip: (pageNumber - 1) * pageSize, take: pageSize
     })
   ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
@@ -110,25 +111,41 @@ export const fetchTransactions = async (userId, queryParams) => {
 };
 
 export const findTransactionById = async (id, userId) => {
-  const row = await prisma.transaction.findUnique({ where: { id: transactionId(id), userId } });
+  const row = await prisma.transaction.findUnique({ where: { id: transactionId(id), userId }, include: { accountPosting: postingFields } });
   return row ? serializeTransaction(row) : null;
 };
 
-export const createTransaction = async (userId, input) => {
-  const data = transactionData(input);
-  if (!input.category || data.category === 'Other') data.category = await runLayeredCategorization(userId, data.note);
+export const createTransaction = async (userId, input, requestKey) => {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new FinancialError('Use a transaction object');
+  const { accountId, ...details } = input;
+  const data = transactionData(details);
+  const fingerprint = [serializeAmount(data.amount, data.currency), data.currency, data.type, data.date, data.category, data.note];
+  if (!details.category || data.category === 'Other') data.category = await runLayeredCategorization(userId, data.note);
   // Category rules can outlive their original inputs. Validate the final category too.
-  data.category = transactionData({ ...input, category: data.category }).category;
+  data.category = transactionData({ ...details, category: data.category }).category;
   const anomaly = data.type === 'expense'
     ? await detectSpendingAnomaly(userId, data.category, data.amount.toNumber(), data.currency)
     : {};
-  const row = await prisma.transaction.create({ data: { ...data, ...anomaly, userId } });
-  if (input.category && input.category !== 'Other' && data.note) {
-    await learnPersonalizedRule(userId, data.note, data.category);
+  const { result, replayed } = await postTransaction(prisma, userId, accountId, requestKey, fingerprint, { ...data, ...anomaly });
+  if (!replayed) {
+    if (details.category && details.category !== 'Other' && data.note) {
+      await learnPersonalizedRule(userId, data.note, data.category);
+    }
+    void dispatchEvent(userId, 'transaction.created', { id: result.id });
   }
-  void dispatchEvent(userId, 'transaction.created', { id: row.id });
-  return serializeTransaction(row);
+  return result;
 };
+
+async function editable(tx, where) {
+  await tx.$queryRaw`SELECT "id" FROM "Transaction" WHERE "id" = ${where.id} AND "userId" = ${where.userId} FOR UPDATE`;
+  const row = await tx.transaction.findUnique({ where, include: { accountPosting: postingFields } });
+  if (!row) return null;
+  if (row.accountPosting) throw new FinancialError('Reverse the account posting before recording a correction', {
+    code: 'POSTED_TRANSACTION_READ_ONLY', status: 409
+  });
+  protectLegacy(row);
+  return row;
+}
 
 function protectLegacy(row) {
   if (row.legacy) throw new FinancialError('Original legacy transaction records are preserved',
@@ -145,12 +162,15 @@ export const updateTransaction = async (id, userId, input) => {
   const anomaly = changed ? data.type === 'expense'
     ? await detectSpendingAnomaly(userId, data.category, data.amount.toNumber(), data.currency, existing.id)
     : { isAnomaly: false, anomalyReason: null } : {};
-  const result = await prisma.transaction.updateMany({
-    where: { ...where, legacy: false, updatedAt: existing.updatedAt }, data: { ...data, ...anomaly }
+  const row = await prisma.$transaction(async tx => {
+    if (!await editable(tx, where)) return null;
+    const result = await tx.transaction.updateMany({
+      where: { ...where, updatedAt: existing.updatedAt }, data: { ...data, ...anomaly }
+    });
+    if (!result.count) throw new FinancialError('The transaction changed; reload and retry',
+      { code: 'TRANSACTION_CONFLICT', status: 409 });
+    return tx.transaction.findUnique({ where });
   });
-  if (!result.count) throw new FinancialError('The transaction changed; reload and retry',
-    { code: 'TRANSACTION_CONFLICT', status: 409 });
-  const row = await prisma.transaction.findUnique({ where });
   if (!row) return null;
   if (input.category && input.category !== 'Other' && data.note) {
     await learnPersonalizedRule(userId, data.note, data.category);
@@ -161,11 +181,13 @@ export const updateTransaction = async (id, userId, input) => {
 
 export const deleteTransaction = async (id, userId) => {
   const where = { id: transactionId(id), userId };
-  const row = await prisma.transaction.findUnique({ where });
+  const row = await prisma.$transaction(async tx => {
+    const current = await editable(tx, where);
+    if (!current) return null;
+    await tx.transaction.delete({ where });
+    return current;
+  });
   if (!row) return null;
-  protectLegacy(row);
-  const deleted = await prisma.transaction.deleteMany({ where: { ...where, legacy: false } });
-  if (!deleted.count) return null;
   void dispatchEvent(userId, 'transaction.deleted', { id: row.id });
   return row;
 };
@@ -178,6 +200,7 @@ export const exportTransactionsData = async (userId, format) => {
 
   const transactions = await prisma.transaction.findMany({
     where: { userId },
+    include: { accountPosting: postingFields },
     orderBy: { date: 'desc' }
   });
 

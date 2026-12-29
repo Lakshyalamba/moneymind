@@ -18,11 +18,13 @@ SESSION_MIGRATION = BACKEND / "prisma/migrations/1_auth_sessions/migration.sql"
 GOOGLE_MIGRATION = BACKEND / "prisma/migrations/2_google_oauth/migration.sql"
 WEBHOOK_MIGRATION = BACKEND / "prisma/migrations/3_webhook_secret_encryption/migration.sql"
 FINANCIAL_MIGRATION = BACKEND / "prisma/migrations/4_transaction_financial_core/migration.sql"
+LEDGER_MIGRATION = BACKEND / "prisma/migrations/5_account_ledger/migration.sql"
 PRIOR_DIGESTS = {
     BASELINE: "e9b1b1cd70f13c8435a76e59777f3d639d5a7f1135c7e5d732dd8db2620eb317",
     SESSION_MIGRATION: "8b30784327ae8ba6f0f127c4435b37c4ac30ad6ab309a55ba736b6083a5c6c5e",
     GOOGLE_MIGRATION: "95e117f074509f00289d53dd17054af720334549dc09ece2c613da6cc1695807",
     WEBHOOK_MIGRATION: "d94cce5a6558b1b7f4972e61cce9aa5502711c7e78c81d08a9cce5d52d9369d8",
+    FINANCIAL_MIGRATION: "075f97b86644d4164663efad893d9358205e17ba6f16ee23adb6c0f2938aa57c",
 }
 FIXTURE = BACKEND / "scripts/migration-rehearsal-fixture.sql"
 PRISMA = ["node", "node_modules/prisma/build/index.js"]
@@ -149,7 +151,7 @@ class Rehearsal:
             SCHEMA, "--exit-code",
         ], expected=expected)
 
-    def history(self, database, *, pre_webhooks=False, pre_financial=False):
+    def history(self, database, *, pre_webhooks=False, pre_financial=False, pre_ledger=False):
         result = self.sql(database, """
             SELECT migration_name || ':' || checksum
             FROM "_prisma_migrations"
@@ -161,8 +163,28 @@ class Rehearsal:
             migrations += (WEBHOOK_MIGRATION,)
             if not pre_financial:
                 migrations += (FINANCIAL_MIGRATION,)
+                if not pre_ledger:
+                    migrations += (LEDGER_MIGRATION,)
         expected = [f"{path.parent.name}:{hashlib.sha256(path.read_bytes()).hexdigest()}" for path in migrations]
         require(result.stdout.splitlines() == expected, "Unexpected migration history")
+
+    def ledger_catalog(self, database):
+        result = self.sql(database, '''
+            SELECT json_build_object(
+              'movement', pg_get_viewdef('"AccountMovement"'::regclass, true),
+              'openingIndex', pg_get_indexdef('"LedgerEvent_one_opening_per_account"'::regclass),
+              'checks', (SELECT json_agg(pg_get_constraintdef(oid) ORDER BY conname)
+                FROM pg_constraint WHERE conrelid IN ('"FinancialAccount"'::regclass, '"LedgerEvent"'::regclass)
+                  AND contype = 'c'),
+              'triggers', (SELECT json_agg(pg_get_triggerdef(oid) ORDER BY tgname)
+                FROM pg_trigger WHERE tgrelid IN ('"FinancialAccount"'::regclass, '"LedgerEvent"'::regclass, '"Transaction"'::regclass)
+                  AND NOT tgisinternal));
+        ''', label="inspect ledger view, opening index, checks and immutability triggers")
+        catalog = json.loads(result.stdout)
+        require("UNION ALL" in catalog["movement"] and "UNIQUE" in catalog["openingIndex"] and
+                len(catalog["checks"] or []) == 2 and len(catalog["triggers"] or []) == 4,
+                "Ledger SQL invariants are missing")
+        return catalog
 
     def snapshot(self, database, *, original_transactions=False):
         records = {}
@@ -208,6 +230,9 @@ class Rehearsal:
             GRANT SELECT, INSERT, UPDATE ON {tables} TO app_runtime;
             GRANT DELETE ON {deletable} TO app_runtime;
             GRANT SELECT, INSERT, UPDATE ON "AuthSession", "AuthRefreshCredential", "GoogleOAuthTransaction" TO app_runtime;
+            GRANT SELECT, INSERT, UPDATE ON "FinancialAccount", "LedgerRequest" TO app_runtime;
+            GRANT SELECT, INSERT ON "LedgerEvent" TO app_runtime;
+            GRANT SELECT ON "AccountMovement" TO app_runtime;
             GRANT USAGE ON {sequences} TO app_runtime;
             REVOKE ALL ON TABLE "_prisma_migrations" FROM app_runtime, PUBLIC;
         ''', label="grant runtime access to application objects only")
@@ -241,6 +266,7 @@ class Rehearsal:
         require(self.sql("fresh", 'SELECT row_to_json(t) FROM "_prisma_migrations" t;').stdout == fresh_history,
                 "Repeated deploy modified migration history")
         self.history("fresh")
+        ledger_catalog = self.ledger_catalog("fresh")
         self.grant_runtime("fresh")
         self.run(["node", "--input-type=module", "-e", """
             import assert from 'node:assert/strict';
@@ -266,6 +292,8 @@ class Rehearsal:
             'CREATE SCHEMA blocked', 'CREATE ROLE blocked', 'DELETE FROM "User" WHERE false',
             'DELETE FROM "AuthSession" WHERE false', 'ALTER TABLE "AuthRefreshCredential" ADD COLUMN blocked int',
             'DELETE FROM "GoogleOAuthTransaction" WHERE false',
+            'DELETE FROM "FinancialAccount" WHERE false', 'DELETE FROM "LedgerEvent" WHERE false',
+            'UPDATE "LedgerEvent" SET "amount" = 0 WHERE false', 'DELETE FROM "LedgerRequest" WHERE false',
         ):
             denied = self.sql("fresh", f"BEGIN; {statement}; ROLLBACK;", role="app_runtime",
                              label=f"runtime rejects {statement}", expected=3)
@@ -301,12 +329,12 @@ class Rehearsal:
         oauth_query = 'SELECT jsonb_agg(t ORDER BY "stateDigest") FROM "GoogleOAuthTransaction" t;'
         auth_snapshot[oauth_query] = self.sql("existing", oauth_query, label="snapshot previous OAuth history").stdout
         # Retain the prior webhook diff assertion against the P0 shape.
-        p0_schema = (BACKEND / SCHEMA).read_text()
+        p0_schema = (BACKEND / SCHEMA).read_text().split("enum FinancialAccountType", 1)[0]
         for enum in ("TransactionCurrency", "TransactionKind"):
             p0_schema = re.sub(rf"enum {enum} \{{[^}}]*\}}\s*", "", p0_schema)
         p0_schema = "\n".join(line for line in p0_schema.splitlines() if not (
-            re.match(r"^  (currency|kind|financialDate|legacy)\s", line) or
-            line.strip() == "@@index([userId, financialDate])"
+            re.match(r"^  (currency|kind|financialDate|legacy|financialAccounts|ledgerRequests|accountPosting)\s", line) or
+            line.strip() in ("@@index([userId, financialDate])", "@@unique([id, userId])")
         ))
         p0_path = self.root / "p0.prisma"
         p0_path.write_text(p0_schema)
@@ -327,10 +355,18 @@ class Rehearsal:
         self.sql("existing", WEBHOOK_MIGRATION.read_text(), label="apply reviewed P0 webhook schema")
         self.prisma("existing", ["migrate", "resolve", "--applied", "3_webhook_secret_encryption", "--schema", SCHEMA])
         self.history("existing", pre_financial=True)
+        self.sql("existing", FINANCIAL_MIGRATION.read_text(), label="apply accepted financial-core schema")
+        self.prisma("existing", ["migrate", "resolve", "--applied", "4_transaction_financial_core", "--schema", SCHEMA])
+        self.history("existing", pre_ledger=True)
+        checkpoint = self.snapshot("existing")
+        require(self.sql("existing", "SELECT to_regclass('public.\"FinancialAccount\"') IS NULL;").stdout.strip() == "t",
+                "Ledger was present at the accepted checkpoint")
         self.prisma("existing", deploy)
+        require(self.snapshot("existing") == checkpoint, "Ledger upgrade changed checkpoint records or totals")
         self.history("existing")
         self.prisma("existing", status)
         self.compare("existing")
+        require(self.ledger_catalog("existing") == ledger_catalog, "Ledger catalog differs after adoption")
         for query, original in auth_snapshot.items():
             require(self.sql("existing", query, label="verify previous auth records after upgrade").stdout == original,
                     "Webhook upgrade changed prior session or OAuth state")
@@ -341,6 +377,8 @@ class Rehearsal:
         # Compare while each isolated drift is present, then undo only that injected change.
         drifts = (
             ('DROP INDEX "Transaction_userId_date_idx"', 'CREATE INDEX "Transaction_userId_date_idx" ON "Transaction" ("userId","date")'),
+            ('DROP INDEX "LedgerEvent_userId_accountId_financialDate_id_idx"',
+             'CREATE INDEX "LedgerEvent_userId_accountId_financialDate_id_idx" ON "LedgerEvent" ("userId","accountId","financialDate","id")'),
             ('ALTER TABLE "Goal" ADD COLUMN drift_fixture int', 'ALTER TABLE "Goal" DROP COLUMN drift_fixture'),
             ('ALTER TABLE "Budget" ALTER COLUMN "limit" TYPE decimal(12,2)', 'ALTER TABLE "Budget" ALTER COLUMN "limit" TYPE decimal(10,2)'),
             ('ALTER TABLE "Notification" DROP CONSTRAINT "Notification_userId_fkey"',
@@ -401,6 +439,9 @@ class Rehearsal:
             SELECT 5.00, 'expense', 'Fixture', '2024-02-29T23:30:00-05:00', now(), id, true
             FROM "User" WHERE email = 'financial@fixture.invalid';
         """, label="extend backup fixture with separate synthetic currency and unresolved date rows")
+        ledger_probe = ["node", "src/tests/fixtures/ledgerRecovery.mjs"]
+        self.run([*ledger_probe, "backup"], label="create accounts and transfer before backup",
+                 extra_env={"DATABASE_URL": self.url("existing", "app_runtime")})
         backup_snapshot = self.snapshot("existing")
         archive = self.root / "synthetic.dump"
         started = time.monotonic()
@@ -419,15 +460,20 @@ class Rehearsal:
         require(self.sql("restored", sequence_query).stdout == self.sql("existing", sequence_query).stdout,
                 "Restore changed application sequence positions")
         for table, order in (("AuthSession", "id"), ("AuthRefreshCredential", "digest"),
-                             ("GoogleOAuthTransaction", "stateDigest")):
+                             ("GoogleOAuthTransaction", "stateDigest"), ("FinancialAccount", "id"),
+                             ("LedgerEvent", "id"), ("LedgerRequest", "key")):
             query = f'SELECT jsonb_agg(t ORDER BY "{order}") FROM "{table}" t;'
             restored = self.sql("restored", query, label=f"read restored {table}").stdout
             original = self.sql("existing", query, label=f"read backed up {table}").stdout
             require(restored == original and restored.strip(), f"Restore changed {table}")
         self.compare("restored")
+        require(self.ledger_catalog("restored") == ledger_catalog, "Restore changed ledger SQL invariants")
         self.history("restored")
         self.prisma("restored", status)
         require(self.snapshot("restored") == backup_snapshot, "Restore changed records or totals")
+        self.grant_runtime("restored")
+        self.run([*ledger_probe, "restore"], label="replay persisted transfer and verify restored ledger balances",
+                 extra_env={"DATABASE_URL": self.url("restored", "app_runtime")})
         encrypted_query = """SELECT "encryptedSecret" FROM "WebhookSubscription" WHERE "userId"=1;"""
         encrypted = self.sql("existing", encrypted_query, label="read backed-up ciphertext").stdout
         require(encrypted.strip() and self.sql("restored", encrypted_query, label="read restored ciphertext").stdout == encrypted,

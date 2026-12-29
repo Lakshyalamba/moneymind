@@ -1,6 +1,6 @@
 import { TransactionExporter } from './TransactionAdapter.js';
 
-const fields = ['date', 'amount', 'type', 'category', 'note', 'currency', 'originalDate', 'originalType'];
+const fields = ['date', 'amount', 'type', 'category', 'note', 'currency', 'originalDate', 'originalType', 'accountId', 'postingId', 'postingStatus'];
 
 export class CSVExporter extends TransactionExporter {
   export(transactions = []) {

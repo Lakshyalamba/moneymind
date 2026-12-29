@@ -28,6 +28,8 @@ model User {
   notifications         Notification[]
   webhookSubscriptions WebhookSubscription[]
   authSessions          AuthSession[]
+  financialAccounts     FinancialAccount[]
+  ledgerRequests        LedgerRequest[]
 }
 
 enum TransactionCurrency {
@@ -60,6 +62,9 @@ model Transaction {
   userId        Int
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  accountPosting LedgerEvent?
+
+  @@unique([id, userId])
   @@index([userId, date])
   @@index([userId, financialDate])
 }
@@ -198,4 +203,84 @@ model GoogleOAuthTransaction {
 
   @@index([sessionId])
   @@index([expiresAt])
+}
+
+
+enum FinancialAccountType {
+  CHECKING
+  SAVINGS
+  CASH
+  DIGITAL_WALLET
+  OTHER
+}
+
+enum LedgerEventKind {
+  OPENING
+  OPENING_INCREASE
+  OPENING_DECREASE
+  INCOME
+  EXPENSE
+  INCOME_REVERSAL
+  EXPENSE_REVERSAL
+  TRANSFER
+  TRANSFER_REVERSAL
+  ACCOUNT_ARCHIVED
+  ACCOUNT_REACTIVATED
+}
+
+model FinancialAccount {
+  id          String              @id @db.Uuid
+  userId      Int
+  user        User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  name        String              @db.VarChar(100)
+  type        FinancialAccountType
+  currency    TransactionCurrency
+  openingDate DateTime            @db.Date
+  archivedAt  DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  events      LedgerEvent[]       @relation("PrimaryAccount")
+  incoming    LedgerEvent[]       @relation("DestinationAccount")
+
+  @@unique([id, userId, currency])
+  @@index([userId, archivedAt, id])
+}
+
+model LedgerEvent {
+  id            String              @id @db.Uuid
+  userId        Int
+  currency      TransactionCurrency
+  kind          LedgerEventKind
+  amount        Decimal             @db.Decimal(10, 2)
+  financialDate DateTime            @db.Date
+  accountId     String              @db.Uuid
+  account       FinancialAccount    @relation("PrimaryAccount", fields: [accountId, userId, currency], references: [id, userId, currency], onDelete: Restrict, onUpdate: Restrict)
+  destinationId String?             @db.Uuid
+  destination   FinancialAccount?   @relation("DestinationAccount", fields: [destinationId, userId, currency], references: [id, userId, currency], onDelete: Restrict, onUpdate: Restrict)
+  transactionId Int?                @unique
+  transaction   Transaction?        @relation(fields: [transactionId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
+  reversesId    String?             @unique @db.Uuid
+  reverses      LedgerEvent?        @relation("EventReversal", fields: [reversesId, userId, currency], references: [id, userId, currency], onDelete: Restrict, onUpdate: Restrict)
+  reversal      LedgerEvent?        @relation("EventReversal")
+  reason        String?             @db.VarChar(500)
+  createdAt     DateTime            @default(now())
+
+  @@unique([id, userId, currency])
+  @@unique([transactionId, userId])
+  @@unique([reversesId, userId, currency])
+  @@index([userId, accountId, financialDate, id])
+  @@index([userId, destinationId, financialDate, id])
+  @@index([userId, kind, financialDate, id])
+}
+
+model LedgerRequest {
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  operation   String   @db.VarChar(40)
+  key         String   @db.VarChar(128)
+  fingerprint String   @db.Char(64)
+  response    Json?
+  createdAt   DateTime @default(now())
+
+  @@id([userId, operation, key])
 }

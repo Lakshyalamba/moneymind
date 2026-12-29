@@ -43,7 +43,7 @@ export function createBrowserSecurity(env = process.env) {
     origin: (origin, done) => done(null, origin !== undefined && origins.has(origin)),
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'X-CSRF-Token', sessionContextHeader],
+    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'Idempotency-Key', sessionContextHeader],
     exposedHeaders: [sessionContextHeader],
     maxAge: 600
   });
