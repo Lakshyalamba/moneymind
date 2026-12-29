@@ -7,7 +7,7 @@ import { extname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const scenario = process.argv[2];
-assert.ok(['google', 'transitions', 'oauth', 'accounts'].includes(scenario));
+assert.ok(['google', 'transitions', 'oauth', 'accounts', 'recurrence'].includes(scenario));
 const scratch = await mkdtemp('/tmp/mm-browser-');
 const apiSocket = join(scratch, 'api.sock');
 const fixtureFile = join(scratch, 'google.json');
@@ -24,7 +24,10 @@ const failures = [];
 let rateLimited = 0;
 const gates = new Map();
 let transferRequests = 0;
+let recurrenceRequests = 0;
 let discardTransferResponse = false;
+let discardRecurrenceResponse = false;
+const recurrenceKeys = [];
 const transferKeys = [];
 function delayReport(key, result = 'forward') {
   const release = Promise.withResolvers();
@@ -37,6 +40,11 @@ const tabs = [];
 const web = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname.startsWith('/api/')) {
+    const recurrencePost = url.pathname === '/api/recurring/process' && req.method === 'POST';
+    if (recurrencePost) {
+      recurrenceRequests++;
+      recurrenceKeys.push(req.headers['idempotency-key']);
+    }
     const transferPost = url.pathname === '/api/transfers' && req.method === 'POST';
     if (transferPost) {
       transferRequests++;
@@ -60,8 +68,11 @@ const web = http.createServer(async (req, res) => {
     }
     const upstream = http.request({ socketPath: apiSocket, path: req.url, method: req.method, headers: req.headers }, async out => {
       if (out.statusCode === 429) rateLimited++;
-      if (transferPost && discardTransferResponse && out.statusCode === 201) {
-        discardTransferResponse = false;
+      const dropTransfer = transferPost && discardTransferResponse && out.statusCode === 201;
+      const dropRecurrence = recurrencePost && discardRecurrenceResponse && out.statusCode === 200;
+      if (dropTransfer || dropRecurrence) {
+        if (dropTransfer) discardTransferResponse = false;
+        if (dropRecurrence) discardRecurrenceResponse = false;
         out.resume();
         res.writeHead(502, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'Controlled response loss' }));
@@ -594,7 +605,7 @@ try {
         'A remote tab retained protected state after logout');
     }
     console.log('PASS logout removed other tabs\' protected state');
-  } else {
+  } else if (scenario === 'accounts') {
     const open = (page, label) => page.evaluate(`[...document.querySelectorAll('summary')]
       .find(row => row.textContent.trim() === ${JSON.stringify(label)}).click()`);
     const fill = (page, selector, value) => page.evaluate(`(() => {
@@ -700,6 +711,109 @@ try {
     assert.equal(transferRequests, priorRequests);
     assert.equal(await b.evaluate("document.querySelector('.ledger-page').innerText.includes('Everyday checking')"), false);
     console.log('PASS a pending ledger mutation was withheld and old account state cleared on owner switch');
+  } else {
+    const open = (page, label) => page.evaluate(`[...document.querySelectorAll('summary')]
+      .find(row => row.textContent.trim() === ${JSON.stringify(label)}).click()`);
+    const set = (page, field, value) => page.evaluate(`(() => {
+      const target = document.querySelector('details[open] .ledger-form [name="' + ${JSON.stringify(field)} + '"]');
+      const proto = target instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(target, ${JSON.stringify(value)});
+      target.dispatchEvent(new Event(target instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+    })()`);
+    const click = (page, label) => page.evaluate(`[...document.querySelectorAll('button')]
+      .find(row => row.textContent.trim() === ${JSON.stringify(label)}).click()`);
+    const withButton = (page, label) => eventually(() => page.evaluate(`[...document.querySelectorAll('button')]
+      .some(row => row.textContent.trim() === ${JSON.stringify(label)} && !row.disabled)`),
+    'Enabled recurring action missing: ' + label);
+    const seeded = await a.evaluate(`(async () => {
+      const session = await fetch('/api/profile');
+      const csrf = await fetch('/api/auth/csrf').then(r => r.json());
+      return (await fetch('/api/accounts', { method: 'POST',
+        headers: { 'X-CSRF-Token': csrf.csrfToken, 'X-MoneyMind-Session-Context': session.headers.get('X-MoneyMind-Session-Context'),
+          'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({name:'Recurring fixture account', type:'CHECKING', currency:'INR', openingBalance:'100.00',
+          openingDate:'2024-01-01'}) })).status;
+    })()`);
+    assert.equal(seeded, 201);
+    const setup = async (route, summary, label, name, amount) => {
+      await navigate(a, route);
+      await eventually(() => a.evaluate("!!document.querySelector('.recurrence-page details summary')"), 'Recurring page did not render');
+      await open(a, summary);
+      await set(a, 'currency', 'INR');
+      await eventually(() => a.evaluate("!!document.querySelector('select[name=accountId] option[value]:not([value=\"\"])')"),
+        'Eligible recurring accounts did not render');
+      const accountId = await a.evaluate("document.querySelector('select[name=accountId]').options[1].value");
+      await set(a, 'accountId', accountId);
+      await set(a, 'name', name);
+      await set(a, 'amount', amount);
+      await set(a, 'category', 'Fixture');
+      await withButton(a, label);
+      await click(a, label);
+      await withButton(a, name);
+      await withButton(a, 'Pause schedule');
+    };
+    await setup('/recurring', 'Add recurring schedule', 'Create schedule', 'Monthly fixture', '1.25');
+    await click(a, 'Pause schedule');
+    await withButton(a, 'Resume schedule');
+    await click(a, 'Resume schedule');
+    await withButton(a, 'Record due occurrences');
+    discardRecurrenceResponse = true;
+    await a.evaluate(`(() => {
+      const button = [...document.querySelectorAll('button')].find(row => row.textContent === 'Record due occurrences');
+      button.click();
+      button.click();
+    })()`);
+    await eventually(() => a.evaluate(`!!document.querySelector('[aria-label="Schedule details"] [role=alert]')`),
+      'Lost response did not leave an actionable error');
+    assert.equal(recurrenceRequests, 1);
+    await withButton(a, 'Record due occurrences');
+    await click(a, 'Record due occurrences');
+    await eventually(() => a.evaluate("document.body.innerText.includes('Recorded 1 occurrence.') && document.body.innerText.includes('INR 1.25')"),
+      'Recorded occurrence did not appear');
+    assert.equal(recurrenceRequests, 2);
+    assert.ok(recurrenceKeys[0]);
+    assert.equal(recurrenceKeys[0], recurrenceKeys[1]);
+    await a.evaluate("document.querySelector('.recurrence-page > details').open = false");
+    await open(a, 'Edit future schedule');
+    await set(a, 'amount', '2.50');
+    await click(a, 'Save schedule');
+    await eventually(() => a.evaluate(`document.body.innerText.includes('Future schedule updated.') &&
+      document.querySelector('[aria-label="Schedule details"]')?.innerText.includes('INR 2.50')`), 'Edited amount did not render');
+    await eventually(() => a.evaluate(`document.querySelector('[aria-label="Schedule details"] .ledger-list')?.innerText.includes('INR 1.25')`),
+      'Future edit altered the originally posted amount');
+    await open(a, 'End schedule');
+    await set(a, 'reason', 'Controlled cancellation');
+    await click(a, 'End schedule');
+    await eventually(() => a.evaluate("document.body.innerText.includes('Ended: Controlled cancellation')"), 'Ended state did not render');
+    console.log('PASS recurring duplicate-click suppression, manual idempotent retry, future edit and ending preserve posted history');
+    await setup('/subscriptions', 'Add subscription', 'Create schedule', 'Fixture subscription', '9.99');
+    await withButton(a, 'Record due occurrences');
+    await click(a, 'Record due occurrences');
+    await eventually(() => a.evaluate("document.body.innerText.includes('Recorded month-to-date INR 9.99') && document.body.innerText.includes('Monthly equivalent estimate INR 9.99')"),
+      'Actual and expected subscription amounts did not render separately');
+    console.log('PASS recurring creation, pause/resume, posting, occurrence history and currency-separated subscription figures');
+
+    await navigate(b, '/subscriptions');
+    await withButton(b, 'Fixture subscription');
+    await click(b, 'Fixture subscription');
+    await withButton(b, 'Pause schedule');
+    // Start a separate due schedule in tab A, then hold tab B at the authenticated CSRF boundary.
+    await setup('/subscriptions', 'Add subscription', 'Create schedule', 'Pending fixture subscription', '0.10');
+    await navigate(b, '/subscriptions');
+    await withButton(b, 'Pending fixture subscription');
+    await click(b, 'Pending fixture subscription');
+    await withButton(b, 'Record due occurrences');
+    const pending = delayReport('/api/auth/csrf', 'upstream-response');
+    const previousRequests = recurrenceRequests;
+    await click(b, 'Record due occurrences');
+    await eventually(() => pending.upstream === 200, 'Pending recurrence did not reach CSRF acquisition');
+    await navigate(a, '/signup');
+    await form(a, true, { name: 'New recurrence owner', email: 'recurrence-other-' + email, password });
+    pending.release.resolve();
+    await eventually(() => b.evaluate(`document.querySelector('.profile-name')?.textContent === 'New recurrence owner' &&
+      document.body.innerText.includes('No schedules yet.')`), 'Previous recurring data survived owner switch');
+    assert.equal(recurrenceRequests, previousRequests);
+    console.log('PASS cross-tab owner replacement withheld a pending recurrence request and cleared the old schedule');
   }
   assert.deepEqual([...violations], []);
   console.log('PASS no CSP violations during tested SPA journeys');

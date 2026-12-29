@@ -1,0 +1,5 @@
+.recurrence-page .ledger-card > p,
+.recurrence-page .ledger-card > details > p { margin: .55rem 0; }
+.recurrence-page .ledger-actions { margin-top: .4rem; }
+.recurrence-page .ledger-list li span { overflow-wrap: anywhere; }
+.recurrence-page .ledger-card > details + details { border-top: 1px solid #9ab0ad55; padding-top: .7rem; }
