@@ -67,7 +67,7 @@ User's Question: ${cleanMessage}
 
 INSTRUCTIONS & CONSTRAINTS:
 1. Base your answer STRICTLY on these server-computed financial values. Quote totals exactly with their currency and period.
-2. Clearly distinguish between facts (e.g. actual numbers, savings rates, budgets exceeded) and general suggestions.
+2. Distinguish posted financial facts, expected schedule entries, and general suggestions. Expected schedule amounts are not recorded spending or income.
 3. Do NOT fabricate, invent, or hallucinate financial numbers. If the data is missing or incomplete, explicitly say that you do not have access to that information.
 4. Provide safe, practical educational personal finance suggestions (e.g. cutting discretionary spending, building emergency buffers).
 5. Never promise specific investment returns, make speculative market predictions, or give guaranteed financial outcomes.
@@ -89,12 +89,13 @@ INSTRUCTIONS & CONSTRAINTS:
 
 export const aggregateFinancialContext = async userId => {
   const periods = getThreePeriods('current-month');
-  const [current, previous, budgets, goals, recurring] = await readLegacyINR(prisma, userId, db => Promise.all([
+  const [current, previous, budgets, goals, recurring, unresolvedSubscriptions] = await readLegacyINR(prisma, userId, db => Promise.all([
     db.transaction.findMany({ where: reportingWhere(userId, periods.current, 'INR'), select: reportingFields }),
     db.transaction.findMany({ where: reportingWhere(userId, periods.previous, 'INR'), select: reportingFields }),
     db.budget.findMany({ where: { userId } }),
     db.goal.findMany({ where: { userId } }),
-    db.recurringTransaction.findMany({ where: { userId, isActive: true } })
+    db.recurringSchedule.findMany({ where: { userId, status: 'ACTIVE' }, orderBy: { nextDue: 'asc' }, take: 50 }),
+    db.recurringTransaction.count({ where: { userId, isSubscription: true, adoptedSchedule: { is: null } } })
   ]));
   const money = amount => serializeAmount(amount, 'INR');
   const summary = (rows, period) => {
@@ -103,7 +104,10 @@ export const aggregateFinancialContext = async userId => {
       savingsRate: percentage(netCashFlow, income) ?? '0.0000' };
   };
   const byCategory = expenseTotals(current, budgetCategory);
-  const schedule = row => ({ name: row.name, frequency: row.frequency, nextOccurrence: row.nextOccurrence });
+  const schedule = row => ({
+    name: row.name, frequency: row.frequency, nextOccurrence: row.nextDue.toISOString().slice(0, 10),
+    expectedAmount: serializeAmount(row.amount, row.currency), currency: row.currency
+  });
   return {
     reporting: completeINRReport,
     currentMonth: summary(current, periods.current),
@@ -116,7 +120,8 @@ export const aggregateFinancialContext = async userId => {
       progressPercent: goal.targetAmount.gt(0) ? Number(percentage(goal.currentAmount, goal.targetAmount)) : 0,
       deadline: goal.deadline
     })),
-    recurringTransactions: recurring.filter(row => !row.isSubscription).map(schedule),
-    subscriptions: recurring.filter(row => row.isSubscription).map(row => ({ ...schedule(row), provider: row.provider }))
+    unresolvedSubscriptions,
+    recurringTransactions: recurring.filter(row => !row.subscription).map(schedule),
+    subscriptions: recurring.filter(row => row.subscription).map(row => ({ ...schedule(row), provider: row.provider }))
   };
 };

@@ -19,12 +19,14 @@ GOOGLE_MIGRATION = BACKEND / "prisma/migrations/2_google_oauth/migration.sql"
 WEBHOOK_MIGRATION = BACKEND / "prisma/migrations/3_webhook_secret_encryption/migration.sql"
 FINANCIAL_MIGRATION = BACKEND / "prisma/migrations/4_transaction_financial_core/migration.sql"
 LEDGER_MIGRATION = BACKEND / "prisma/migrations/5_account_ledger/migration.sql"
+RECURRING_MIGRATION = BACKEND / "prisma/migrations/6_recurring_engine/migration.sql"
 PRIOR_DIGESTS = {
     BASELINE: "e9b1b1cd70f13c8435a76e59777f3d639d5a7f1135c7e5d732dd8db2620eb317",
     SESSION_MIGRATION: "8b30784327ae8ba6f0f127c4435b37c4ac30ad6ab309a55ba736b6083a5c6c5e",
     GOOGLE_MIGRATION: "95e117f074509f00289d53dd17054af720334549dc09ece2c613da6cc1695807",
     WEBHOOK_MIGRATION: "d94cce5a6558b1b7f4972e61cce9aa5502711c7e78c81d08a9cce5d52d9369d8",
     FINANCIAL_MIGRATION: "075f97b86644d4164663efad893d9358205e17ba6f16ee23adb6c0f2938aa57c",
+    LEDGER_MIGRATION: "bfef3dfbfa732f4a78aec04c0df1a2dea42b45e6afe1a9424853f293937a09e5",
 }
 FIXTURE = BACKEND / "scripts/migration-rehearsal-fixture.sql"
 PRISMA = ["node", "node_modules/prisma/build/index.js"]
@@ -151,7 +153,7 @@ class Rehearsal:
             SCHEMA, "--exit-code",
         ], expected=expected)
 
-    def history(self, database, *, pre_webhooks=False, pre_financial=False, pre_ledger=False):
+    def history(self, database, *, pre_webhooks=False, pre_financial=False, pre_ledger=False, pre_recurring=False):
         result = self.sql(database, """
             SELECT migration_name || ':' || checksum
             FROM "_prisma_migrations"
@@ -165,6 +167,8 @@ class Rehearsal:
                 migrations += (FINANCIAL_MIGRATION,)
                 if not pre_ledger:
                     migrations += (LEDGER_MIGRATION,)
+                    if not pre_recurring:
+                        migrations += (RECURRING_MIGRATION,)
         expected = [f"{path.parent.name}:{hashlib.sha256(path.read_bytes()).hexdigest()}" for path in migrations]
         require(result.stdout.splitlines() == expected, "Unexpected migration history")
 
@@ -184,6 +188,22 @@ class Rehearsal:
         require("UNION ALL" in catalog["movement"] and "UNIQUE" in catalog["openingIndex"] and
                 len(catalog["checks"] or []) == 2 and len(catalog["triggers"] or []) == 4,
                 "Ledger SQL invariants are missing")
+        return catalog
+
+    def recurrence_catalog(self, database):
+        result = self.sql(database, '''
+            SELECT json_build_object(
+              'checks', (SELECT json_agg(pg_get_constraintdef(oid) ORDER BY conname)
+                FROM pg_constraint WHERE conrelid IN ('"RecurringSchedule"'::regclass, '"RecurringOccurrence"'::regclass)
+                  AND contype = 'c'),
+              'triggers', (SELECT json_agg(pg_get_triggerdef(oid) ORDER BY tgname)
+                FROM pg_trigger WHERE tgrelid IN ('"RecurringSchedule"'::regclass, '"RecurringOccurrence"'::regclass)
+                  AND NOT tgisinternal));
+        ''', label="verify recurrence checks and deferred outcome trigger")
+        catalog = json.loads(result.stdout)
+        require(len(catalog["checks"] or []) == 2 and len(catalog["triggers"] or []) == 3 and
+                any("INITIALLY DEFERRED" in trigger for trigger in catalog["triggers"]),
+                "Recurrence SQL invariants are missing")
         return catalog
 
     def snapshot(self, database, *, original_transactions=False):
@@ -220,14 +240,17 @@ class Rehearsal:
             "per_user": totals,
         }
 
-    def grant_runtime(self, database):
+    def grant_runtime(self, database, *, pre_recurring=False):
         tables = ", ".join(f'"{table}"' for table in MODELS)
-        deletable = ", ".join(f'"{table}"' for table in MODELS if table not in ("User", "CategoryRule"))
+        writable = ", ".join(f'"{table}"' for table in MODELS if table != "RecurringTransaction")
+        deletable = ", ".join(f'"{table}"' for table in MODELS if table not in ("User", "CategoryRule", "RecurringTransaction"))
         sequences = ", ".join(f'"{table}_id_seq"' for table in MODELS)
         self.sql(database, f'''
             REVOKE CREATE ON SCHEMA public FROM PUBLIC;
             GRANT USAGE ON SCHEMA public TO app_runtime;
-            GRANT SELECT, INSERT, UPDATE ON {tables} TO app_runtime;
+            GRANT SELECT ON {tables} TO app_runtime;
+            GRANT INSERT, UPDATE ON {writable} TO app_runtime;
+            REVOKE INSERT, UPDATE, DELETE ON "RecurringTransaction" FROM app_runtime;
             GRANT DELETE ON {deletable} TO app_runtime;
             GRANT SELECT, INSERT, UPDATE ON "AuthSession", "AuthRefreshCredential", "GoogleOAuthTransaction" TO app_runtime;
             GRANT SELECT, INSERT, UPDATE ON "FinancialAccount", "LedgerRequest" TO app_runtime;
@@ -236,6 +259,10 @@ class Rehearsal:
             GRANT USAGE ON {sequences} TO app_runtime;
             REVOKE ALL ON TABLE "_prisma_migrations" FROM app_runtime, PUBLIC;
         ''', label="grant runtime access to application objects only")
+        if not pre_recurring:
+            self.sql(database, '''
+                GRANT SELECT, INSERT, UPDATE ON "RecurringSchedule", "RecurringOccurrence" TO app_runtime;
+            ''', label="grant restricted recurrence reads and writes")
 
     def rehearse(self, *, coverage):
         for migration, digest in PRIOR_DIGESTS.items():
@@ -267,6 +294,7 @@ class Rehearsal:
                 "Repeated deploy modified migration history")
         self.history("fresh")
         ledger_catalog = self.ledger_catalog("fresh")
+        recurrence_catalog = self.recurrence_catalog("fresh")
         self.grant_runtime("fresh")
         self.run(["node", "--input-type=module", "-e", """
             import assert from 'node:assert/strict';
@@ -294,6 +322,8 @@ class Rehearsal:
             'DELETE FROM "GoogleOAuthTransaction" WHERE false',
             'DELETE FROM "FinancialAccount" WHERE false', 'DELETE FROM "LedgerEvent" WHERE false',
             'UPDATE "LedgerEvent" SET "amount" = 0 WHERE false', 'DELETE FROM "LedgerRequest" WHERE false',
+            'DELETE FROM "RecurringSchedule" WHERE false', 'DELETE FROM "RecurringOccurrence" WHERE false',
+            'DELETE FROM "RecurringTransaction" WHERE false', 'UPDATE "RecurringTransaction" SET "name" = "name" WHERE false',
         ):
             denied = self.sql("fresh", f"BEGIN; {statement}; ROLLBACK;", role="app_runtime",
                              label=f"runtime rejects {statement}", expected=3)
@@ -333,7 +363,7 @@ class Rehearsal:
         for enum in ("TransactionCurrency", "TransactionKind"):
             p0_schema = re.sub(rf"enum {enum} \{{[^}}]*\}}\s*", "", p0_schema)
         p0_schema = "\n".join(line for line in p0_schema.splitlines() if not (
-            re.match(r"^  (currency|kind|financialDate|legacy|financialAccounts|ledgerRequests|accountPosting)\s", line) or
+            re.match(r"^  (currency|kind|financialDate|legacy|financialAccounts|ledgerRequests|accountPosting|recurringSchedules|recurringOccurrence|adoptedSchedule)\s", line) or
             line.strip() in ("@@index([userId, financialDate])", "@@unique([id, userId])")
         ))
         p0_path = self.root / "p0.prisma"
@@ -361,12 +391,33 @@ class Rehearsal:
         checkpoint = self.snapshot("existing")
         require(self.sql("existing", "SELECT to_regclass('public.\"FinancialAccount\"') IS NULL;").stdout.strip() == "t",
                 "Ledger was present at the accepted checkpoint")
+        self.sql("existing", LEDGER_MIGRATION.read_text(), label="apply accepted P1.2 journal schema")
+        self.prisma("existing", ["migrate", "resolve", "--applied", "5_account_ledger", "--schema", SCHEMA])
+        self.history("existing", pre_recurring=True)
+        self.grant_runtime("existing", pre_recurring=True)
+        ledger_probe = ["node", "src/tests/fixtures/ledgerRecovery.mjs"]
+        self.run([*ledger_probe, "backup"], label="record accepted journal evidence before recurrence upgrade",
+                 extra_env={"DATABASE_URL": self.url("existing", "app_runtime")})
+        account_snapshot = self.sql("existing", '''
+            SELECT (SELECT jsonb_agg(t ORDER BY id) FROM "FinancialAccount" t),
+                   (SELECT jsonb_agg(t ORDER BY id) FROM "LedgerEvent" t),
+                   (SELECT jsonb_agg(t ORDER BY "userId",operation,key) FROM "LedgerRequest" t);
+        ''', label="snapshot P1.2 accounts, ledger and idempotency")
         self.prisma("existing", deploy)
-        require(self.snapshot("existing") == checkpoint, "Ledger upgrade changed checkpoint records or totals")
+        require(self.snapshot("existing") == checkpoint, "Recurrence upgrade changed checkpoint records or totals")
+        require(self.sql("existing", '''
+            SELECT (SELECT jsonb_agg(t ORDER BY id) FROM "FinancialAccount" t),
+                   (SELECT jsonb_agg(t ORDER BY id) FROM "LedgerEvent" t),
+                   (SELECT jsonb_agg(t ORDER BY "userId",operation,key) FROM "LedgerRequest" t);
+        ''', label="verify accepted journal evidence after recurrence upgrade").stdout == account_snapshot.stdout,
+                "Recurrence upgrade changed P1.2 evidence")
+        require(self.sql("existing", 'SELECT count(*) FROM "RecurringSchedule";').stdout.strip() == "0",
+                "Migration unexpectedly activated legacy schedules")
         self.history("existing")
         self.prisma("existing", status)
         self.compare("existing")
         require(self.ledger_catalog("existing") == ledger_catalog, "Ledger catalog differs after adoption")
+        require(self.recurrence_catalog("existing") == recurrence_catalog, "Recurrence catalog differs after upgrade")
         for query, original in auth_snapshot.items():
             require(self.sql("existing", query, label="verify previous auth records after upgrade").stdout == original,
                     "Webhook upgrade changed prior session or OAuth state")
@@ -439,8 +490,8 @@ class Rehearsal:
             SELECT 5.00, 'expense', 'Fixture', '2024-02-29T23:30:00-05:00', now(), id, true
             FROM "User" WHERE email = 'financial@fixture.invalid';
         """, label="extend backup fixture with separate synthetic currency and unresolved date rows")
-        ledger_probe = ["node", "src/tests/fixtures/ledgerRecovery.mjs"]
-        self.run([*ledger_probe, "backup"], label="create accounts and transfer before backup",
+        recurring_probe = ["node", "src/tests/fixtures/recurrenceRecovery.mjs"]
+        self.run(recurring_probe, label="post an idempotent recurrence before backup",
                  extra_env={"DATABASE_URL": self.url("existing", "app_runtime")})
         backup_snapshot = self.snapshot("existing")
         archive = self.root / "synthetic.dump"
@@ -461,18 +512,21 @@ class Rehearsal:
                 "Restore changed application sequence positions")
         for table, order in (("AuthSession", "id"), ("AuthRefreshCredential", "digest"),
                              ("GoogleOAuthTransaction", "stateDigest"), ("FinancialAccount", "id"),
-                             ("LedgerEvent", "id"), ("LedgerRequest", "key")):
+                             ("LedgerEvent", "id"), ("LedgerRequest", "key"), ("RecurringSchedule", "id"), ("RecurringOccurrence", "dueDate")):
             query = f'SELECT jsonb_agg(t ORDER BY "{order}") FROM "{table}" t;'
             restored = self.sql("restored", query, label=f"read restored {table}").stdout
             original = self.sql("existing", query, label=f"read backed up {table}").stdout
             require(restored == original and restored.strip(), f"Restore changed {table}")
         self.compare("restored")
         require(self.ledger_catalog("restored") == ledger_catalog, "Restore changed ledger SQL invariants")
+        require(self.recurrence_catalog("restored") == recurrence_catalog, "Restore changed recurrence SQL invariants")
         self.history("restored")
         self.prisma("restored", status)
         require(self.snapshot("restored") == backup_snapshot, "Restore changed records or totals")
         self.grant_runtime("restored")
         self.run([*ledger_probe, "restore"], label="replay persisted transfer and verify restored ledger balances",
+                 extra_env={"DATABASE_URL": self.url("restored", "app_runtime")})
+        self.run(recurring_probe, label="verify restored recurrence replay without additional postings",
                  extra_env={"DATABASE_URL": self.url("restored", "app_runtime")})
         encrypted_query = """SELECT "encryptedSecret" FROM "WebhookSubscription" WHERE "userId"=1;"""
         encrypted = self.sql("existing", encrypted_query, label="read backed-up ciphertext").stdout
@@ -497,7 +551,7 @@ class Rehearsal:
 
         self.prisma("integration", deploy)
         self.grant_runtime("integration")
-        self.sql("integration", 'GRANT DELETE ON "User" TO app_runtime;',
+        self.sql("integration", 'GRANT DELETE ON "User" TO app_runtime; GRANT INSERT, DELETE ON "RecurringTransaction" TO app_runtime;',
                  label="grant user cleanup only in disposable integration database")
         task = "test:coverage" if coverage else "test"
         results = self.run(["npm", "run", task], label=f"npm run {task} (disposable integration database)",

@@ -44,8 +44,13 @@ export function buildLocalFinancialAdvice(userMessage, financialContext) {
     }
   } else if (normalizedMessage.includes('subscription') || normalizedMessage.includes('recurring')) {
     if (financialContext.subscriptions.length > 0) {
-      const count = financialContext.subscriptions.length;
-      advice.push(`You have ${count} active subscriptions. Their costs are unavailable until schedule currencies are verified.`);
+      const next = financialContext.subscriptions[0];
+      if (next.currency && next.expectedAmount) {
+        advice.push(`The next tracked subscription in this view is ${next.name} for ${next.currency} ${next.expectedAmount}, scheduled on ${next.nextOccurrence}.`);
+      }
+      if (financialContext.unresolvedSubscriptions) advice.push('Some legacy subscription costs still need verification.');
+    } else if (financialContext.unresolvedSubscriptions) {
+      advice.push('Legacy subscription costs still need verification before they can be included.');
     } else {
       advice.push('No active subscriptions configured. Add them to monitor merchant renewals.');
     }

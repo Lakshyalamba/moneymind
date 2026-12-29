@@ -1,4 +1,5 @@
 import { compare, percentage, serializeAmount } from '../../shared/finance/money.js';
+import { calendarDate } from '../../shared/finance/calendar.js';
 import { readLegacyINR } from '../../shared/finance/legacyReports.js';
 import { PrismaClient } from '@prisma/client';
 import { formatDate, monthToDate, shiftDays } from '../../shared/utils/date.js';
@@ -68,22 +69,20 @@ export const checkAndGenerateAlerts = async (userId) => {
     }
 
     // 2. Upcoming Recurring & Subscription Alerts
-    const threeDaysLaterStr = formatDate(shiftDays(today, 3));
-    const todayStr = formatDate(today);
-
-    const recurring = await prisma.recurringTransaction.findMany({
+    const dueToday = calendarDate(formatDate(today));
+    const recurring = await prisma.recurringSchedule.findMany({
       where: {
         userId,
-        isActive: true,
-        nextOccurrence: { gte: todayStr, lte: threeDaysLaterStr }
+        status: 'ACTIVE', account: { archivedAt: null },
+        nextDue: { gte: dueToday, lte: shiftDays(dueToday, 3) }
       }
     });
 
     for (const item of recurring) {
-      const type = item.isSubscription ? 'upcoming_subscription' : 'upcoming_recurring';
-      const title = item.isSubscription ? 'Upcoming Subscription Renewal' : 'Upcoming Scheduled Bill';
-      const message = `Your ${item.isSubscription ? 'subscription' : 'scheduled bill'} for ${item.name} of ${item.amount.toFixed(2)} (schedule currency unverified) is due on ${item.nextOccurrence}.`;
-      const refId = `recurring-${item.id}-${item.nextOccurrence}`;
+      const type = item.subscription ? 'upcoming_subscription' : 'upcoming_recurring';
+      const title = item.subscription ? 'Upcoming Subscription Renewal' : 'Upcoming Scheduled Bill';
+      const message = `Your ${item.subscription ? 'subscription' : 'scheduled bill'} for ${item.name} of ${item.currency} ${serializeAmount(item.amount, item.currency)} is due on ${formatDate(item.nextDue)}.`;
+      const refId = `recurring-${item.id}-${formatDate(item.nextDue)}`;
 
       await notificationRegistry.dispatch({
         userId,

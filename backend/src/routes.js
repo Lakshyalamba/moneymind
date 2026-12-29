@@ -7,6 +7,7 @@ import authRoutes from './modules/auth/authRoutes.js';
 import transactionsRoutes from './modules/transactions/transactionsRoutes.js';
 import budgetsRoutes from './modules/budgets/budgetsRoutes.js';
 import goalsRoutes from './modules/goals/goalsRoutes.js';
+import { recurrencePaths } from './modules/recurrence/openApi.js';
 import subscriptionsRoutes from './modules/subscriptions/subscriptionsRoutes.js';
 import notificationsRoutes from './modules/notifications/notificationsRoutes.js';
 import analyticsRoutes from './modules/analytics/analyticsRoutes.js';
@@ -62,6 +63,7 @@ router.get('/openapi.json', (req, res) => {
     components: { securitySchemes: ledgerSecuritySchemes },
     paths: {
       ...ledgerOpenApiPaths,
+      ...recurrencePaths,
       '/api/health': {
         get: {
           summary: 'Retrieve server status and database connectivity',

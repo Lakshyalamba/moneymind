@@ -6,7 +6,7 @@ import { conflict, date, day, denomination, exact, identifier, invalid, key, mis
 
 export const ledgerDb = new PrismaClient();
 
-async function write(db, work) {
+export async function writeLedger(db, work) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       return await db.$transaction(work, { isolationLevel: 'ReadCommitted' });
@@ -18,29 +18,29 @@ async function write(db, work) {
   }
 }
 
-function idempotent(db, userId, operation, requestKey, input, work) {
+export async function executeLedgerRequest(tx, userId, operation, requestKey, input, work) {
+  if (requestKey === undefined) return { result: await work(), replayed: false };
   const fingerprint = createHash('sha256').update(JSON.stringify(input)).digest('hex');
-  return write(db, async tx => {
-    if (requestKey === undefined) return { result: await work(tx), replayed: false };
-    const { count } = await tx.ledgerRequest.createMany({
-      data: [{ userId, operation, key: requestKey, fingerprint }], skipDuplicates: true
-    });
-    const identity = { userId, operation, key: requestKey };
-    const where = { userId_operation_key: identity };
-    if (!count) {
-      const previous = await tx.ledgerRequest.findUniqueOrThrow({ where });
-      if (fingerprint !== previous.fingerprint) {
-        throw conflict('This idempotency key was used for a different request', 'IDEMPOTENCY_CONFLICT');
-      }
-      return { result: previous.response, replayed: true };
+  const identity = { userId, operation, key: requestKey };
+  const { count } = await tx.ledgerRequest.createMany({ data: [{ ...identity, fingerprint }], skipDuplicates: true });
+  const where = { userId_operation_key: identity };
+  if (!count) {
+    const previous = await tx.ledgerRequest.findUniqueOrThrow({ where });
+    if (fingerprint !== previous.fingerprint) {
+      throw conflict('This idempotency key was used for a different request', 'IDEMPOTENCY_CONFLICT');
     }
-    const result = JSON.parse(JSON.stringify(await work(tx)));
-    await tx.ledgerRequest.update({ where, data: { response: result } });
-    return { result, replayed: false };
-  });
+    return { result: previous.response, replayed: true };
+  }
+  const result = JSON.parse(JSON.stringify(await work()));
+  await tx.ledgerRequest.update({ where, data: { response: result } });
+  return { result, replayed: false };
 }
 
-async function lockAccounts(tx, userId, ids) {
+function idempotent(db, userId, operation, requestKey, input, work) {
+  return writeLedger(db, tx => executeLedgerRequest(tx, userId, operation, requestKey, input, () => work(tx)));
+}
+
+export async function lockAccounts(tx, userId, ids) {
   const unique = [...new Set(ids)];
   const accounts = await tx.$queryRaw`
     SELECT * FROM "FinancialAccount"
@@ -51,7 +51,7 @@ async function lockAccounts(tx, userId, ids) {
   return new Map(accounts.map(account => [account.id, account]));
 }
 
-function accepting(account, effectiveDate, currency = account.currency) {
+export function accepting(account, effectiveDate, currency = account.currency) {
   if (account.archivedAt) throw conflict('Reactivate this account before posting', 'ACCOUNT_ARCHIVED');
   if (currency !== account.currency) throw conflict('Account and posting currencies must match', 'ACCOUNT_CURRENCY_MISMATCH');
   const effective = day(effectiveDate);
@@ -101,7 +101,7 @@ export function updateAccount(userId, value, input, db = ledgerDb) {
   if (input.name !== undefined) data.name = text(input.name, 'name', 100);
   if (input.type !== undefined) data.type = type(input.type);
   if (input.archived !== undefined && typeof input.archived !== 'boolean') throw invalid('Use true or false', 'archived');
-  return write(db, async tx => {
+  return writeLedger(db, async tx => {
     const account = (await lockAccounts(tx, userId, [id])).get(id);
     if (input.archived !== undefined && input.archived !== Boolean(account.archivedAt)) {
       const at = new Date();
@@ -209,16 +209,23 @@ export async function postTransaction(db, userId, accountValue, requestKey, fing
   const incoming = key(requestKey, accountId !== undefined);
   return idempotent(db, userId, 'transaction.create', incoming, [accountId ?? null, fingerprint], async tx => {
     const account = accountId ? (await lockAccounts(tx, userId, [accountId])).get(accountId) : null;
-    if (account) accepting(account, data.financialDate, data.currency);
-    const row = await tx.transaction.create({ data: { ...data, userId } });
-    if (account) {
-      const posted = await makeEvent(tx, account, {
-        kind: row.kind.toUpperCase(), amount: row.amount, financialDate: row.financialDate, transactionId: row.id
-      });
-      row.accountPosting = posted;
-    }
-    return serializeTransaction(row);
+    return recordTransaction(tx, userId, account, data);
   });
+}
+
+// The caller owns the transaction and holds any account lock before entering.
+export async function recordTransaction(tx, userId, account, data) {
+  if (account) {
+    if (account.userId !== userId) throw missing('Account');
+    accepting(account, data.financialDate, data.currency);
+  }
+  const row = await tx.transaction.create({ data: { ...data, userId } });
+  if (account) {
+    row.accountPosting = await makeEvent(tx, account, {
+      kind: row.kind.toUpperCase(), amount: row.amount, financialDate: row.financialDate, transactionId: row.id
+    });
+  }
+  return serializeTransaction(row);
 }
 
 export async function assignTransaction(userId, value, input, requestKey, db = ledgerDb) {

@@ -194,7 +194,7 @@ export const calculateFinancialHealth = (current, previous, allTime, budgets, go
 function readAnalyticsData(userId, periods) {
   return readLegacyINR(prisma, userId, db => Promise.all([
     ...periods.map(period => db.transaction.findMany({
-      where: reportingWhere(userId, period, 'INR'), select: reportingFields
+      where: reportingWhere(userId, period, 'INR'), select: { ...reportingFields, recurringOccurrence: { select: { scheduleId: true } } }
     })),
     db.goal.findMany({ where: { userId } }),
     db.budget.findMany({ where: { userId } })
@@ -259,7 +259,7 @@ export const fetchAnalyticsData = async (userId, queryParams) => {
   const fixed = row => ['housing', 'utilities'].includes(budgetCategory(row));
   const periodicNotes = /subscription|monthly|recurring/;
   const fixedExpenses = sum(expenses.filter(fixed).map(row => row.amount));
-  const recurringExpenses = sum(expenses.filter(row => fixed(row) || periodicNotes.test((row.note ?? '').toLowerCase()))
+  const recurringExpenses = sum(expenses.filter(row => row.recurringOccurrence || fixed(row) || periodicNotes.test((row.note ?? '').toLowerCase()))
     .map(row => row.amount));
   const first = new Date(start);
   const last = new Date(end);

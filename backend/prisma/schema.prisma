@@ -30,6 +30,7 @@ model User {
   authSessions          AuthSession[]
   financialAccounts     FinancialAccount[]
   ledgerRequests        LedgerRequest[]
+  recurringSchedules    RecurringSchedule[]
 }
 
 enum TransactionCurrency {
@@ -63,6 +64,7 @@ model Transaction {
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   accountPosting LedgerEvent?
+  recurringOccurrence RecurringOccurrence?
 
   @@unique([id, userId])
   @@index([userId, date])
@@ -117,6 +119,9 @@ model RecurringTransaction {
   updatedAt         DateTime @updatedAt
 
   @@index([userId])
+  adoptedSchedule RecurringSchedule?
+
+  @@unique([id, userId])
   @@index([nextOccurrence, isActive])
 }
 
@@ -241,6 +246,7 @@ model FinancialAccount {
   updatedAt   DateTime            @updatedAt
   events      LedgerEvent[]       @relation("PrimaryAccount")
   incoming    LedgerEvent[]       @relation("DestinationAccount")
+  schedules   RecurringSchedule[]
 
   @@unique([id, userId, currency])
   @@index([userId, archivedAt, id])
@@ -262,6 +268,7 @@ model LedgerEvent {
   reversesId    String?             @unique @db.Uuid
   reverses      LedgerEvent?        @relation("EventReversal", fields: [reversesId, userId, currency], references: [id, userId, currency], onDelete: Restrict, onUpdate: Restrict)
   reversal      LedgerEvent?        @relation("EventReversal")
+  recurringOccurrence RecurringOccurrence?
   reason        String?             @db.VarChar(500)
   createdAt     DateTime            @default(now())
 
@@ -283,4 +290,73 @@ model LedgerRequest {
   createdAt   DateTime @default(now())
 
   @@id([userId, operation, key])
+}
+
+
+enum RecurrenceFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum ScheduleStatus {
+  ACTIVE
+  PAUSED
+  ENDED
+}
+
+model RecurringSchedule {
+  id             String              @id @db.Uuid
+  userId         Int
+  user           User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  legacyId       Int?                @unique
+  legacy         RecurringTransaction? @relation(fields: [legacyId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
+  name           String              @db.VarChar(100)
+  description    String              @db.VarChar(1000)
+  category       String              @db.VarChar(100)
+  provider       String?             @db.VarChar(100)
+  subscription   Boolean             @default(false)
+  accountId      String              @db.Uuid
+  currency       TransactionCurrency
+  account        FinancialAccount    @relation(fields: [accountId, userId, currency], references: [id, userId, currency], onDelete: Restrict, onUpdate: Restrict)
+  kind           TransactionKind
+  amount         Decimal             @db.Decimal(10, 2)
+  frequency      RecurrenceFrequency
+  startDate      DateTime            @db.Date
+  anchorDate     DateTime            @db.Date
+  endDate        DateTime?           @db.Date
+  nextDue        DateTime?           @db.Date
+  nextIndex      Int                 @default(0)
+  status         ScheduleStatus      @default(ACTIVE)
+  version        Int                 @default(1)
+  endedAt        DateTime?
+  endReason      String?             @db.VarChar(500)
+  unprocessedFrom DateTime?          @db.Date
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  occurrences    RecurringOccurrence[]
+
+  @@unique([id, userId])
+  @@unique([legacyId, userId])
+  @@index([userId, status, nextDue, id])
+  @@index([userId, subscription, status])
+}
+
+model RecurringOccurrence {
+  scheduleId      String             @db.Uuid
+  userId          Int
+  schedule       RecurringSchedule   @relation(fields: [scheduleId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
+  dueDate        DateTime            @db.Date
+  currency       TransactionCurrency
+  transactionId  Int?                @unique
+  transaction    Transaction?        @relation(fields: [transactionId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
+  postingId      String?             @unique @db.Uuid
+  posting        LedgerEvent?        @relation(fields: [postingId, userId, currency], references: [id, userId, currency], onDelete: Restrict, onUpdate: Restrict)
+  processedAt    DateTime?
+
+  @@id([scheduleId, dueDate])
+  @@unique([transactionId, userId])
+  @@unique([postingId, userId, currency])
+  @@index([userId, dueDate])
 }
