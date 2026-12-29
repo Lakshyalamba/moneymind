@@ -86,6 +86,10 @@ Budget limits use exact comparisons of posted month-to-date expenses with the co
 
 The local advisor distinguishes no activity, positive, balanced and negative recorded net cash flow. Balanced activity returns its exact income, expenses and zero net cash flow for the period. Incomplete and mixed-currency contexts withhold unsupported totals, and the API preserves its structured conflict response. The financial-health explanation uses the exact net cash flow sign and distinguishes a period with no activity. The health score remains a heuristic and its component weights and scoring formula are unchanged.
 
+## P1.2 account compatibility
+
+The [account ledger](ACCOUNT_LEDGER.md) preserves canonical cash-flow semantics for assigned and unassigned income and expenses. Opening positions, internal transfer pairs and their reversals affect account balances only. An audited income or expense reversal retires the original from financial calculations while preserving the original transaction and posting status in history and exports.
+
 ## Verified baseline findings
 
 These references refer to foundation commit `a96c04023ff02998a8a79a9e904cc500eda4f8e9`.

@@ -14,6 +14,7 @@
 | Independent P0 review | Conditional local pass. Production blocked |
 | P1.1 Financial transaction core | Implemented and verified locally. Production release remains blocked |
 | P1.1-R3 Cross-tab owner isolation | Independent local acceptance passed. P1.2 requires separate approval |
+| P1.2 Multi-account asset ledger | Independent local acceptance passed. Push and P1.3 await approval |
 | P2 Production delivery and verification | Pending |
 | P3 Read-only financial copilot | Pending |
 | P4 Predictive financial intelligence | Pending |
@@ -270,3 +271,49 @@ The aligned transaction, dashboard and advisor reports returned INR 100.00 incom
 The local checkpoint groups financial reports, dependent frontend ordering and integration readiness because the shared session fixture also asserts the corrected financial output. Separate commits capture owner isolation and documentation. Earlier test and session-generation revisions used for intermediate commits were verified against the preserved pre-R3 snapshot. The first intermediate frontend rehearsal omitted that session-generation dependency and failed 12 tests. The corrected intermediate retained the authentic R2 versions. It passed 87 PostgreSQL 18.6 tests and 28 frontend tests, plus the frontend build. The final R3 version passes the full suite.
 
 Combined local acceptance passed. P1.2 is eligible for isolated development after explicit approval. The [release gate](RELEASE_READINESS.md#independent-combined-r1r3-acceptance) remains closed for production.
+
+## P1.2 multi-account asset ledger verification
+
+The accepted checkpoint at `60a473d5c5d84eba3f7ff6fff09933e56a81a41e` started with a clean tree and an empty index, three local commits ahead of the verified remote ancestor. A normal fast-forward published only those three accepted commits to `origin/feat/moneymind-financial-core`. The local `feat/moneymind-account-ledger` branch starts at that checkpoint. The [ledger contract](ACCOUNT_LEDGER.md) and [transfer invariants](TRANSFER_INVARIANTS.md) describe the accounting model, API and rollback.
+
+| Verification | Result |
+|---|---|
+| PostgreSQL 16.15 and 18.6 integration coverage | 99 passed on each, zero failures or skips. Both measured 83.80% application lines, 83.04% branches and 82.01% functions. |
+| Fresh deployment, upgrade and drift | Six migration records matched their digests. All five accepted migration files were preserved byte-for-byte. The 19 fixture records and exact owner totals were preserved. Modeled drift including a ledger index was detected, and the fresh, upgraded and restored journal catalogs matched. |
+| Restricted-role backup and restore | Preserved historical evidence, auth and OAuth state, encrypted webhook configuration, account rows, journal events and idempotency outcomes. A restricted-role replay after restore retained INR 60,000.00 and INR 12,000.00 balances with one transfer. |
+| Backend checks | Build, Prisma validation and merchant rules passed. Database-free tests passed 62 with 12 PostgreSQL skips. |
+| Frontend checks | 35 tests passed with no failures or skips. Coverage measured 80.21% lines, 77.21% branches and 66.67% functions in the measured modules. Four dedicated calculator cases passed. The production build and SPA artifact checks passed. |
+| Controlled Chrome | Four disposable scenarios passed, including account workflows, the original Google owner switch, password/signup/logout transitions, frozen tab recovery and explicit OAuth checks. Chrome verified exact transfers, reversals, archive/reactivate, a linked expense and explicit assignment. Switching owners while transfer submission awaited CSRF emitted no transfer POST and cleared the old account view. |
+| Lint, dependencies and source scans | Lint passed with 21 backend and seven frontend warnings. Both npm audits and the current-source secret scan reported zero findings. CodeQL matched the accepted baseline with 45 warnings and one CSRF error. The gate still exits 1. |
+| Production migration | The release command still exits 1 before datasource access. |
+
+Integration coverage includes exact decimal and JPY validation, owner-scoped account resolution, CSRF and session-context checks through both API prefixes, historical evidence, correct cash-flow reversal, insufficient funds, concurrent transfers and expenses, archive races, idempotency conflicts, and replay after discarding a response body and restarting the API. An injected failure after writing the transfer and its idempotency outcome rolled back both projected movements and the reservation. The aligned INR 100.00 income, INR 40.00 expenses and INR 60.00 cash-flow invariant and R2/R3 browser regressions still passed.
+
+Intermediate failures remain recorded. The first adoption run incorrectly included the added models in its P0 schema projection. A later integration run passed adoption and restore, then found an ordering mismatch and a fixture restart that reused a Unix socket path. Sorting denomination totals and using a fresh fixture socket per process corrected those failures. A focused test invocation used an incorrect scratch path before the 11-case rerun passed. The first account browser run matched a closed correction form. Scoping the fixture to the open form fixed it. The ad hoc OpenAPI checker first expected ten route paths rather than the actual nine and was updated to check the expected paths explicitly. Both PostgreSQL versions and all four browser scenarios passed again with lifecycle audit events and catalog comparisons enabled.
+
+P1.2 awaits independent review and separate approval to commit or push. P1.3 and production release require separate approval.
+
+## Independent P1.2 acceptance
+
+The review started on `feat/moneymind-account-ledger` at `60a473d5c5d84eba3f7ff6fff09933e56a81a41e` with 23 modified files, 14 untracked files, 2,088 insertions, 56 deletions and an empty index. A read-only remote check confirmed that financial-core points to the accepted R1–R3 checkpoint. All six migration files, including the uncommitted ledger migration, retain their original bytes.
+
+The independent transfer run reproduced INR 65,000.00 and INR 7,000.00 opening positions. The INR 5,000.00 transfer produced INR 60,000.00 and INR 12,000.00, preserving INR 72,000.00 of combined assets. Income, expenses and budgets were unchanged. PostgreSQL enforced ownership, denomination, event shape, both movement projections, reversal relationships and posted transaction evidence. The shared runtime role could neither rewrite journal history nor edit a movement in the view. Active-account checks, the financial-date policy, historical funding sufficiency and request-key coordination also require the posting service's transaction. A role with direct INSERT permission can append a structurally valid event outside that workflow.
+
+Independent as-of tests covered the opening boundary, January month end, December year end, leap day and same-day transactions. A backdated transfer that would have made a later recorded date negative failed despite sufficient current funds. A subsequent opening correction exposed a historical shortfall of INR 2.00, consistent with the existing correction policy. Opposite-direction transfers, opening corrections competing with transfers and competing historical assignments preserved atomic results. A new test reproduced that a future-dated unassigned transaction could be assigned even though direct account posting rejected it. The posting service now applies the same UTC date guard to both paths. The existing unassigned transaction API and migration bytes were preserved.
+
+The review verified replay after response loss, restart, archive and restore, along with owner and operation scoping. Reversal of a reversal returned the existing unsupported-resource response. Reversing a transfer with an archived side failed until reactivation. An explicit compensating reversal could record a shortfall when the credited account had already spent the funds. Backup and restore now verify exact positions, movement pairs, the opening correction and idempotent replay of both the transfer and its reversal.
+
+| Verification | Independent result |
+|---|---|
+| Disposable PostgreSQL 16.15 | 104 passed with no failures or skips. Coverage was 83.98% lines, 83.43% branches and 82.31% functions. |
+| Disposable PostgreSQL 18.6 | 104 passed with no failures or skips. Coverage was 83.98% lines, 83.39% branches and 82.31% functions. |
+| Migration and restore | Fresh deploy, upgrade from financial-core, catalog and modeled drift checks, backup, restore and restricted grants passed on both versions. The original 19 fixture rows, exact totals, auth and OAuth records, and encrypted webhook state were preserved. |
+| Backend and frontend | Backend build, Prisma validation and merchant rules passed. Database-free tests passed 62 with 12 database skips. Frontend tests passed 35 with no skips at 80.21% lines, 77.21% branches and 66.67% functions. Four calculator tests, the frontend build, SPA artifacts and both OpenAPI prefixes passed. |
+| Browser | All four controlled Chrome scenarios passed. The Accounts scenario rejected duplicate submission and retried the exact request key after simulated response loss. Cross-tab replacement withheld a pending transfer and cleared the previous account view. |
+| Security and Git | Both lints passed with 21 backend and seven frontend warnings. Both npm audits and Gitleaks found zero issues. CodeQL retained 45 warnings and the existing CSRF error. The gate exits 1. Git whitespace checks passed. Production migration refused before datasource access. |
+
+R1 reporting still agreed on INR 100.00 income, INR 40.00 expenses and INR 60.00 net cash flow. Reconciliation, mixed-currency guards, downstream reports, alerts and webhooks, same-owner request ordering and R3 cross-tab isolation retained their existing coverage. Recurring posting and bulk import confirmation remain guarded.
+
+The initial expanded ledger regression failed on the future-date assignment path. A later PostgreSQL 18.6 run used the wrong SQLSTATE expectation for its RESTRICT violation, which also interrupted the permission fixture before it could reverse its temporary movement. PostgreSQL versions report the RESTRICT violation with different integrity SQLSTATEs. The final test checks either valid violation and uses separate fixture accounts. The first combined browser run attempted to use the original dashboard period control before it rendered. The fixture now waits for the control, and the full run passed without relaxing assertions.
+
+P1.2 passed independent local acceptance. P1.3 is ready for isolated development after separate approval. P2 retains bounded aggregate and shared rate-limit work. P6 retains improved pending and retry feedback. See the [release decision](RELEASE_READINESS.md#independent-p12-acceptance).

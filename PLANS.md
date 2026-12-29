@@ -86,6 +86,8 @@ R3 addresses the independent two-owner Chrome reproduction. The browser verifies
 - **Tests and acceptance.** Reconcile synthetic balances exactly by account and currency. Prove both sides commit together and repeat submission preserves a single transfer. Verify cross-owner transfer rejection and accurate dashboard labels.
 - **Migration, rollback and PRs.** Land accounts and a compatible historical projection, then posting/transfer APIs, then terminology. Preserve legacy source rows and compare balances before switching reads. Rollback uses compatible reads and pauses writes that old code cannot interpret.
 
+Implementation and verification use the [account ledger contract](docs/engineering/ACCOUNT_LEDGER.md) and [transfer invariants](docs/engineering/TRANSFER_INVARIANTS.md). Independent P1.2 acceptance passed. P1.3 requires separate approval.
+
 ### P1.3 — Recurrence semantics and concurrency
 
 - **Objective and files.** Make schedule processing repeatable. Review M/subscriptions, M/transactions, the schema and F/features/subscriptions.

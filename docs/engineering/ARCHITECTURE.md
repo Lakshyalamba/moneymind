@@ -31,6 +31,9 @@ Authenticated frontend reports bind results to the applied date/filter selection
 
 The browser auth lifecycle binds the React generation to an opaque tag verified by the API. Authenticated middleware compares the request tag after verifying the durable session and returns the matching tag on authorized responses. The SPA also checks the current cookie marker and rechecks after parsing. Session-changing flows notify other documents through invalidation-only events. Those documents hide and remount their protected state after verifying the new session with the server. Same-family credential rotation keeps the tag. The [authentication contract](AUTHENTICATION.md#p11-r3-cross-tab-session-and-owner-isolation) describes lifecycle verification, fallback and rollout.
 
+The P1.2 account journal stores append-only asset activity and projects two movements from each transfer fact. Canonical income and expense still use the transaction table, with audited reversals excluded from reports. PostgreSQL owns transfer integrity, request keys and exact account balances. See the [account ledger](ACCOUNT_LEDGER.md) and [transfer invariants](TRANSFER_INVARIANTS.md).
+
+
 ## Target
 
 ```mermaid

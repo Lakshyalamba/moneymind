@@ -142,3 +142,15 @@ The two-tab owner transition, protected response binding, pending financial muta
 The existing process-local limiter can exhaust a shared budget during a dense multi-tab journey. The fixture observed HTTP 429 on the profile verification endpoint alongside financial reads. Track shared throttling and bounded reads under P2. Track clearer retry and loading states under P6. These issues do not prevent isolated P1.2 development.
 
 Production still requires the existing CodeQL CSRF gate to be resolved, historical credential containment, actual database migration adoption with backup evidence, and hosted infrastructure verification. The production migration refusal remains in place.
+
+## P1.2 local verification gate
+
+**The ledger passed local verification on disposable PostgreSQL 16.15 and 18.6 and in controlled Chrome.** The account branch is based on the published accepted financial-core checkpoint. The [ledger verification record](PROGRESS.md#p12-multi-account-asset-ledger-verification) covers exact balances, atomicity, owner isolation, persistent request keys, migration integrity and recovery.
+
+Production retains the existing migration guard. Actual target schema and history, backup evidence, runtime grants, historical credential containment, hosted infrastructure verification and the CodeQL CSRF gate remain open. The account ledger changes remain local pending independent acceptance and separate commit authorization. P1.3 awaits separate approval.
+
+## Independent P1.2 acceptance
+
+**P1.2 passed. P1.3 is ready for isolated development after separate authorization.** The independent review verified the exact transfer, historical balances, journal and transaction consistency, idempotency, rollback, owner isolation and recovery. Future-dated account assignment now uses the same posting-date guard as a direct posting. See the [verification record](PROGRESS.md#independent-p12-acceptance).
+
+Production release remains blocked by the existing CodeQL CSRF gate, historical credential containment, target migration adoption, runtime grant and backup evidence, and hosted infrastructure verification. The migration command still refuses access before connecting. P1.2 is a local checkpoint awaiting push approval.
