@@ -24,6 +24,13 @@ P0.4 uses a bounded parser for the dashboard calculator and loads protected feat
 
 The [financial transaction core](FINANCIAL_CORE.md) adds exact, per-denomination cash-flow aggregation, typed calendar dates, and explicit quarantine of ambiguous history.
 
+The validated transaction report contract uses confirmed currency, kind, financial date and exact Decimal amounts. The transaction summary groups in PostgreSQL, while the guarded INR dashboard and advisor share canonical rows and exact aggregation helpers. Legacy audit text remains available through reconciliation and export.
+
+Authenticated frontend reports bind results to the applied date/filter selection, its refresh revision and the browser session generation. Replacing a request aborts its transport and invalidates its controller identity. The response is checked after parsing, and results from a superseded request cannot update report data, loading, or errors. A session-generation change remounts protected screens and the floating advisor. Clearing a conversation cancels its outstanding reply. The request scope uses the existing browser auth client and React effect cleanup.
+
+
+The browser auth lifecycle binds the React generation to an opaque tag verified by the API. Authenticated middleware compares the request tag after verifying the durable session and returns the matching tag on authorized responses. The SPA also checks the current cookie marker and rechecks after parsing. Session-changing flows notify other documents through invalidation-only events. Those documents hide and remount their protected state after verifying the new session with the server. Same-family credential rotation keeps the tag. The [authentication contract](AUTHENTICATION.md#p11-r3-cross-tab-session-and-owner-isolation) describes lifecycle verification, fallback and rollout.
+
 ## Target
 
 ```mermaid

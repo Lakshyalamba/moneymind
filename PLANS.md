@@ -66,10 +66,22 @@ The approved implementation covers the transaction slice. See the [financial cor
 - **Tests and acceptance.** Verify rounding boundaries, invalid dates, precision limits, timezone boundaries and all write paths. Reconcile row counts and totals exactly per owner and currency. Document legacy currency policy before backfill.
 - **Migration, rollback and PRs.** Add nullable typed columns and backfill with exception reports, then switch consumers and enforce constraints. Review schema/backfill separately from API/UI conversion. Keep original columns through rollback window.
 
+### P1.1-R1 — Canonical reporting
+
+The independent review found that reconciled values could disappear from analytics and advisor totals when the historical type included spaces or different case. R1 uses validated kind, confirmed currency, normalized date, and exact Decimal values across reporting. See the [regression and audit](docs/engineering/FINANCIAL_CORE.md#p11-r1-canonical-reporting-and-audit). P1.2 remains gated on independent approval of R1.
+
+### P1.1-R2 — Request consistency and financial boundaries
+
+R2 covers dashboard and transaction report request ordering, owner and advisor conversation changes, exact budget thresholds, balanced cash flow explanations, and test fixture readiness. The independent review reproduced a late Previous Month response replacing Current Month totals. The corrected report remains tied to the active request for the same owner. Final acceptance found an owner-context issue when Google sign-in changes the shared session in another tab. P1.2 remains blocked on that issue and awaits separate approval. See the [focused acceptance gate](docs/engineering/RELEASE_READINESS.md#independent-r1-and-r2-acceptance).
+
+### P1.1-R3 — Cross-tab session and financial owner isolation
+
+R3 addresses the independent two-owner Chrome reproduction. The browser verifies an API-issued session tag, rejects mismatched responses and retires old owner state on account or session replacement. Password login, signup, Google OAuth, logout and same-family refresh share the lifecycle. Acceptance requires controlled browser red and green evidence, both API prefixes, unchanged financial invariants and a blocked production migration command. See the [authentication contract](docs/engineering/AUTHENTICATION.md#p11-r3-cross-tab-session-and-owner-isolation) and [release gate](docs/engineering/RELEASE_READINESS.md#p11-r3-local-verification-gate). Independent R3 acceptance passed. P1.2 is ready for isolated development after separate user approval. Production restrictions remain in force.
+
 ### P1.2 — Posting, accounts, transfers and terminology
 
 - **Objective and files.** Centralize postings in M/transactions and integrate M/subscriptions, analytics, budgets, source schema and F/features/analytics.
-- **Dependencies, scope and non-goals.** P1.1. Introduce accounts, opening balances, atomic paired transfers and posting identities. Define cash flow and the evidence required for net worth. Live bank connectivity is outside scope.
+- **Dependencies, scope and non-goals.** P1.1 and independent R3 acceptance. Introduce accounts, opening balances, atomic paired transfers and posting identities. Define cash flow and the evidence required for net worth. Live bank connectivity is outside scope.
 - **Security and financial correctness.** Authorize both transfer sides and enforce currency policy. Transfers conserve value and are excluded from income and spend. Maintain traceable manual corrections.
 - **Tests and acceptance.** Reconcile synthetic balances exactly by account and currency. Prove both sides commit together and repeat submission preserves a single transfer. Verify cross-owner transfer rejection and accurate dashboard labels.
 - **Migration, rollback and PRs.** Land accounts and a compatible historical projection, then posting/transfer APIs, then terminology. Preserve legacy source rows and compare balances before switching reads. Rollback uses compatible reads and pauses writes that old code cannot interpret.
@@ -213,6 +225,8 @@ The approved implementation covers the transaction slice. See the [financial cor
 ## P6 — Premium frontend and product experience
 
 ### P6.1 — Design system, dashboard and core flows
+
+The R2 financial screens cancel superseded work. P6 can evaluate debounced list search and granular widget retry displays for perceived performance while preserving the active report and owner guards.
 
 - **Objective and files.** Deliver consistent responsive fintech screens through F/components, styles, locales and features for analytics, AI, transactions, auth and simulation.
 - **Dependencies, scope and non-goals.** Reuse P2.3 harness and deliver against stable P1, P3 and P5 contracts. Cover dashboard, copilot, simulations, import review and synthetic demo. Branding changes never alter financial semantics.

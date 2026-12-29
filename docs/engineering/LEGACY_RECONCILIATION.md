@@ -8,6 +8,10 @@ Currency confirmation sets only the typed fields, retains the stored original va
 
 Exact summaries omit all unresolved rows. An unresolved row with an unknown financial date might fall in any requested period, so the completeness flag conservatively counts every unresolved row for that owner even when a date range is supplied. The known totals remain available by currency.
 
+### R1 reporting consistency
+
+The original type and date remain on the row for audit. Every authoritative calculation uses the validated kind and financial date after confirmation. In the regression, confirming the synthetic original type `" Expense "` in INR includes 40.00 in transaction, dashboard and advisor expenses, with 100.00 income and 60.00 net cash flow. Confirmation retry preserves IDs, original strings, timestamps and values without increasing report counts. See [canonical reporting](FINANCIAL_CORE.md#p11-r1-canonical-reporting-and-audit) for eligibility and compatibility.
+
 ## Rehearsal and rollback
 
 The rehearsals start with byte-verified P0 migrations, representative P0 data, and separate runtime and release principals in a fresh socket-only cluster. The pre/post comparison projects the original columns to verify all original records and exact owner totals. A separate synthetic owner adds USD and JPY rows and an ambiguous timestamp before backup, so the restored snapshot verifies the new shape as well as all original evidence and previously exercised security records. Tests use synthetic owner confirmations only.

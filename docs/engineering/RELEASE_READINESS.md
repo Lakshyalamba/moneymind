@@ -91,3 +91,54 @@ The prior reduction from 50 to 48 database-free passes came entirely from replac
 | Calculator | 98.23% / — | 92.96% | 100% |
 
 Backend coverage includes unloaded application JS files and actual spawned API processes, excluding tests, migrations, offline scripts and generated dependencies. Frontend coverage excludes unloaded modules and browser JSX. Maintain the calculator gate and the observed integration baseline for sensitive branches. Target remaining exception handling in browser security, refresh-token misses, and DNS/TLS cleanup in webhook transport. Measure gains per critical module as real tests land and keep global coverage descriptive.
+
+
+## P1.1-R1 independent review gate
+
+The independent P1.1 review reproduced a legacy classification discrepancy and stopped P1.2. R1 introduced a failing-then-passing database regression and routed the dashboard, advisor and dependent reporting calculations through the canonical financially dated and classified records. See the [financial core audit](FINANCIAL_CORE.md#p11-r1-canonical-reporting-and-audit). The final PostgreSQL 16.15 and 18.6 rehearsals each passed 79 cases. Controlled dashboard and OAuth browser journeys passed during implementation verification.
+
+**Independent acceptance is blocked.** The server-side reconciliation result and PostgreSQL snapshot passed. A controlled Chrome run reproduced wrong-period monetary values after rapid dashboard filter changes. A previous-month response arrived after the current-month response and replaced INR 100.00 current-month income with INR 700.00 while Current Month stayed selected. `frontend/src/features/analytics/Dashboard.jsx:147–195` writes results and loading state from each request without checking whether its period is still active.
+
+The acceptance check must cover a delayed successful response and a delayed incomplete-report response. After a filter change, charts, exact totals, financial health, loading state, and completeness messaging must belong to the active period. The independent review also recorded a zero-net-cash-flow fallback that returns empty text, a health explanation that calls zero savings negative, and an exact-limit budget alert that uses `budget_exceeded` while the budget report says `exceeded: false`. The alert type is mapped to `budget.exceeded` for subscribed receivers.
+
+Keep the local checkpoint and P1.2 pending independent acceptance of the report-scope fix. Production readiness remains blocked by historical credential containment, database adoption, hosted verification and the CodeQL gate.
+
+
+## P1.1-R2 local verification gate
+
+The R1 dashboard scope blocker reproduced in a permanent React test. The corrected production SPA retained the active Current Month INR 100.00 total after delayed Previous Month success, incomplete-report and network failures. The browser also passed reconciliation and controlled OAuth. The guarded dashboard, transaction report, and advisor conversation state remain bound to their current request or session.
+
+The exact budget boundary tests verify INR 0.29, 0.30 and 0.31 against INR 0.30, including reconciled activity and repeated notification evaluation. Exactly INR 0.30 produces a limit-reached warning and no exceeded event. Balanced advisor responses and financial health explanations now describe exact zero net cash flow. The original INR 100.00, 40.00 and 60.00 result and repeatable-read assertions remain verified.
+
+A full PostgreSQL 16.15 attempt captured the OAuth child still waiting for its Unix socket after the fixed startup polling window, with no HTTP calls or child exit. The OAuth, session and webhook fixtures now wait for the actual listen announcement, bounded by their existing overall test deadlines. Diagnostics retain allowlisted assertion metadata, HTTP method, path without query, status, duration and fixture lifecycle. No authorization assertion was relaxed. Older failures that only retained the suite name cannot be independently attributed to this cause.
+
+P1.2 requires a separate acceptance decision. Production remains blocked by the CodeQL CSRF gate, historical credential containment, actual database adoption and hosted verification. Existing misclassified budget alerts remain historical evidence, as described in the [budget boundary contract](FINANCIAL_CORE.md#p11-r2-request-and-zero-value-boundaries).
+
+
+## Independent R1 and R2 acceptance
+
+**Combined acceptance and P1.2 are blocked.** The server-side financial invariant and the same-owner dashboard request-order cases passed. Controlled Chrome reproduced a different owner-context issue after normal Google sign-in with synthetic accounts in two tabs of one browser.
+
+Google sign-in installs new shared browser session cookies and redirects to the dashboard. The browser auth client announces a session change on the password sign-in path. The Google completion path verifies the new session locally and leaves an already-open tab's session generation unchanged. The React generation regression injects a session-change notification and verifies the receiver. The two-tab browser check exercises the Google completion path that must produce the notification.
+
+After the second account signed in, both tabs' profile API calls identified the second account. The tab that remained open accepted the delayed first account's Previous Month INR 700.00 report. Changing its period next showed INR 250.00 for the second account while the profile label still showed the first account. The server returned the correct data for each request's authenticated session. The display crossed the browser's owner boundary.
+
+The acceptance regression must exercise the actual two-tab Google completion flow. Switching owners must retire the old tab's profile and report state, discard in-flight responses from the previous owner and bind subsequent reads to the displayed owner. Existing authentication, report-scope and financial boundary regressions must remain intact.
+
+Historical notification evidence remains preserved. A previously misclassified limit-reached alert can still occupy the old exceeded deduplication key. Unbounded analytics reads and interface refinements remain tracked for P2 and P6. The local Git checkpoint remains uncommitted. Production release additionally remains blocked by the CodeQL CSRF gate, credential containment, actual migration adoption and hosted verification.
+
+## P1.1-R3 local verification gate
+
+The permanent controlled Chrome regression uses two synthetic accounts and shared browser cookies. It fails on the prior build when an INR 700.00 response renders after the other tab completes Google OAuth. The corrected build discards that response and pairs INR 250.00 with the second account's verified name. Additional browser scenarios cover account replacement through signup without cross-tab signals, password sign-in through storage events, old advisor and transaction state, logout, and controlled provider linking and rejection paths. The [verification log](PROGRESS.md#p11-r3-cross-tab-owner-isolation) records measured results and failed runs.
+
+Local implementation awaits independent R3 review and explicit approval before committing or beginning P1.2. Hosted HTTPS routing, production cookie propagation, and the public preview and release path still require verification. Existing release blockers include the CodeQL CSRF error, historical credential containment, target-schema and migration adoption evidence, backups and hosted verification. Production migration execution still refuses before datasource access.
+
+## Independent combined R1–R3 acceptance
+
+**Local checkpoint passed. P1.2 may begin after separate approval. Production release remains blocked.**
+
+The two-tab owner transition, protected response binding, pending financial mutation, and fail-closed recovery passed with synthetic data. The aligned financial reports, same-owner request ordering and exact budget thresholds passed on the verified checkout. See the [independent run record](PROGRESS.md#independent-combined-r1r3-acceptance).
+
+The existing process-local limiter can exhaust a shared budget during a dense multi-tab journey. The fixture observed HTTP 429 on the profile verification endpoint alongside financial reads. Track shared throttling and bounded reads under P2. Track clearer retry and loading states under P6. These issues do not prevent isolated P1.2 development.
+
+Production still requires the existing CodeQL CSRF gate to be resolved, historical credential containment, actual database migration adoption with backup evidence, and hosted infrastructure verification. The production migration refusal remains in place.
