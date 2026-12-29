@@ -226,14 +226,21 @@ test('Google flow uses actual routes, persistent state and a controlled provider
     const code = await authorize(flow, account);
     const replies = await Promise.all(Array.from({ length: 2 }, () =>
       callback(flow, { state: flow.state, code }, flow.browser, '/api/v1')));
-    const success = replies.find(reply => reply.headers.location === origin + '/dashboard');
-    assert.equal(replies.filter(reply => reply.headers.location === origin + '/dashboard').length, 1);
-    redirect(success, '/dashboard');
+    const success = replies.find(reply => reply.headers.location === origin + '/dashboard?session=established');
+    assert.equal(replies.filter(reply => reply.headers.location === origin + '/dashboard?session=established').length, 1);
+    redirect(success, '/dashboard?session=established');
     assert.equal(success.body, null);
     const browserSession = cookies(success);
     assert.ok(browserSession.includes('__Host-mm_access=') && browserSession.includes('__Host-mm_refresh=') &&
       browserSession.includes('__Host-mm_csrf='));
-    assert.ok(success.headers['set-cookie'].every(cookie => cookie.includes('HttpOnly; Secure; SameSite=Lax')));
+    const protectedCookies = success.headers['set-cookie'].filter(value => /^__Host-mm_(?:access|refresh|csrf)=/.test(value));
+    assert.equal(protectedCookies.length, 3);
+    assert.ok(protectedCookies.every(cookie => cookie.includes('HttpOnly; Secure; SameSite=Lax')));
+    const context = success.headers['x-moneymind-session-context'];
+    assert.match(context, /^[a-f0-9]{64}$/);
+    const marker = success.headers['set-cookie'].find(value => value.startsWith('__Host-mm_context='));
+    assert.ok(marker.startsWith('__Host-mm_context=' + context + ';') &&
+      marker.includes('Secure; SameSite=Lax') && marker.includes('Path=/') && !marker.includes('HttpOnly'));
     const who = await call('/api/profile', { cookie: browserSession });
     assert.equal(who.status, 200);
     assert.equal(who.body.user.email, account.email);
@@ -244,7 +251,7 @@ test('Google flow uses actual routes, persistent state and a controlled provider
     const next = await start();
     const nextCode = await authorize(next, { ...account, email: newEmail() });
     const second = await callback(next, { state: next.state, code: nextCode });
-    redirect(second, '/dashboard');
+    redirect(second, '/dashboard?session=established');
     assert.equal((await call('/api/v1/profile', { cookie: cookies(second) })).body.user.id, who.body.user.id);
     const logout = await mutate('/api/auth/logout', {}, browserSession);
     assert.equal(logout.status, 200);
@@ -262,7 +269,7 @@ test('Google flow uses actual routes, persistent state and a controlled provider
       callback(a, { code: codeA, state: a.state }),
       callback(b, { code: codeB, state: b.state })
     ]);
-    assert.ok(responses.some(response => response.headers.location === origin + '/dashboard'));
+    assert.ok(responses.some(response => response.headers.location === origin + '/dashboard?session=established'));
     assert.equal(await prisma.user.count({ where: { googleId: account.sub } }), 1);
     assert.equal(await prisma.user.count({ where: { email: account.email } }), 1);
   });
@@ -330,7 +337,7 @@ test('Google flow uses actual routes, persistent state and a controlled provider
     redirect(await callback(retry, { code: retryCode, state: retry.state }), '/profile?google=failed');
     const signIn = await start('/api/auth/google', { purpose: 'LINK' }, loser.session);
     const signInCode = await authorize(signIn, provider);
-    redirect(await callback(signIn, { code: signInCode, state: signIn.state }), '/dashboard');
+    redirect(await callback(signIn, { code: signInCode, state: signIn.state }), '/dashboard?session=established');
     assert.equal((await prisma.user.findUnique({ where: { googleId: provider.sub } })).id, owner.id);
     assert.deepEqual(await prisma.transaction.findUnique({ where: { id: money.id } }), money);
   });

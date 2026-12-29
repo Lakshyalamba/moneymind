@@ -165,10 +165,16 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
       assert.ok(cookie.includes('; Path=/') && cookie.includes('; Secure') && cookie.includes('; SameSite=Lax'));
       assert.ok(!cookie.includes('; Domain=') && cookie.includes('; Max-Age='));
     }
+    const context = result.headers['x-moneymind-session-context'];
+    assert.match(context, /^[a-f0-9]{64}$/);
+    const marker = result.headers['set-cookie'].find(value => value.startsWith('__Host-mm_context='));
+    assert.ok(marker.startsWith('__Host-mm_context=' + context + ';') &&
+      marker.includes('; Secure; SameSite=Lax') && marker.includes('; Path=/') && !marker.includes('; HttpOnly'));
+    assert.notEqual(context, jwt.decode(access).sid);
     credentials.push(access, refreshToken);
     assert.ok(!JSON.stringify(result.body).includes(refreshToken) && !('token' in result.body));
     assert.equal(result.headers['cache-control'], 'no-store');
-    return { access, refreshToken };
+    return { access, refreshToken, context };
   };
   await start();
   await t.test('API and Swagger responses have separate CSPs and nonce isolation', async () => {
@@ -315,6 +321,7 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
       assert.equal(preflight.headers['access-control-allow-origin'], trusted);
       assert.match(preflight.headers.vary, /Origin/i);
       assert.match(preflight.headers['access-control-allow-headers'], /X-CSRF-Token/i);
+      assert.match(preflight.headers['access-control-allow-headers'], /X-MoneyMind-Session-Context/i);
       assert.equal((await request(socketPath, profileUrl, {
         method: 'PUT', bearer: first.access, body: { bio: 'bearer' }
       })).status, 200);
@@ -328,11 +335,56 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
     assert.equal((await profile('/api', cli.body.token)).status, 200);
   });
 
+  await t.test('browser context guards protected data, writes and auth operations on both prefixes', async () => {
+    assert.notEqual(first.context, independent.context);
+    const otherCookies = accessName + '=' + independent.access + '; ' + refreshName + '=' + independent.refreshToken;
+    const header = 'X-MoneyMind-Session-Context';
+    const otherId = jwt.decode(independent.access).sid;
+    const before = await prisma.authRefreshCredential.count({ where: { sessionId: otherId } });
+    for (const prefix of ['/api', '/api/v1']) {
+      const profileUrl = prefix + '/profile';
+      const wrong = { Origin: trusted, [header]: first.context };
+      const same = { Origin: trusted, [header]: independent.context };
+      const claimed = await request(socketPath, profileUrl, { headers: same });
+      assert.equal(claimed.status, 401);
+      assert.equal(claimed.headers[header.toLowerCase()], undefined);
+
+      const visible = await request(socketPath, profileUrl, { cookie: otherCookies, headers: same });
+      assert.equal(visible.status, 200);
+      assert.equal(visible.headers[header.toLowerCase()], independent.context);
+      assert.match(visible.headers['access-control-expose-headers'], /X-MoneyMind-Session-Context/i);
+      const hidden = await request(socketPath, profileUrl, { cookie: otherCookies, headers: wrong });
+      assert.equal(hidden.status, 409);
+      assert.equal(hidden.body.code, 'SESSION_CONTEXT_CHANGED');
+      assert.equal(hidden.body.user, undefined);
+      assert.equal(hidden.headers[header.toLowerCase()], undefined);
+
+      const setup = await csrf(otherCookies, false, prefix);
+      for (const [method, path, body] of [
+        ['PUT', '/profile', { bio: 'must not be applied' }],
+        ['POST', '/auth/refresh-token'], ['POST', '/auth/logout']
+      ]) {
+        const refused = await request(socketPath, prefix + path, {
+          ...setup, method, body, headers: { ...setup.headers, [header]: first.context }
+        });
+        assert.equal(refused.status, 409);
+        assert.equal(refused.body.code, 'SESSION_CONTEXT_CHANGED');
+        assert.ok(!(refused.headers['set-cookie'] ?? []).some(cookie =>
+          cookie.startsWith(accessName + '=') || cookie.startsWith(refreshName + '=')));
+      }
+      const unchanged = await request(socketPath, profileUrl, { cookie: otherCookies, headers: same });
+      assert.equal(unchanged.status, 200);
+      assert.equal(unchanged.body.user.bio, visible.body.user.bio);
+    }
+    assert.equal(await prisma.authRefreshCredential.count({ where: { sessionId: otherId } }), before);
+  });
+
   await t.test('rotation stores only digests and replay revokes the family', async () => {
     const result = await refresh(first.refreshToken, '/api/v1');
     assert.equal(result.status, 200);
     const rotated = readCredentials(result);
     assert.ok(rotated.refreshToken !== first.refreshToken, 'rotation must issue a distinct credential');
+    assert.equal(rotated.context, first.context);
     const stored = await prisma.authRefreshCredential.findMany({ where: { sessionId: firstId } });
     assert.equal(stored.length, 2);
     for (const value of [first.refreshToken, rotated.refreshToken]) {

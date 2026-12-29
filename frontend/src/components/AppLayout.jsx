@@ -14,10 +14,10 @@ function AppLayout() {
   if (session === 'unavailable') {
     return <p role="alert">Session verification is unavailable. Reload to try again.</p>;
   }
-  if (session !== 'authenticated') return <Navigate to="/login" replace />;
+  if (session !== 'authenticated' && session !== 'checking') return <Navigate to="/login" replace />;
 
   return (
-    <div className="dashboard-layout">
+    <div className="dashboard-layout" data-protected-session hidden={session === 'checking'}>
       <Sidebar />
       <main className="dashboard-content">
         <Outlet />

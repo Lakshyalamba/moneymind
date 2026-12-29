@@ -1,4 +1,7 @@
 import { bearerRequest } from '../../modules/auth/browserPolicy.js';
+import {
+  rejectSessionContext, requireSessionContext, SessionContextMismatch, sessionContextHeader
+} from '../../modules/auth/sessionContext.js';
 import { accessFromRequest, authenticateAccess } from '../../modules/auth/sessionService.js';
 
 export const authenticateToken = async (req, res, next) => {
@@ -10,7 +13,12 @@ export const authenticateToken = async (req, res, next) => {
   let identity;
   try {
     identity = await authenticateAccess(token);
-  } catch {
+    if (identity) {
+      const context = requireSessionContext(identity.sessionId, req.get(sessionContextHeader));
+      res.set(sessionContextHeader, context);
+    }
+  } catch (error) {
+    if (error instanceof SessionContextMismatch) return rejectSessionContext(res);
     return res.status(503).json({ error: 'Session verification is temporarily unavailable' });
   }
   if (!identity) {

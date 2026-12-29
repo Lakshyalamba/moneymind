@@ -1,0 +1,600 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import http from 'node:http';
+import { extname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const scenario = process.argv[2];
+assert.ok(['google', 'transitions', 'oauth'].includes(scenario));
+const scratch = await mkdtemp('/tmp/mm-browser-');
+const apiSocket = join(scratch, 'api.sock');
+const fixtureFile = join(scratch, 'google.json');
+const fixtures = {};
+await writeFile(fixtureFile, '{}');
+const dist = join(process.cwd(), '../frontend/dist');
+const headerText = await readFile(join(dist, '_headers'), 'utf8');
+const spaHeaders = Object.fromEntries(headerText.split('\n').slice(1).filter(Boolean).map(line => {
+  const i = line.indexOf(':');
+  return [line.slice(0,i).trim(), line.slice(i+1).trim()];
+}));
+const violations = new Set();
+const failures = [];
+let rateLimited = 0;
+const gates = new Map();
+function delayReport(key, result = 'forward') {
+  const release = Promise.withResolvers();
+  const gate = { release, result };
+  gates.set(key, gate);
+  return gate;
+}
+const processes = [];
+const tabs = [];
+const web = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  if (url.pathname.startsWith('/api/')) {
+    const key = url.pathname === '/api/analytics' ? url.searchParams.get('period') : url.pathname;
+    const gate = gates.get(key);
+    if (gate) {
+      gates.delete(key);
+      if (gate.result !== 'upstream-response') await gate.release.promise;
+      if (gate.result === 'incomplete') {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Stale incompatible fixture', reporting: { excludedCount: 3 } }));
+        return;
+      }
+      if (gate.result === 'network-error') {
+        res.writeHead(503, { 'X-R2-Simulated-Network-Error': 'yes' });
+        res.end();
+        return;
+      }
+    }
+    const upstream = http.request({ socketPath: apiSocket, path: req.url, method: req.method, headers: req.headers }, async out => {
+      if (out.statusCode === 429) rateLimited++;
+      if (gate?.result === 'upstream-response') {
+        gate.upstream = out.statusCode;
+        await gate.release.promise;
+      }
+      res.writeHead(out.statusCode, out.headers);
+      out.pipe(res);
+    });
+    upstream.on('error', () => { res.writeHead(502); res.end(); });
+    req.pipe(upstream);
+    return;
+  }
+  try {
+    const file = url.pathname.startsWith('/assets/') ? url.pathname : '/index.html';
+    const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html' };
+    res.writeHead(200, { ...spaHeaders, 'Content-Type': types[extname(file)] ?? 'application/octet-stream' });
+    res.end(await readFile(join(dist, file)));
+  } catch {
+    res.end();
+  }
+});
+function child(command, args, env) {
+  const p = spawn(command, args, { env, stdio: ['ignore', 'ignore', 'pipe'] });
+  processes.push(p);
+  p.stderr.on('data', chunk => failures.push(chunk.toString()));
+  return p;
+}
+async function eventually(attempt, label) {
+  for (let i = 0; i < 160; i++) {
+    if (await attempt()) return;
+    await delay(50);
+  }
+  throw new Error(label);
+}
+async function tab(port) {
+  const target = await (await fetch('http://127.0.0.1:' + port + '/json/new?about:blank', { method: 'PUT' })).json();
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, { once: true });
+    socket.addEventListener('error', reject, { once: true });
+  });
+  tabs.push(socket);
+  let id = 0;
+  const pending = new Map();
+  const events = new Map();
+  socket.addEventListener('message', event => {
+    const payload = JSON.parse(event.data);
+    if (!pending.has(payload.id)) {
+      for (const [method, handler] of events) {
+        if (method === payload.method) handler(payload.params);
+      }
+      return;
+    }
+    const { resolve, reject } = pending.get(payload.id);
+    pending.delete(payload.id);
+    if (payload.error) reject(new Error('CDP command failed'));
+    else resolve(payload.result);
+  });
+  const command = (method, params = {}) => new Promise((resolve, reject) => {
+    pending.set(++id, {resolve, reject});
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+  const evaluate = async expression => {
+    const reply = await command('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (reply.exceptionDetails) throw new Error('Browser evaluation failed: ' + reply.exceptionDetails.exception?.description?.split('\n')[0]);
+    return reply.result.value;
+  };
+  return { command, evaluate, on: (event, callback) => events.set(event, callback) };
+}
+try {
+  await new Promise(resolve => web.listen(0, '127.0.0.1', resolve));
+  const origin = 'http://127.0.0.1:' + web.address().port;
+  child(process.execPath, ['--import', './src/tests/fixtures/googleMock.mjs', 'src/bootstrap.js'], {
+    PATH: process.env.PATH, NODE_ENV: 'development', FRONTEND_URL: origin, BACKEND_URL: origin,
+    GOOGLE_CLIENT_ID: 'synthetic-browser-client', GOOGLE_CLIENT_SECRET: randomBytes(24).toString('hex'),
+    MONEYMIND_GOOGLE_MOCK_FILE: fixtureFile,
+    MONEYMIND_SKIP_ENV_FILE: '1', DATABASE_URL: process.env.E2E_DATABASE_URL,
+    AUTH_ACCESS_TOKEN_KEY: randomBytes(32).toString('hex'), PORT: apiSocket
+  });
+  await eventually(() => stat(apiSocket).then(() => true, () => false), 'Backend did not start');
+  const chrome = child(process.env.MONEYMIND_TEST_CHROME ??
+    (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : 'google-chrome'), [
+    '--headless', '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
+    '--disable-component-update', '--disable-sync', '--disable-extensions', '--no-proxy-server',
+    '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
+    '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0',
+    '--user-data-dir=' + join(scratch, 'chrome'), 'about:blank'
+  ], { PATH: process.env.PATH });
+  const portFile = join(scratch, 'chrome', 'DevToolsActivePort');
+  await eventually(async () => {
+    if (chrome.exitCode !== null) throw new Error('Chrome exited before starting its local debugger');
+    return stat(portFile).then(() => true, () => false);
+  }, 'Chrome debugger did not start');
+  const [port] = (await readFile(portFile, 'utf8')).split('\n');
+  const a = await tab(port);
+  const b = await tab(port);
+  await a.command('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      const fetch = window.fetch.bind(window);
+      window.r2CompletedPrevious = 0;
+      window.fetch = async (input, options) => {
+        const url = new URL(input, location.origin);
+        if (url.pathname !== '/api/analytics' || url.searchParams.get('period') !== 'previous-month') {
+          return fetch(input, options);
+        }
+        // Model transport that continues after the request was superseded, to exercise identity checks.
+        try {
+          const response = await fetch(input, { ...options, signal: undefined });
+          if (response.headers.get('X-R2-Simulated-Network-Error') === 'yes') {
+            throw new TypeError('Synthetic network failure');
+          }
+          return response;
+        } finally { window.r2CompletedPrevious++; }
+      };
+    })()`
+  });
+  for (const page of [a, b]) {
+    await page.command('Page.enable');
+    await page.command('Log.enable');
+    page.on('Log.entryAdded', ({ entry }) => {
+      if (entry.source === 'security' && /Content Security Policy/i.test(entry.text)) violations.add(entry.text);
+    });
+  }
+  const navigate = (page, route) => page.command('Page.navigate', { url: origin + route });
+  const dashboard = page => eventually(() => page.evaluate(
+    "location.pathname === '/dashboard' && !!document.querySelector('.dashboard-layout')"
+  ), 'Protected dashboard did not render');
+  const email = 'browser-' + randomBytes(8).toString('hex') + '@fixture.invalid';
+  const password = randomBytes(24).toString('hex');
+  async function form(page, signup, account = { name: 'Synthetic browser', email, password }) {
+    await eventually(() => page.evaluate("!!document.querySelector('form.auth-form')"), 'Authentication form did not render');
+    const fields = { ...(signup ? { name: account.name } : {}), email: account.email, password: account.password };
+    for (const [name, value] of Object.entries(fields)) {
+      await page.evaluate(`(() => {
+        const input = document.querySelector('input[name="${name}"]');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+    }
+    await page.evaluate("document.querySelector('form.auth-form').requestSubmit()");
+    await dashboard(page);
+  }
+
+  const profile = accountEmail => ({ sub: randomBytes(16).toString('hex'),
+    email: accountEmail, email_verified: true, name: 'Synthetic Google browser user' });
+  let pendingProvider;
+  let failedProvider;
+  a.on('Fetch.requestPaused', event => {
+    void (async () => {
+      try {
+        assert.ok(pendingProvider, 'Unanticipated Google navigation');
+        const authorization = new URL(event.request.url);
+        assert.equal(authorization.origin, 'https://accounts.google.com');
+        assert.equal(authorization.pathname, '/o/oauth2/v2/auth');
+        assert.equal(authorization.searchParams.get('code_challenge_method'), 'S256');
+        assert.ok(!authorization.searchParams.has('code_verifier') && !authorization.searchParams.has('client_secret'));
+        const code = randomBytes(24).toString('hex');
+        fixtures[code] = {
+          challenge: authorization.searchParams.get('code_challenge'),
+          profile: pendingProvider.profile
+        };
+        await writeFile(fixtureFile, JSON.stringify(fixtures));
+        const reply = new URL(authorization.searchParams.get('redirect_uri'));
+        assert.equal(reply.origin, origin);
+        reply.searchParams.set('state', pendingProvider.invalid ? 'invalid' : authorization.searchParams.get('state'));
+        reply.searchParams.set('code', code);
+        await a.command('Fetch.fulfillRequest', {
+          requestId: event.requestId, responseCode: 302, responseHeaders: [{ name: 'Location', value: reply.href }]
+        });
+        pendingProvider = null;
+      } catch (error) {
+        failedProvider = error;
+        await a.command('Fetch.failRequest', { requestId: event.requestId, errorReason: 'Aborted' });
+      }
+    })();
+  });
+  await a.command('Fetch.enable', { patterns: [{ urlPattern: 'https://accounts.google.com/o/oauth2/v2/auth*' }] });
+
+  const waitPath = (path, google) => eventually(async () => {
+    if (failedProvider) throw new Error('Controlled Google provider verification failed');
+    return a.evaluate(`location.pathname === ${JSON.stringify(path)} && new URLSearchParams(location.search).get('google') === ${JSON.stringify(google)}`);
+  }, 'Expected OAuth result route did not render');
+  const submitOAuth = async (account, invalid = false, link = false) => {
+    pendingProvider = { profile: account, invalid };
+    if (link) {
+      await eventually(() => a.evaluate("!!document.querySelector('#google-link-password')"), 'Link form did not render');
+      await a.evaluate(`(() => {
+        const input = document.querySelector('#google-link-password');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(password)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await a.evaluate("document.querySelector('#google-link-password').form.requestSubmit()");
+    } else {
+      await eventually(() => a.evaluate("!!document.querySelector('.google-oauth-button')"), 'Google sign-in button did not render');
+      await a.evaluate("document.querySelector('.google-oauth-button').click()");
+    }
+    await eventually(() => !pendingProvider || failedProvider, 'Google authorization redirect was not intercepted');
+  };
+  const logout = async () => {
+    await eventually(() => a.evaluate("!!document.querySelector('.profile-trigger')"), 'Profile menu did not render');
+    await a.evaluate("document.querySelector('.profile-trigger').click()");
+    await a.evaluate("[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='Logout').click()");
+    await waitPath('/login', null);
+    await eventually(() => a.evaluate("fetch('/api/profile').then(r => r.status === 401)"), 'Server logout not confirmed');
+  };
+
+  await navigate(a, '/signup');
+  await form(a, true);
+  if (scenario === 'google') {
+    await eventually(() => a.evaluate("!!document.querySelector('.calc-display')"), 'Calculator did not render');
+    await a.evaluate(`(() => {
+      const display = document.querySelector('.calc-display');
+      display.focus();
+      for (const key of ['(', '2', '+', '3', ')', '*', '4', 'Enter']) {
+        display.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      }
+    })()`);
+    await eventually(() => a.evaluate("document.querySelector('.calc-display').value === '20'"), 'Calculator rejected normal keyboard arithmetic');
+    await a.evaluate(`document.querySelector('.calc-display').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await eventually(() => a.evaluate("document.querySelector('.calc-display').value === ''"), 'Calculator clear failed');
+    console.log('PASS strict-CSP production SPA, dashboard chunk and calculator keyboard');
+    const owner = await a.evaluate("fetch('/api/profile').then(r => r.json()).then(body => body.user.id)");
+    const legacyId = execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import { PrismaClient } from '@prisma/client';
+      import { transactionData } from './src/modules/transactions/transactionContract.js';
+      import { getThreePeriods } from './src/shared/utils/date.js';
+      const db = new PrismaClient();
+      try {
+        const userId = Number(process.argv[1]);
+        const date = new Date().toISOString().slice(0, 7) + '-01';
+        await db.transaction.create({ data: { userId, ...transactionData({
+          date, currency: 'INR', amount: '100.00', type: 'income', category: 'Browser fixture'
+        }) } });
+        // A distinct historical period identifies an out-of-order response.
+        const previous = getThreePeriods('current-month').previous.start;
+        await db.transaction.create({ data: { userId, ...transactionData({
+          date: previous, currency: 'INR', amount: '700.00', type: 'income', category: 'Previous month fixture'
+        }) } });
+        const row = await db.transaction.create({ data: {
+          userId, legacy: true, amount: '40.00', category: 'Browser fixture', date, type: ' Expense '
+        } });
+        console.log(row.id);
+      } finally { await db.$disconnect(); }
+    `, String(owner)], { encoding: 'utf8', env: { PATH: process.env.PATH, DATABASE_URL: process.env.E2E_DATABASE_URL } }).trim();
+    assert.match(legacyId, /^\d+$/);
+    await navigate(a, '/dashboard');
+    await eventually(() => a.evaluate("document.body.innerText.includes('transactions prevent this report')"),
+      'Dashboard did not explain the unresolved record');
+    await navigate(a, '/transactions');
+    await eventually(() => a.evaluate("document.body.innerText.includes('transactions need review')"),
+      'Transactions did not explain unresolved totals');
+    await eventually(() => a.evaluate("Array.from(document.querySelectorAll('button')).some(b => b.textContent === 'Review currency')"),
+      'Transactions review action missing');
+    await a.evaluate("Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Review currency').click()");
+    await eventually(() => a.evaluate("!!document.querySelector('.tx-modal select')"),
+      'Currency confirmation modal did not open');
+    await a.evaluate(`(() => {
+      const select = document.querySelector('.tx-modal select');
+      select.value = 'INR';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await a.evaluate("Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Confirm currency').click()");
+    await eventually(() => a.evaluate("document.body.innerText.includes('Net cash flow') && document.body.innerText.includes('760.00') && !document.body.innerText.includes('transactions need review')"),
+      'Transactions did not update its exact all-time totals after confirmation');
+    console.log('PASS Transactions UI reconciles original record and shows exact confirmed all-time totals');
+    await navigate(a, '/dashboard');
+    await eventually(() => a.evaluate(`(() => {
+      const values = [...document.querySelectorAll('.kpi-value')].map(node => node.textContent.trim());
+      return ['₹100.00','₹40.00','₹60.00'].every(value => values.includes(value));
+    })()`), 'Corrected exact dashboard labels did not render');
+    console.log('PASS dashboard explains the unresolved record, then renders INR 100.00 / 40.00 / 60.00 after confirmation');
+    const choosePeriod = value => a.evaluate(`(() => {
+      const select = document.querySelector('.period-select');
+      select.value = ${JSON.stringify(value)};
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    const income = value => a.evaluate(`document.querySelector('.kpi-value')?.textContent.trim() === ${JSON.stringify(value)}`);
+    const waitReport = (period, value) => eventually(async () =>
+      await a.evaluate("document.querySelector('.period-select')?.value") === period && await income(value),
+      `Expected ${period} income ${value}`);
+    const flushBrowserRender = () => a.evaluate(`new Promise(resolve => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => { port1.close(); port2.close(); resolve(); };
+      port2.postMessage(null);
+    })`);
+    for (const scenario of ['forward', 'incomplete', 'network-error']) {
+      const count = await a.evaluate('window.r2CompletedPrevious');
+      const previous = delayReport('previous-month', scenario);
+      await choosePeriod('previous-month');
+      await eventually(() => !gates.has('previous-month'), 'Previous Month request did not arrive');
+      await choosePeriod('current-month');
+      await waitReport('current-month', '₹100.00');
+      previous.release.resolve();
+      await eventually(async () => await a.evaluate('window.r2CompletedPrevious') > count, 'Late response did not settle');
+      await flushBrowserRender();
+      assert.equal(await income('₹100.00'), true);
+      assert.equal(await a.evaluate("document.querySelector('.period-select').value"), 'current-month');
+      assert.equal(await a.evaluate("document.querySelector('.analytics-error-card')?.innerText"), undefined);
+      console.log(`PASS Current Month remained INR 100.00 after delayed Previous Month ${scenario}`);
+    }
+    const count = await a.evaluate('window.r2CompletedPrevious');
+    const previous = delayReport('previous-month');
+    await choosePeriod('previous-month');
+    await eventually(() => !gates.has('previous-month'), 'Previous Month request did not arrive');
+    await choosePeriod('last-3-months');
+    const current = delayReport('current-month');
+    await choosePeriod('current-month');
+    await eventually(() => !gates.has('current-month'), 'Current Month request did not arrive');
+    previous.release.resolve();
+    await eventually(async () => await a.evaluate('window.r2CompletedPrevious') > count, 'Late success did not settle');
+    await flushBrowserRender();
+    assert.ok(await a.evaluate("!!document.querySelector('.analytics-inner-loading') && !document.querySelector('.kpi-value')"));
+    current.release.resolve();
+    await waitReport('current-month', '₹100.00');
+    console.log('PASS rapid period changes retain Current Month loading until the Current Month report resolves');
+
+    // Continue the transport so the app has to reject the first owner's actual response.
+    await b.command('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const transport = window.fetch.bind(window);
+      window.completedOwnerReports = 0;
+      window.fetch = async (input, options) => {
+        const url = new URL(input, location.origin);
+        if (url.pathname !== '/api/analytics' || url.searchParams.get('period') !== 'previous-month') {
+          return transport(input, options);
+        }
+        const response = await transport(input, { ...options, signal: undefined });
+        window.completedOwnerReports++;
+        return response;
+      };
+    })()` });
+    await navigate(b, '/dashboard');
+    await dashboard(b);
+    console.log('CHECK same-browser second tab opened the first account');
+    const ui = page => page.evaluate(`({
+      owner: document.querySelector('.profile-name')?.textContent,
+      income: document.querySelector('.kpi-value')?.textContent,
+      period: document.querySelector('.period-select')?.value
+    })`);
+    await eventually(async () => {
+      const view = await ui(b);
+      return view.owner === 'Synthetic browser' && view.income === '₹100.00';
+    }, 'First fixture did not render in the other tab');
+    const delayedOwnerReport = delayReport('previous-month', 'upstream-response');
+    const change = (page, value) => page.evaluate(`(() => {
+      const select = document.querySelector('.period-select');
+      select.value = ${JSON.stringify(value)};
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await change(b, 'previous-month');
+    await eventually(() => delayedOwnerReport.upstream === 200, 'First owner report did not reach the response gate');
+
+    await navigate(a, '/login');
+    await submitOAuth(profile('owner-context-' + email));
+    await dashboard(a);
+    console.log('CHECK controlled second-account OAuth sign-in returned to dashboard');
+    const browserProfile = page => page.evaluate("fetch('/api/profile').then(r => r.json()).then(body => body.user.name)");
+    assert.equal(await browserProfile(a), 'Synthetic Google browser user');
+    assert.equal(await browserProfile(b), 'Synthetic Google browser user');
+    const secondOwner = await a.evaluate("fetch('/api/profile').then(r => r.json()).then(body => body.user.id)");
+    assert.notEqual(secondOwner, owner);
+    await b.evaluate(`(() => {
+      window.ownerMismatchRendered = false;
+      new MutationObserver(() => {
+        const owner = document.querySelector('.profile-name')?.textContent;
+        const income = document.querySelector('.kpi-value')?.textContent;
+        if (income === '₹700.00' || (income === '₹250.00' && owner !== 'Synthetic Google browser user')) {
+          window.ownerMismatchRendered = true;
+        }
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    })()`);
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import { PrismaClient } from '@prisma/client';
+      import { transactionData } from './src/modules/transactions/transactionContract.js';
+      const db = new PrismaClient();
+      try {
+        await db.transaction.create({ data: { userId: Number(process.argv[1]), ...transactionData({
+          date: new Date().toISOString().slice(0, 7) + '-01', currency: 'INR',
+          amount: '250.00', type: 'income', category: 'Second owner fixture'
+        }) } });
+      } finally { await db.$disconnect(); }
+    `, String(secondOwner)], { env: { PATH: process.env.PATH, DATABASE_URL: process.env.E2E_DATABASE_URL } });
+
+    delayedOwnerReport.release.resolve();
+    await eventually(() => b.evaluate('window.completedOwnerReports > 0'), 'Old financial response did not reach Chrome');
+    await eventually(async () => {
+      const view = await ui(b);
+      return view.owner === 'Synthetic Google browser user' || view.income === '₹700.00';
+    }, 'The old tab neither changed owners nor completed the delayed report');
+    const settledOwnerReport = await ui(b);
+    assert.notEqual(settledOwnerReport.income, '₹700.00',
+      'Cross-tab Google sign-in allowed the previous owner INR 700.00 report to render');
+    assert.equal(settledOwnerReport.owner, 'Synthetic Google browser user');
+    await change(b, 'previous-month');
+    await change(b, 'current-month');
+    await eventually(async () => (await ui(b)).income === '₹250.00', 'Second fixture totals did not render');
+    assert.deepEqual(await ui(b), { owner: 'Synthetic Google browser user', income: '₹250.00', period: 'current-month' });
+    assert.equal(await b.evaluate('window.ownerMismatchRendered'), false);
+    console.log('PASS cross-tab Google sign-in discarded the delayed first report and matched the second owner to INR 250.00');
+
+    await logout();
+  } else if (scenario === 'oauth') {
+    await logout();
+    await submitOAuth(profile(email), true);
+    await waitPath('/login', 'failed');
+    assert.equal(await a.evaluate("fetch('/api/profile').then(r => r.status)"), 401);
+
+    await navigate(a, '/login');
+    await submitOAuth(profile(email));
+    await waitPath('/login', 'failed');
+    assert.equal(await a.evaluate("fetch('/api/profile').then(r => r.status)"), 401);
+    console.log('PASS controlled initiation, invalid state and existing-email collision rejected');
+
+    await navigate(a, '/login');
+    await form(a, false);
+    await navigate(a, '/profile');
+    const linked = profile('provider-' + email);
+    await submitOAuth(linked, false, true);
+    await waitPath('/profile', 'linked');
+    assert.equal(await a.evaluate("fetch('/api/profile').then(r => r.json()).then(body => body.user.email)"), email);
+    await logout();
+    await submitOAuth({ ...linked, email: 'changed-' + email });
+    await dashboard(a);
+    assert.equal(await a.evaluate("fetch('/api/profile').then(r => r.json()).then(body => body.user.email)"), email);
+    await navigate(a, '/dashboard');
+    await dashboard(a);
+    assert.ok(await a.evaluate("!localStorage.getItem('accessToken') && !sessionStorage.getItem('refreshToken') && !location.search && !document.cookie.includes('accessToken')"));
+    await logout();
+    console.log('PASS explicit linking, known-subject sign-in, reload persistence, cookie-only session and logout');
+
+    const newUser = profile('new-' + email);
+    await submitOAuth(newUser);
+    await dashboard(a);
+    assert.equal(await a.evaluate("fetch('/api/profile').then(r => r.json()).then(body => body.user.email)"), newUser.email);
+    await logout();
+    console.log('PASS controlled new Google account creation and revocation');
+  } else {
+    const suppressSignals = await b.command('Page.addScriptToEvaluateOnNewDocument', {
+      source: `window.BroadcastChannel = undefined;
+        window.addEventListener('storage', event => {
+          if (event.key === 'moneymind_session_event') event.stopImmediatePropagation();
+        }, true);`
+    });
+    const identity = page => page.evaluate("document.querySelector('.profile-name')?.textContent");
+    const seed = page => page.evaluate(`(async () => {
+      const csrf = await fetch('/api/auth/csrf').then(response => response.json());
+      return (await fetch('/api/transactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.csrfToken },
+        body: JSON.stringify({
+          date: new Date().toISOString().slice(0, 7) + '-01', currency: 'INR',
+          type: 'income', amount: '250.00', category: 'Second account fixture'
+        })
+      })).status;
+    })()`);
+    const other = { name: 'Second synthetic browser', email: 'second-' + email, password };
+    await navigate(b, '/dashboard');
+    await dashboard(b);
+    await eventually(async () => await identity(b) === 'Synthetic browser', 'Original user did not render');
+    const old = delayReport('previous-month', 'incomplete');
+    await b.evaluate(`(() => {
+      const select = document.querySelector('.period-select');
+      select.value = 'previous-month';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await eventually(() => !gates.has('previous-month'), 'Previous owner request did not start');
+    await navigate(a, '/signup');
+    await form(a, true, other);
+    assert.equal(await seed(a), 201);
+    old.release.resolve();
+    await eventually(() => b.evaluate(`document.querySelector('.profile-name')?.textContent === '${other.name}' &&
+      document.querySelector('.kpi-value')?.textContent === '₹250.00'`), 'Signup without either signal did not establish the correct owner and report');
+    assert.equal(await b.evaluate("!!document.querySelector('.analytics-error-card')"), false);
+    console.log('PASS signup changed owners even with both cross-tab signals suppressed and discarded the old 409');
+
+    await b.command('Page.removeScriptToEvaluateOnNewDocument', suppressSignals);
+    await b.command('Page.addScriptToEvaluateOnNewDocument', {
+      source: `window.BroadcastChannel = undefined;
+        const transport = window.fetch.bind(window);
+        window.advisorResponseSettled = false;
+        window.fetch = async (input, options) => {
+          if (new URL(input, location.origin).pathname !== '/api/ai/chat') return transport(input, options);
+          const response = await transport(input, { ...options, signal: undefined });
+          window.advisorResponseSettled = true;
+          return response;
+        };`
+    });
+    await navigate(b, '/chat');
+    await eventually(() => b.evaluate("!!document.querySelector('.finance-chat__composer-form textarea')"), 'Advisor did not render');
+    const oldAdvice = delayReport('/api/ai/chat', 'upstream-response');
+    await b.evaluate(`(() => {
+      const input = document.querySelector('.finance-chat__composer-form textarea');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, 'Review my second account');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await b.evaluate("document.querySelector('.finance-chat__composer-form').requestSubmit()");
+    await eventually(() => oldAdvice.upstream === 200, 'Original owner advisor reply did not reach the response gate');
+    const c = await tab(port);
+    await c.command('Page.enable');
+    await navigate(c, '/transactions');
+    await eventually(() => c.evaluate("document.body.innerText.includes('Income INR 250.00')"),
+      'Second owner transaction summary did not render');
+
+    await c.command('Page.setWebLifecycleState', { state: 'frozen' });
+    await navigate(a, '/login');
+    await form(a, false);
+    oldAdvice.release.resolve();
+    await eventually(() => b.evaluate('window.advisorResponseSettled'), 'Delayed advisor reply never reached the browser');
+    await c.command('Page.setWebLifecycleState', { state: 'active' });
+    await c.command('Page.bringToFront');
+    await eventually(async () => await identity(b) === 'Synthetic browser', 'Storage fallback did not update the advisor owner');
+    assert.equal(await b.evaluate(`document.body.innerText.includes('Review my second account') ||
+      document.body.innerText.includes('Recorded income exceeded expenses by ₹250.00')`), false);
+    await eventually(() => c.evaluate(`(() => {
+      const layout = document.querySelector('[data-protected-session]');
+      const report = layout?.querySelector('.transactions-container')?.textContent;
+      return layout?.querySelector('.profile-name')?.textContent === 'Synthetic browser' &&
+        report?.includes('No confirmed totals available.') && !report.includes('Income INR 250.00') &&
+        (getComputedStyle(layout).display === 'none') === document.hidden;
+    })()`), 'Resumed tab did not replace the transaction view or respect its visibility');
+    console.log('PASS password login through storage fallback cleared the old conversation, in-flight advice and transaction summary from the resumed tab');
+
+    await logout();
+    for (const page of [b, c]) {
+      await eventually(() => page.evaluate("location.pathname === '/login' && !document.querySelector('[data-protected-session]')"),
+        'A remote tab retained protected state after logout');
+    }
+    console.log('PASS logout removed other tabs\' protected state');
+  }
+  assert.deepEqual([...violations], []);
+  console.log('PASS no CSP violations during tested SPA journeys');
+} catch (err) {
+  console.error(scenario + ': ' + err.message + ' (rate-limited requests: ' + rateLimited + ')');
+  const bootFailure = failures.find(value => /ERROR|Error:|FATAL/.test(value));
+  if (bootFailure) console.error(bootFailure.split('\n')[0].slice(0, 200));
+  process.exitCode = 1;
+} finally {
+  for (const gate of gates.values()) gate.release.resolve();
+  for (const socket of tabs) socket.close();
+  for (const process of processes.reverse()) {
+    if (process.exitCode === null && process.signalCode === null) {
+      await new Promise(resolve => { process.once('exit', resolve); process.kill(); });
+    }
+  }
+  web.closeAllConnections();
+  await new Promise(resolve => web.close(resolve));
+  await rm(scratch, { recursive: true, force: true }).catch(() => {});
+}

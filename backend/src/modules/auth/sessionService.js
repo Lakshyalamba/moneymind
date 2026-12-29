@@ -3,6 +3,8 @@ import { PrismaClient } from '@prisma/client';
 import { bearerRequest, browserCredentials, cookieNames, cookieOptions } from './browserPolicy.js';
 import { ACCESS_SECONDS, issueAccessToken, readAccessToken } from './accessToken.js';
 
+import { requireSessionContext, sessionContext, sessionContextCookie, sessionContextHeader } from './sessionContext.js';
+
 const prisma = new PrismaClient();
 const sessionLifetime = 30 * 24 * 60 * 60 * 1000;
 const refreshFormat = /^mmr_[A-Za-z0-9_-]{43}$/;
@@ -11,6 +13,7 @@ const digestOf = token => createHash('sha256').update(token).digest('hex');
 function credentialsFor(session) {
   return {
     accessToken: issueAccessToken(session),
+    context: sessionContext(session.id),
     refreshToken: 'mmr_' + randomBytes(32).toString('base64url'),
     expiresAt: session.expiresAt
   };
@@ -25,7 +28,7 @@ export async function createSession(userId, database = prisma) {
   return credentials;
 }
 
-export async function rotateSession(token) {
+export async function rotateSession(token, expectedContext) {
   if (typeof token !== 'string' || !refreshFormat.test(token)) return null;
   const digest = digestOf(token);
   return prisma.$transaction(async tx => {
@@ -33,6 +36,7 @@ export async function rotateSession(token) {
       where: { digest }, select: { sessionId: true }
     });
     if (!candidate) return null;
+    requireSessionContext(candidate.sessionId, expectedContext);
 
     // Serialize refresh and logout on the family row. Read consumption after taking the lock.
     const [session] = await tx.$queryRaw`
@@ -75,7 +79,7 @@ export function accessFromRequest(req) {
     (bearerRequest(req) ? req.headers.authorization.slice(7) : undefined);
 }
 
-export async function revokeSession(accessToken, refreshToken) {
+export async function revokeSession(accessToken, refreshToken, expectedContext) {
   const identity = readAccessToken(accessToken);
   let where;
   if (identity) {
@@ -87,6 +91,7 @@ export async function revokeSession(accessToken, refreshToken) {
     if (credential) where = { id: credential.sessionId };
   }
   if (where) {
+    requireSessionContext(where.id, expectedContext);
     await prisma.authSession.updateMany({
       where: { ...where, revokedAt: null },
       data: { revokedAt: new Date() }
@@ -94,17 +99,21 @@ export async function revokeSession(accessToken, refreshToken) {
   }
 }
 
-export function setTokenCookies(res, { accessToken, refreshToken, expiresAt }, { newSession = false } = {}) {
+export function setTokenCookies(res, { accessToken, refreshToken, expiresAt, context }, { newSession = false } = {}) {
   const remaining = Math.max(0, expiresAt.getTime() - Date.now());
   const names = cookieNames();
   res.cookie(names.access, accessToken, {
     ...cookieOptions(), maxAge: Math.min(ACCESS_SECONDS * 1000, remaining)
   });
   res.cookie(names.refresh, refreshToken, { ...cookieOptions(), maxAge: remaining });
+  // A script-readable invalidation marker. Authentication never consults this cookie.
+  res.cookie(sessionContextCookie(), context, { ...cookieOptions(), httpOnly: false, maxAge: remaining });
+  res.set(sessionContextHeader, context);
   if (newSession) res.cookie(names.csrf, randomBytes(32).toString('hex'), { ...cookieOptions(), maxAge: remaining });
 }
 
 export function clearTokenCookies(res) {
+  res.clearCookie(sessionContextCookie(), { ...cookieOptions(), httpOnly: false });
   for (const name of new Set([...Object.values(cookieNames()), 'accessToken', 'refreshToken', 'mm_csrf'])) {
     res.clearCookie(name, cookieOptions());
   }

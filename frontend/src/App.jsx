@@ -4,7 +4,7 @@ import Login from './features/auth/Login';
 import Signup from './features/auth/Signup';
 import AIFloatingWidget from './features/ai/AIFloatingWidget';
 import AppLayout from './components/AppLayout';
-import { lazy, Suspense, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useLayoutEffect, useSyncExternalStore } from 'react';
 import { browserAuth } from './utils/auth';
 import './App.css';
 
@@ -22,6 +22,12 @@ function AppContent() {
   const location = useLocation();
   const session = useSyncExternalStore(browserAuth.subscribe, browserAuth.getSnapshot);
   const sessionGeneration = useSyncExternalStore(browserAuth.subscribe, browserAuth.getGeneration);
+
+  useLayoutEffect(() => {
+    if (session !== 'checking' && !document.hidden) {
+      document.documentElement.removeAttribute('data-session-paused');
+    }
+  }, [session, sessionGeneration]);
 
   const hideFloatingChat = ['/', '/login', '/signup', '/chat', '/dashboard'].includes(location.pathname);
 
@@ -45,7 +51,11 @@ function AppContent() {
           </Route>
         </Routes>
       </Suspense>
-      {session === 'authenticated' && !hideFloatingChat && <AIFloatingWidget key={sessionGeneration} />}
+      {(session === 'authenticated' || session === 'checking') && !hideFloatingChat && (
+        <div data-protected-session hidden={session === 'checking'}>
+          <AIFloatingWidget key={sessionGeneration} />
+        </div>
+      )}
     </div>
   );
 }

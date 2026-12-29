@@ -1,5 +1,6 @@
 import cors from 'cors';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { sessionContextHeader } from '../../modules/auth/sessionContext.js';
 import { getAccessSigningKey } from '../../modules/auth/accessToken.js';
 import {
   bearerRequest, bearerSignIn, browserCredentials, browserOrigins, cookieNames, cookieOptions, hasAuthCookies
@@ -42,7 +43,8 @@ export function createBrowserSecurity(env = process.env) {
     origin: (origin, done) => done(null, origin !== undefined && origins.has(origin)),
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
+    allowedHeaders: ['Content-Type', 'X-CSRF-Token', sessionContextHeader],
+    exposedHeaders: [sessionContextHeader],
     maxAge: 600
   });
 

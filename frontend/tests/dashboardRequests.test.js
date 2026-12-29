@@ -21,8 +21,10 @@ let MemoryRouter;
 let owner = 1;
 const holds = [];
 
-const json = (body, status = 200) => new Response(JSON.stringify(body), {
-  status, headers: { 'Content-Type': 'application/json' }
+const marker = () => (owner === 1 ? 'a' : 'b').repeat(64);
+const syncMarker = () => { dom.window.document.cookie = '__Host-mm_context=' + marker() + '; Path=/; Secure'; };
+const json = (body, status = 200, context = marker()) => new Response(JSON.stringify(body), {
+  status, headers: { 'Content-Type': 'application/json', 'X-MoneyMind-Session-Context': context }
 });
 const scopeIncome = { 'current-month': '100.00', 'previous-month': '700.00', 'last-3-months': '300.00' };
 function report(params) {
@@ -49,6 +51,7 @@ before(async () => {
     observe() {}
     disconnect() {}
   };
+  syncMarker();
   dom.window.fetch = (input, options = {}) => {
     const url = new URL(input);
     const held = holds.find(entry => !entry.url && entry.match(url));
@@ -103,6 +106,8 @@ afterEach(async () => {
   container.replaceChildren();
   for (const request of holds.splice(0)) request.resolve(json([]));
   owner = 1;
+  syncMarker();
+  await act(async () => { await browserAuth.revalidate(); });
 });
 
 after(async () => {
@@ -127,6 +132,7 @@ const selectPeriod = value => act(async () => {
 const release = (held, response = json(report(held.url.searchParams))) => act(async () => held.resolve(response));
 
 async function mountDashboard({ strict = false, app = false, component = Dashboard } = {}) {
+  await act(async () => { await browserAuth.verify(); });
   root = createRoot(container);
   const content = app
     ? createElement(await vite.ssrLoadModule('/src/App.jsx').then(module => module.default))
@@ -282,6 +288,7 @@ test('a session change remounts protected state and discards the previous owner 
   await selectPeriod('previous-month');
   await act(async () => {
     owner = 2;
+    syncMarker();
     browserAuth.receive('session-changed');
     await browserAuth.verify();
   });
