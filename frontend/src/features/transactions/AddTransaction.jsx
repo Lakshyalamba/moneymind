@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FaArrowUp, FaArrowDown, FaCheck, FaCalendar, FaTag, FaPencilAlt } from 'react-icons/fa';
 import { apiRequest, API_BASE_URL } from '../../utils/auth';
+import { useAccountChoices } from '../accounts/ledgerClient';
+import { useLatestRequest } from '../../utils/useLatestRequest';
 import '../../styles/addTransaction.css';
 import { formatTransactionMoney, transactionCurrencies } from '../../utils/transactionMoney';
 
@@ -11,6 +13,11 @@ const INCOME_CATEGORIES = ['Salary', 'Freelance', 'Business', 'Investment', 'Ren
 function AddTransaction() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
+  const [accountId, setAccountId] = useState('');
+  const choices = useAccountChoices();
+  const { start } = useLatestRequest();
+  const previous = useRef(null);
+  const inflight = useRef(false);
   const [success, setSuccess] = useState(false);
   const [errors, setErrors] = useState({});
   const [formData, setFormData] = useState({
@@ -22,9 +29,16 @@ function AddTransaction() {
     note: ''
   });
 
+  useEffect(() => {
+    if (!success) return;
+    const timer = setTimeout(() => navigate('/dashboard'), 1200);
+    return () => clearTimeout(timer);
+  }, [success, navigate]);
+
   const categories = formData.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
 
   const handleChange = (e) => {
+    if (e.target.name === 'currency') setAccountId('');
     setFormData({ ...formData, [e.target.name]: e.target.value });
     setErrors({ ...errors, [e.target.name]: '' });
   };
@@ -59,28 +73,35 @@ function AddTransaction() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (inflight.current || !validate()) return;
+    inflight.current = true;
     setLoading(true);
+    const { signal, isCurrent } = start();
+    const body = JSON.stringify({ ...formData, ...(accountId && { accountId }) });
+    if (previous.current?.body !== body) previous.current = { body, key: crypto.randomUUID() };
 
     try {
       const response = await apiRequest(`${API_BASE_URL}/api/transactions`, {
-        method: 'POST',
-        body: JSON.stringify(formData)
+        method: 'POST', signal, body, headers: { 'Idempotency-Key': previous.current.key }
       });
-
+      if (!isCurrent()) return;
       if (response.ok) {
+        await response.json();
+        if (!isCurrent()) return;
+        previous.current = null;
         setSuccess(true);
-        setTimeout(() => navigate('/dashboard'), 1200);
       } else if (response.status === 401) {
         navigate('/login');
       } else {
         const data = await response.json().catch(() => ({}));
+        if (!isCurrent()) return;
         setErrors({ [data.field || 'form']: data.error || 'Failed to add transaction' });
       }
     } catch (error) {
-      setErrors({ form: 'Error adding transaction' });
+      if (isCurrent()) setErrors({ form: 'Error adding transaction' });
     } finally {
-      setLoading(false);
+      inflight.current = false;
+      if (isCurrent()) setLoading(false);
     }
   };
 
@@ -214,6 +235,16 @@ function AddTransaction() {
               />
             </div>
 
+            <div className="at-field">
+              <label htmlFor="tx-account" className="at-label">Financial account</label>
+              <select id="tx-account" className="at-input" value={accountId} onChange={event => setAccountId(event.target.value)}>
+                <option value="">Leave unassigned</option>
+                {(choices.accounts ?? []).filter(account => account.currency === formData.currency).map(account =>
+                  <option key={account.id} value={account.id}>{account.name} ({account.currency})</option>
+                )}
+              </select>
+              {choices.error && <span role="alert">{choices.error}</span>}
+            </div>
             <button type="submit" className="at-submit" disabled={loading}>
               {loading ? (
                 <><span className="at-spinner"></span> Adding...</>

@@ -7,7 +7,7 @@ import { extname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const scenario = process.argv[2];
-assert.ok(['google', 'transitions', 'oauth'].includes(scenario));
+assert.ok(['google', 'transitions', 'oauth', 'accounts'].includes(scenario));
 const scratch = await mkdtemp('/tmp/mm-browser-');
 const apiSocket = join(scratch, 'api.sock');
 const fixtureFile = join(scratch, 'google.json');
@@ -23,6 +23,9 @@ const violations = new Set();
 const failures = [];
 let rateLimited = 0;
 const gates = new Map();
+let transferRequests = 0;
+let discardTransferResponse = false;
+const transferKeys = [];
 function delayReport(key, result = 'forward') {
   const release = Promise.withResolvers();
   const gate = { release, result };
@@ -34,6 +37,11 @@ const tabs = [];
 const web = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname.startsWith('/api/')) {
+    const transferPost = url.pathname === '/api/transfers' && req.method === 'POST';
+    if (transferPost) {
+      transferRequests++;
+      transferKeys.push(req.headers['idempotency-key']);
+    }
     const key = url.pathname === '/api/analytics' ? url.searchParams.get('period') : url.pathname;
     const gate = gates.get(key);
     if (gate) {
@@ -52,6 +60,13 @@ const web = http.createServer(async (req, res) => {
     }
     const upstream = http.request({ socketPath: apiSocket, path: req.url, method: req.method, headers: req.headers }, async out => {
       if (out.statusCode === 429) rateLimited++;
+      if (transferPost && discardTransferResponse && out.statusCode === 201) {
+        discardTransferResponse = false;
+        out.resume();
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Controlled response loss' }));
+        return;
+      }
       if (gate?.result === 'upstream-response') {
         gate.upstream = out.statusCode;
         await gate.release.promise;
@@ -486,7 +501,7 @@ try {
     assert.equal(await a.evaluate("fetch('/api/profile').then(r => r.json()).then(body => body.user.email)"), newUser.email);
     await logout();
     console.log('PASS controlled new Google account creation and revocation');
-  } else {
+  } else if (scenario === 'transitions') {
     const suppressSignals = await b.command('Page.addScriptToEvaluateOnNewDocument', {
       source: `window.BroadcastChannel = undefined;
         window.addEventListener('storage', event => {
@@ -509,6 +524,7 @@ try {
     await navigate(b, '/dashboard');
     await dashboard(b);
     await eventually(async () => await identity(b) === 'Synthetic browser', 'Original user did not render');
+    await eventually(() => b.evaluate("!!document.querySelector('.period-select')"), 'Previous owner report controls did not render');
     const old = delayReport('previous-month', 'incomplete');
     await b.evaluate(`(() => {
       const select = document.querySelector('.period-select');
@@ -578,6 +594,112 @@ try {
         'A remote tab retained protected state after logout');
     }
     console.log('PASS logout removed other tabs\' protected state');
+  } else {
+    const open = (page, label) => page.evaluate(`[...document.querySelectorAll('summary')]
+      .find(row => row.textContent.trim() === ${JSON.stringify(label)}).click()`);
+    const fill = (page, selector, value) => page.evaluate(`(() => {
+      const field = document.querySelector(${JSON.stringify(selector)});
+      const proto = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(field, ${JSON.stringify(value)});
+      field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+    })()`);
+    const readiness = page => eventually(() => page.evaluate("!!document.querySelector('.ledger-page')"), 'Account page did not render');
+    await navigate(a, '/accounts');
+    await readiness(a);
+    await open(a, 'Add account');
+    for (const [name, opening] of [['Everyday checking', '65000.00'], ['Savings fixture', '7000.00']]) {
+      await fill(a, 'input[name=name]', name);
+      await fill(a, 'input[name=openingBalance]', opening);
+      await a.evaluate("document.querySelector('input[name=openingBalance]').form.requestSubmit()");
+      await eventually(() => a.evaluate(`Array.from(document.querySelectorAll('.ledger-list button')).some(button => button.textContent === ${JSON.stringify(name)})`),
+        'Created account did not render');
+    }
+    await eventually(() => a.evaluate("document.querySelector('.ledger-totals')?.textContent.includes('INR 72000.00')"),
+      'Opening asset total was incorrect');
+    const configureTransfer = async page => {
+      await open(page, 'Record internal transfer');
+      const option = name => `Array.from(document.querySelectorAll('select[name=${name}] option')).find(o => o.value)?.value`;
+      await eventually(() => page.evaluate(`!!(${option('sourceId')})`), 'Transfer accounts did not load');
+      const source = await page.evaluate("Array.from(document.querySelectorAll('select[name=sourceId] option')).find(o => o.text.startsWith('Everyday checking')).value");
+      await fill(page, 'select[name=sourceId]', source);
+      await eventually(() => page.evaluate(`!!(${option('destinationId')})`), 'Matching destination did not render');
+      await fill(page, 'select[name=destinationId]', await page.evaluate(option('destinationId')));
+      await fill(page, 'input[name=amount]', '5000.00');
+    };
+    await configureTransfer(a);
+    discardTransferResponse = true;
+    await a.evaluate(`(() => {
+      const form = document.querySelector('select[name=sourceId]').form;
+      form.requestSubmit();
+      form.requestSubmit();
+    })()`);
+    await eventually(() => a.evaluate("!!document.querySelector('details[open] .ledger-form [role=alert]')"),
+      'The ambiguous response did not render a retryable error');
+    assert.equal(transferRequests, 1);
+    await a.evaluate("document.querySelector('select[name=sourceId]').form.requestSubmit()");
+    await eventually(() => a.evaluate(`(() => {
+      const display = document.querySelector('.ledger-page').innerText;
+      return ['INR 60000.00', 'INR 12000.00', 'INR 72000.00', 'Everyday checking → Savings fixture'].every(value => display.includes(value));
+    })()`), 'Atomic transfer balances and history did not render');
+    assert.equal(transferRequests, 2);
+    assert.ok(transferKeys[0]);
+    assert.equal(transferKeys[1], transferKeys[0]);
+    console.log('PASS double-submit was suppressed and manual retry after a lost response reused the original transfer key');
+    const before = await a.evaluate("fetch('/api/transactions/summary').then(response => response.json()).then(body => body.totals)");
+    assert.deepEqual(before, []);
+    await open(a, 'Reverse transfer');
+    await fill(a, 'details[open] input[name=reason]', 'Browser correction');
+    await a.evaluate("document.querySelector('details[open] input[name=reason]').form.requestSubmit()");
+    await eventually(() => a.evaluate("document.querySelector('.ledger-page').innerText.includes('Savings fixture → Everyday checking')"),
+      'Paired reversal did not render');
+    await a.evaluate("document.querySelector('.ledger-list button[aria-pressed=true]')?.click()");
+    await eventually(() => a.evaluate("Array.from(document.querySelectorAll('button')).some(button => button.textContent === 'Archive account')"), 'Archive action unavailable');
+    await a.evaluate("Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Archive account').click()");
+    await eventually(() => a.evaluate("Array.from(document.querySelectorAll('button')).some(button => button.textContent === 'Reactivate account')"), 'Archived account was not labeled');
+    await a.evaluate("Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Reactivate account').click()");
+    await eventually(() => a.evaluate("Array.from(document.querySelectorAll('button')).some(button => button.textContent === 'Archive account')"), 'Account did not reactivate');
+    console.log('PASS account creation, exact 65,000 to 60,000 transfer, denomination total, history, paired reversal and archive controls');
+
+    await navigate(a, '/add-transaction');
+    await eventually(() => a.evaluate("Array.from(document.querySelectorAll('#tx-account option')).some(o => o.text.startsWith('Everyday checking'))"), 'Transaction account choices did not load');
+    const checking = await a.evaluate("Array.from(document.querySelectorAll('#tx-account option')).find(o => o.text.startsWith('Everyday checking')).value");
+    await fill(a, '#tx-account', checking);
+    await fill(a, '#tx-amount', '40.00');
+    await a.evaluate("document.querySelector('.at-cat-chip').click()");
+    await a.evaluate("document.querySelector('.at-form').requestSubmit()");
+    await eventually(() => a.evaluate("!!document.querySelector('.at-success')"), 'Account-linked expense did not save');
+
+    assert.equal(await a.evaluate(`(async () => {
+      const { csrfToken } = await fetch('/api/auth/csrf').then(response => response.json());
+      return (await fetch('/api/transactions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+        body: JSON.stringify({ amount: '100.00', currency: 'INR', type: 'income', date: new Date().toISOString().slice(0,10), category: 'Historical fixture' })
+      })).status;
+    })()`), 201);
+    await navigate(a, '/transactions?unassigned=true');
+    await eventually(() => a.evaluate("Array.from(document.querySelectorAll('button')).some(button => button.textContent === 'Assign account')"), 'Unassigned activity did not render');
+    await a.evaluate("Array.from(document.querySelectorAll('button')).find(button => button.textContent === 'Assign account').click()");
+    await eventually(() => a.evaluate("Array.from(document.querySelectorAll('.tx-ledger-panel select option')).some(o => o.value)"), 'Assignment account choices did not load');
+    await fill(a, '.tx-ledger-panel select', checking);
+    await a.evaluate("document.querySelector('.tx-ledger-panel').requestSubmit()");
+    await eventually(() => a.evaluate("document.body.innerText.includes('No transactions found')"), 'Assigned row remained in the unassigned filter');
+    console.log('PASS linked expense and explicit assignment of unassigned income through the transaction UI');
+
+    await navigate(b, '/accounts');
+    await readiness(b);
+    await configureTransfer(b);
+    const priorRequests = transferRequests;
+    const pending = delayReport('/api/auth/csrf', 'upstream-response');
+    await b.evaluate("document.querySelector('select[name=sourceId]').form.requestSubmit()");
+    await eventually(() => pending.upstream === 200, 'Pending transfer did not reach CSRF acquisition');
+    await navigate(a, '/signup');
+    await form(a, true, { name: 'Replacement account owner', email: 'replacement-' + email, password });
+    pending.release.resolve();
+    await eventually(() => b.evaluate("document.querySelector('.profile-name')?.textContent === 'Replacement account owner'"), 'Owner switch did not retire ledger view');
+    await eventually(() => b.evaluate("document.querySelector('.ledger-page').innerText.includes('Add an account to begin')"), 'Replacement owner did not see an empty ledger');
+    assert.equal(transferRequests, priorRequests);
+    assert.equal(await b.evaluate("document.querySelector('.ledger-page').innerText.includes('Everyday checking')"), false);
+    console.log('PASS a pending ledger mutation was withheld and old account state cleared on owner switch');
   }
   assert.deepEqual([...violations], []);
   console.log('PASS no CSP violations during tested SPA journeys');

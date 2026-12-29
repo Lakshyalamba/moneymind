@@ -1,13 +1,40 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FaEdit, FaTrash, FaSearch, FaTimes, FaChevronLeft, FaChevronRight, FaExclamationTriangle } from 'react-icons/fa';
 import { apiRequest, API_BASE_URL } from '../../utils/auth';
 import { useLatestRequest } from '../../utils/useLatestRequest';
+import { useAccountChoices, useLedgerAction } from '../accounts/ledgerClient';
+import '../accounts/accounts.css';
 import '../../styles/transactions.css';
 import { formatTransactionMoney, transactionCurrencies } from '../../utils/transactionMoney';
 
+function Assignment({ transaction, cancel, completed }) {
+  const choices = useAccountChoices();
+  const action = useLedgerAction();
+  const [id, setId] = useState('');
+  const accounts = (choices.accounts ?? []).filter(account => account.currency === transaction.currency);
+  return <form className="tx-ledger-panel" onSubmit={event => {
+    event.preventDefault();
+    if (id) void action.submit('/api/transactions/' + transaction.id + '/assignment', { accountId: id }, completed);
+  }}>
+    <label>Assign {transaction.category} to an account ({transaction.currency})
+      <select value={id} onChange={event => setId(event.target.value)} required>
+        <option value="">Select account</option>
+        {accounts.map(account => <option key={account.id} value={account.id}>{account.name} ({account.currency})</option>)}
+      </select>
+    </label>
+    <button type="submit" className="tx-save-btn" disabled={action.pending || !id}>Assign transaction</button>
+    <button type="button" className="tx-cancel-btn" onClick={cancel}>Cancel</button>
+    {choices.accounts && !accounts.length && <p>No active account uses {transaction.currency}.</p>}
+    {(choices.error || action.error) && <p role="alert">{choices.error || action.error}</p>}
+  </form>;
+}
+
 function Transactions() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const [unassigned, setUnassigned] = useState(() => searchParams.get('unassigned') === 'true');
+  const [assignmentId, setAssignmentId] = useState(null);
   const [report, setReport] = useState(null);
   const [revision, setRevision] = useState(0);
   const { start, cancel } = useLatestRequest();
@@ -36,6 +63,7 @@ function Transactions() {
     search,
     filter,
     ...(review && { review: 'true' }),
+    ...(unassigned && { unassigned: 'true' }),
     sortBy,
     sortOrder
   }).toString();
@@ -145,12 +173,14 @@ function Transactions() {
     setSearch('');
     setFilter('all');
     setReview(false);
+    setUnassigned(false);
     setSortBy('date');
     setSortOrder('desc');
     setCurrentPage(1);
   };
 
-  const hasActiveFilters = search || filter !== 'all' || review || sortBy !== 'date' || sortOrder !== 'desc';
+  const assignment = transactions.find(row => row.id === assignmentId);
+  const hasActiveFilters = unassigned || search || filter !== 'all' || review || sortBy !== 'date' || sortOrder !== 'desc';
 
   return (
     <>
@@ -180,6 +210,13 @@ function Transactions() {
           <input type="checkbox" checked={review} onChange={e => { setReview(e.target.checked); setFilter('all'); setCurrentPage(1); }} />
           Show only transactions that need review
         </label>
+
+        <label>
+          <input type="checkbox" checked={unassigned} onChange={event => { setUnassigned(event.target.checked); setCurrentPage(1); }} />
+          Show only unassigned transactions
+        </label>
+        {assignment && <Assignment key={assignment.id} transaction={assignment} cancel={() => setAssignmentId(null)}
+          completed={() => { setAssignmentId(null); refresh(); }} />}
 
         <div className="tx-controls">
           <div className="tx-search-wrap">
@@ -258,7 +295,9 @@ function Transactions() {
                   <div className="tx-cell tx-cell-note">{t.note || <span className="tx-no-note">—</span>}</div>
                   <div className="tx-cell tx-cell-actions">
                     {t.legacy && !t.currency && <button onClick={() => handleEdit(t)}>Review currency</button>}
-                    {!t.legacy && <>
+                    {t.currency && !t.postingId && <button onClick={() => setAssignmentId(t.id)}>Assign account</button>}
+                    {t.postingId && <span>{t.postingStatus === 'reversed' ? 'Reversed' : 'Posted'}</span>}
+                    {!t.legacy && !t.postingId && <>
                     <button onClick={() => handleEdit(t)} className="tx-action-btn edit" title="Edit"><FaEdit /></button>
                     <button onClick={() => handleDelete(t.id)} className="tx-action-btn delete" title="Delete"><FaTrash /></button>
                     </>}

@@ -8,6 +8,7 @@ import { lazy, Suspense, useLayoutEffect, useSyncExternalStore } from 'react';
 import { browserAuth } from './utils/auth';
 import './App.css';
 
+const Accounts = lazy(() => import('./features/accounts/Accounts'));
 const Dashboard = lazy(() => import('./features/analytics/Dashboard'));
 const AddTransaction = lazy(() => import('./features/transactions/AddTransaction'));
 const Transactions = lazy(() => import('./features/transactions/Transactions'));
@@ -42,6 +43,7 @@ function AppContent() {
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/add-transaction" element={<AddTransaction />} />
             <Route path="/transactions" element={<Transactions />} />
+            <Route path="/accounts" element={<Accounts />} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/goals" element={<Goals />} />
             <Route path="/chat" element={<AIChat />} />

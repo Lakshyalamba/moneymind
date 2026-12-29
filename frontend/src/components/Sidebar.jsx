@@ -7,6 +7,7 @@ import {
   FaComments,
   FaCalendarAlt,
   FaCreditCard,
+  FaWallet,
   FaBell
 } from 'react-icons/fa';
 import { apiRequest, API_BASE_URL, logout } from '../utils/auth';
@@ -81,6 +82,10 @@ function Sidebar() {
         <Link to="/transactions" className={`sidebar-link ${isActive('/transactions') ? 'active' : ''}`}>
           <span className="link-icon"><FaListAlt /></span>
           <span className="link-text">Transactions</span>
+        </Link>
+        <Link to="/accounts" className={`sidebar-link ${isActive('/accounts') ? 'active' : ''}`}>
+          <span className="link-icon"><FaWallet /></span>
+          <span className="link-text">Accounts</span>
         </Link>
         <Link to="/goals" className={`sidebar-link ${isActive('/goals') ? 'active' : ''}`}>
           <span className="link-icon"><FaBullseye /></span>
