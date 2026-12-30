@@ -56,27 +56,6 @@ export const exportTransactions = async (req, res) => {
   }
 };
 
-export const previewImport = async (req, res) => {
-  try {
-    const { format, content } = req.body ?? {};
-    if (!format || !content) {
-      return res.status(400).json({ error: 'Format and file content are required' });
-    }
-    const preview = await transactionsService.previewImportData(req.user.userId, format, content);
-    res.json(preview);
-  } catch (error) {
-    return handleRouteError(res, error, 'Transactions import preview');
-  }
-};
-
-export const confirmImport = async (req, res) => {
-  try {
-    await transactionsService.confirmImportTransactions();
-  } catch (error) {
-    return handleRouteError(res, error, 'Transactions import confirm');
-  }
-};
-
 export const summary = async (req, res) => {
   try { return res.json(await transactionsService.transactionSummary(req.user.userId, req.query)); }
   catch (error) { return handleRouteError(res, error, 'Transaction summary'); }

@@ -206,30 +206,3 @@ export const exportTransactionsData = async (userId, format) => {
 
   return exporter.export(transactions.map(serializeTransaction));
 };
-
-export const previewImportData = async (_userId, format, fileContent) => {
-  const importer = adapterRegistry.getImporter(format);
-  if (!importer || typeof fileContent !== 'string' || Buffer.byteLength(fileContent) > 5 * 1024 * 1024 || !fileContent.trim()) {
-    throw new FinancialError('Use a nonempty CSV or JSON file');
-  }
-  let parsed;
-  try { parsed = importer.parse(fileContent); }
-  catch { throw new FinancialError('The file does not match the supported import format'); }
-  const transactions = [];
-  const errors = [];
-  parsed.forEach((row, index) => {
-    try {
-      const { currency, date, type, category, note, amount } = transactionData(row);
-      transactions.push({ currency, date, type, category, note, amount: serializeAmount(amount, currency) });
-    } catch (error) {
-      if (!(error instanceof FinancialError)) throw error;
-      errors.push({ row: index + 1, field: error.field, error: error.message });
-    }
-  });
-  return { totalRows: parsed.length, validRows: transactions.length, transactions, errors };
-};
-
-export const confirmImportTransactions = async () => {
-  throw new FinancialError('Bulk posting is unavailable until verified import and idempotency are supported',
-    { code: 'IMPORT_POSTING_UNAVAILABLE', status: 409 });
-};

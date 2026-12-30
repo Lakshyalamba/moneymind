@@ -9,8 +9,6 @@ router.get('/transactions', authenticateToken, transactionsController.listTransa
 router.get('/transactions/summary', authenticateToken, transactionsController.summary);
 router.post('/transactions/:id/reconcile', authenticateToken, transactionsController.reconcileCurrency);
 router.get('/transactions/export', authenticateToken, transactionsController.exportTransactions);
-router.post('/transactions/import/preview', authenticateToken, transactionsController.previewImport);
-router.post('/transactions/import/confirm', authenticateToken, transactionsController.confirmImport);
 router.post('/transactions', authenticateToken, (req, res, next) =>
   req.body?.accountId !== undefined ? requireLedgerContext(req, res, next) : next(),
 transactionsController.createTransaction);

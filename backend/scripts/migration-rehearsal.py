@@ -20,6 +20,8 @@ WEBHOOK_MIGRATION = BACKEND / "prisma/migrations/3_webhook_secret_encryption/mig
 FINANCIAL_MIGRATION = BACKEND / "prisma/migrations/4_transaction_financial_core/migration.sql"
 LEDGER_MIGRATION = BACKEND / "prisma/migrations/5_account_ledger/migration.sql"
 RECURRING_MIGRATION = BACKEND / "prisma/migrations/6_recurring_engine/migration.sql"
+IMPORT_MIGRATION = BACKEND / "prisma/migrations/7_atomic_import/migration.sql"
+IMPORT_TABLES = ("ImportBatch", "ImportRow", "ImportRevision", "ImportReceipt", "ImportedRecord")
 PRIOR_DIGESTS = {
     BASELINE: "e9b1b1cd70f13c8435a76e59777f3d639d5a7f1135c7e5d732dd8db2620eb317",
     SESSION_MIGRATION: "8b30784327ae8ba6f0f127c4435b37c4ac30ad6ab309a55ba736b6083a5c6c5e",
@@ -27,6 +29,7 @@ PRIOR_DIGESTS = {
     WEBHOOK_MIGRATION: "d94cce5a6558b1b7f4972e61cce9aa5502711c7e78c81d08a9cce5d52d9369d8",
     FINANCIAL_MIGRATION: "075f97b86644d4164663efad893d9358205e17ba6f16ee23adb6c0f2938aa57c",
     LEDGER_MIGRATION: "bfef3dfbfa732f4a78aec04c0df1a2dea42b45e6afe1a9424853f293937a09e5",
+    RECURRING_MIGRATION: "006dfa709adb3f9dd579522ab4c014f52b28a97c055e678b10de7184260b59be",
 }
 FIXTURE = BACKEND / "scripts/migration-rehearsal-fixture.sql"
 PRISMA = ["node", "node_modules/prisma/build/index.js"]
@@ -153,7 +156,7 @@ class Rehearsal:
             SCHEMA, "--exit-code",
         ], expected=expected)
 
-    def history(self, database, *, pre_webhooks=False, pre_financial=False, pre_ledger=False, pre_recurring=False):
+    def history(self, database, *, pre_webhooks=False, pre_financial=False, pre_ledger=False, pre_recurring=False, pre_import=False):
         result = self.sql(database, """
             SELECT migration_name || ':' || checksum
             FROM "_prisma_migrations"
@@ -169,6 +172,8 @@ class Rehearsal:
                     migrations += (LEDGER_MIGRATION,)
                     if not pre_recurring:
                         migrations += (RECURRING_MIGRATION,)
+                        if not pre_import:
+                            migrations += (IMPORT_MIGRATION,)
         expected = [f"{path.parent.name}:{hashlib.sha256(path.read_bytes()).hexdigest()}" for path in migrations]
         require(result.stdout.splitlines() == expected, "Unexpected migration history")
 
@@ -240,7 +245,19 @@ class Rehearsal:
             "per_user": totals,
         }
 
-    def grant_runtime(self, database, *, pre_recurring=False):
+    def import_catalog(self, database):
+        rows = self.sql(database, '''
+            SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname IN
+                ('import_batch_bounds', 'import_row_shape', 'import_revision_shape', 'import_source_identity_shape')
+            UNION ALL
+            SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal AND tgname IN
+                ('import_batch_lifecycle', 'import_batch_outcome', 'import_receipt_outcome', 'import_record_posting')
+            ORDER BY 1;
+        ''', label="inspect import lifecycle, immutable evidence relationships and deferred outcome")
+        require(len(rows.stdout.splitlines()) == 8, "Import constraints or triggers are missing")
+        return rows.stdout
+
+    def grant_runtime(self, database, *, pre_recurring=False, pre_import=False):
         tables = ", ".join(f'"{table}"' for table in MODELS)
         writable = ", ".join(f'"{table}"' for table in MODELS if table != "RecurringTransaction")
         deletable = ", ".join(f'"{table}"' for table in MODELS if table not in ("User", "CategoryRule", "RecurringTransaction"))
@@ -263,6 +280,13 @@ class Rehearsal:
             self.sql(database, '''
                 GRANT SELECT, INSERT, UPDATE ON "RecurringSchedule", "RecurringOccurrence" TO app_runtime;
             ''', label="grant restricted recurrence reads and writes")
+
+        if not pre_recurring and not pre_import:
+            self.sql(database, '''
+                GRANT SELECT, INSERT, DELETE ON "ImportBatch" TO app_runtime;
+                GRANT UPDATE ("currentRevision", "state") ON "ImportBatch" TO app_runtime;
+                GRANT SELECT, INSERT ON "ImportRow", "ImportRevision", "ImportReceipt", "ImportedRecord" TO app_runtime;
+            ''', label="grant staged import lifecycle without mutable audit records")
 
     def rehearse(self, *, coverage):
         for migration, digest in PRIOR_DIGESTS.items():
@@ -295,6 +319,7 @@ class Rehearsal:
         self.history("fresh")
         ledger_catalog = self.ledger_catalog("fresh")
         recurrence_catalog = self.recurrence_catalog("fresh")
+        import_catalog = self.import_catalog("fresh")
         self.grant_runtime("fresh")
         self.run(["node", "--input-type=module", "-e", """
             import assert from 'node:assert/strict';
@@ -323,6 +348,9 @@ class Rehearsal:
             'DELETE FROM "FinancialAccount" WHERE false', 'DELETE FROM "LedgerEvent" WHERE false',
             'UPDATE "LedgerEvent" SET "amount" = 0 WHERE false', 'DELETE FROM "LedgerRequest" WHERE false',
             'DELETE FROM "RecurringSchedule" WHERE false', 'DELETE FROM "RecurringOccurrence" WHERE false',
+            'UPDATE "ImportRow" SET evidence = evidence WHERE false', 'DELETE FROM "ImportRevision" WHERE false',
+            'UPDATE "ImportReceipt" SET result = result WHERE false', 'DELETE FROM "ImportedRecord" WHERE false',
+            'UPDATE "ImportBatch" SET "expiresAt" = now() WHERE false',
             'DELETE FROM "RecurringTransaction" WHERE false', 'UPDATE "RecurringTransaction" SET "name" = "name" WHERE false',
         ):
             denied = self.sql("fresh", f"BEGIN; {statement}; ROLLBACK;", role="app_runtime",
@@ -363,7 +391,7 @@ class Rehearsal:
         for enum in ("TransactionCurrency", "TransactionKind"):
             p0_schema = re.sub(rf"enum {enum} \{{[^}}]*\}}\s*", "", p0_schema)
         p0_schema = "\n".join(line for line in p0_schema.splitlines() if not (
-            re.match(r"^  (currency|kind|financialDate|legacy|financialAccounts|ledgerRequests|accountPosting|recurringSchedules|recurringOccurrence|adoptedSchedule)\s", line) or
+            re.match(r"^  (currency|kind|financialDate|legacy|financialAccounts|ledgerRequests|accountPosting|recurringSchedules|recurringOccurrence|adoptedSchedule|importBatches|importedRecord)\s", line) or
             line.strip() in ("@@index([userId, financialDate])", "@@unique([id, userId])")
         ))
         p0_path = self.root / "p0.prisma"
@@ -403,7 +431,9 @@ class Rehearsal:
                    (SELECT jsonb_agg(t ORDER BY id) FROM "LedgerEvent" t),
                    (SELECT jsonb_agg(t ORDER BY "userId",operation,key) FROM "LedgerRequest" t);
         ''', label="snapshot P1.2 accounts, ledger and idempotency")
-        self.prisma("existing", deploy)
+        self.sql("existing", RECURRING_MIGRATION.read_text(), label="apply accepted P1.3 recurring schema")
+        self.prisma("existing", ["migrate", "resolve", "--applied", "6_recurring_engine", "--schema", SCHEMA])
+        self.history("existing", pre_import=True)
         require(self.snapshot("existing") == checkpoint, "Recurrence upgrade changed checkpoint records or totals")
         require(self.sql("existing", '''
             SELECT (SELECT jsonb_agg(t ORDER BY id) FROM "FinancialAccount" t),
@@ -413,6 +443,29 @@ class Rehearsal:
                 "Recurrence upgrade changed P1.2 evidence")
         require(self.sql("existing", 'SELECT count(*) FROM "RecurringSchedule";').stdout.strip() == "0",
                 "Migration unexpectedly activated legacy schedules")
+        after = self.snapshot("existing", original_transactions=True)
+        require(after == before, "Adoption changed user records or financial totals")
+        print("Adoption snapshots before and after match:", json.dumps(after, sort_keys=True), flush=True)
+        self.grant_runtime("existing", pre_import=True)
+        recurring_probe = ["node", "src/tests/fixtures/recurrenceRecovery.mjs"]
+        self.run(recurring_probe, label="post accepted P1.3 recurrence before import upgrade",
+                 extra_env={"DATABASE_URL": self.url("existing", "app_runtime")})
+        p13_query = '''
+            SELECT (SELECT jsonb_agg(t ORDER BY id) FROM "FinancialAccount" t),
+                   (SELECT jsonb_agg(t ORDER BY id) FROM "LedgerEvent" t),
+                   (SELECT jsonb_agg(t ORDER BY "userId",operation,key) FROM "LedgerRequest" t),
+                   (SELECT jsonb_agg(t ORDER BY id) FROM "RecurringSchedule" t),
+                   (SELECT jsonb_agg(t ORDER BY "scheduleId","dueDate") FROM "RecurringOccurrence" t);
+        '''
+        p13_evidence = self.sql("existing", p13_query).stdout
+        p13_snapshot = self.snapshot("existing")
+        self.prisma("existing", status, expected=1)
+        self.prisma("existing", deploy)
+        require(self.snapshot("existing") == p13_snapshot and self.sql("existing", p13_query).stdout == p13_evidence,
+                "P1.4 migration changed P1.3 history")
+        require(self.sql("existing", 'SELECT count(*) FROM "ImportBatch";').stdout.strip() == "0",
+                "Import migration created unexpected financial staging")
+        require(self.import_catalog("existing") == import_catalog, "Fresh and upgraded import catalogs differ")
         self.history("existing")
         self.prisma("existing", status)
         self.compare("existing")
@@ -421,9 +474,6 @@ class Rehearsal:
         for query, original in auth_snapshot.items():
             require(self.sql("existing", query, label="verify previous auth records after upgrade").stdout == original,
                     "Webhook upgrade changed prior session or OAuth state")
-        after = self.snapshot("existing", original_transactions=True)
-        require(after == before, "Adoption changed user records or financial totals")
-        print("Adoption snapshots before and after match:", json.dumps(after, sort_keys=True), flush=True)
 
         # Compare while each isolated drift is present, then undo only that injected change.
         drifts = (
@@ -477,8 +527,8 @@ class Rehearsal:
                  extra_env={"DATABASE_URL": self.url("existing", "app_runtime"),
                             "WEBHOOK_ENCRYPTION_KEY": webhook_key})
         original_after_rotation = self.snapshot("existing")
-        require(original_after_rotation["per_user"] == before["per_user"] and
-                original_after_rotation["counts"] == before["counts"], "Webhook rotation changed business totals or row counts")
+        require(original_after_rotation["per_user"] == p13_snapshot["per_user"] and
+                original_after_rotation["counts"] == p13_snapshot["counts"], "Webhook rotation changed business totals or row counts")
         self.sql("existing", """
             INSERT INTO "User" (name, email, "updatedAt") VALUES ('Financial fixture', 'financial@fixture.invalid', now());
             INSERT INTO "Transaction" (amount, type, category, date, "updatedAt", "userId", currency, kind, "financialDate")
@@ -492,6 +542,9 @@ class Rehearsal:
         """, label="extend backup fixture with separate synthetic currency and unresolved date rows")
         recurring_probe = ["node", "src/tests/fixtures/recurrenceRecovery.mjs"]
         self.run(recurring_probe, label="post an idempotent recurrence before backup",
+                 extra_env={"DATABASE_URL": self.url("existing", "app_runtime")})
+        import_probe = ["node", "src/tests/fixtures/importRecovery.mjs"]
+        self.run([*import_probe, "backup"], label="stage, review and confirm an import before backup",
                  extra_env={"DATABASE_URL": self.url("existing", "app_runtime")})
         backup_snapshot = self.snapshot("existing")
         archive = self.root / "synthetic.dump"
@@ -517,7 +570,13 @@ class Rehearsal:
             restored = self.sql("restored", query, label=f"read restored {table}").stdout
             original = self.sql("existing", query, label=f"read backed up {table}").stdout
             require(restored == original and restored.strip(), f"Restore changed {table}")
+        for table in IMPORT_TABLES:
+            query = f'SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM "{table}" t;'
+            original = self.sql("existing", query, label=f"read backed up {table}").stdout
+            require(original.strip() and self.sql("restored", query, label=f"read restored {table}").stdout == original,
+                    f"Restore changed {table}")
         self.compare("restored")
+        require(self.import_catalog("restored") == import_catalog, "Restore changed import SQL invariants")
         require(self.ledger_catalog("restored") == ledger_catalog, "Restore changed ledger SQL invariants")
         require(self.recurrence_catalog("restored") == recurrence_catalog, "Restore changed recurrence SQL invariants")
         self.history("restored")
@@ -527,6 +586,8 @@ class Rehearsal:
         self.run([*ledger_probe, "restore"], label="replay persisted transfer and verify restored ledger balances",
                  extra_env={"DATABASE_URL": self.url("restored", "app_runtime")})
         self.run(recurring_probe, label="verify restored recurrence replay without additional postings",
+                 extra_env={"DATABASE_URL": self.url("restored", "app_runtime")})
+        self.run([*import_probe, "restore"], label="replay import after restore without additional financial postings",
                  extra_env={"DATABASE_URL": self.url("restored", "app_runtime")})
         encrypted_query = """SELECT "encryptedSecret" FROM "WebhookSubscription" WHERE "userId"=1;"""
         encrypted = self.sql("existing", encrypted_query, label="read backed-up ciphertext").stdout

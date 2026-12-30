@@ -1,6 +1,7 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import routes from './routes.js';
+import importRoutes from './modules/imports/importRoutes.js';
 import { handleRouteError } from './shared/errors/handler.js';
 import { createIpRateLimiter } from './shared/middleware/rateLimit.js';
 import { createBrowserSecurity } from './shared/middleware/browserSecurity.js';
@@ -27,8 +28,10 @@ app.use((req, res, next) => req.path === '/api/health' ? next() : globalRateLimi
 
 app.use(browserSecurity.cors);
 
-app.use(express.json());
 app.use(cookieParser());
+app.use(['/api/v1/transactions/import', '/api/transactions/import'], browserSecurity.protect, importRoutes);
+
+app.use(express.json());
 
 app.use(['/api/v1', '/api'], browserSecurity.protect, routes);
 
@@ -36,6 +39,9 @@ app.use(['/api/v1', '/api'], browserSecurity.protect, routes);
 app.use((err, _req, res, next) => {
   if (res.headersSent) return next(new Error('Response failed after headers were sent'));
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON body' });
+  if (err.type === 'encoding.unsupported' || err.type === 'charset.unsupported') {
+    return res.status(415).json({ error: 'Unsupported request encoding' });
+  }
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Request body too large' });
   return handleRouteError(res, err);
 });

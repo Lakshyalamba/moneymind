@@ -31,6 +31,7 @@ model User {
   financialAccounts     FinancialAccount[]
   ledgerRequests        LedgerRequest[]
   recurringSchedules    RecurringSchedule[]
+  importBatches         ImportBatch[]
 }
 
 enum TransactionCurrency {
@@ -65,6 +66,7 @@ model Transaction {
 
   accountPosting LedgerEvent?
   recurringOccurrence RecurringOccurrence?
+  importedRecord ImportedRecord?
 
   @@unique([id, userId])
   @@index([userId, date])
@@ -247,6 +249,7 @@ model FinancialAccount {
   events      LedgerEvent[]       @relation("PrimaryAccount")
   incoming    LedgerEvent[]       @relation("DestinationAccount")
   schedules   RecurringSchedule[]
+  imports     ImportedRecord[]
 
   @@unique([id, userId, currency])
   @@index([userId, archivedAt, id])
@@ -359,4 +362,95 @@ model RecurringOccurrence {
   @@unique([transactionId, userId])
   @@unique([postingId, userId, currency])
   @@index([userId, dueDate])
+}
+
+enum ImportFormat {
+  csv
+  json
+}
+
+enum ImportState {
+  STAGED
+  CONFIRMED
+  CANCELLED
+}
+
+model ImportBatch {
+  id                   String         @id @db.Uuid
+  userId               Int
+  user                 User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  format               ImportFormat
+  contentDigest        String         @db.Char(64)
+  parserVersion        Int
+  normalizationVersion Int
+  state                ImportState    @default(STAGED)
+  currentRevision      Int
+  createdAt            DateTime       @default(now())
+  expiresAt            DateTime
+  rows                 ImportRow[]
+  revisions            ImportRevision[]
+  receipt              ImportReceipt?
+
+  @@unique([id, userId])
+  @@index([userId, createdAt, id])
+  @@index([userId, contentDigest])
+  @@index([state, expiresAt])
+}
+
+model ImportRow {
+  batchId     String      @db.Uuid
+  userId      Int
+  batch       ImportBatch @relation(fields: [batchId, userId], references: [id, userId], onDelete: Cascade, onUpdate: Restrict)
+  id          String      @db.Uuid
+  ordinal     Int
+  evidence    Json
+  imported    ImportedRecord?
+
+  @@id([batchId, userId, id])
+  @@unique([batchId, ordinal])
+}
+
+model ImportRevision {
+  batchId     String      @db.Uuid
+  userId      Int
+  batch       ImportBatch @relation(fields: [batchId, userId], references: [id, userId], onDelete: Cascade, onUpdate: Restrict)
+  number      Int
+  snapshot    Json
+  digest      String      @db.Char(64)
+  createdAt   DateTime    @default(now())
+  receipt     ImportReceipt?
+
+  @@id([batchId, userId, number])
+}
+
+model ImportReceipt {
+  batchId     String        @id @db.Uuid
+  userId      Int
+  batch       ImportBatch   @relation(fields: [batchId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
+  revision    Int
+  preview     ImportRevision @relation(fields: [batchId, userId, revision], references: [batchId, userId, number], onDelete: Restrict, onUpdate: Restrict)
+  result      Json
+  createdAt   DateTime      @default(now())
+  records     ImportedRecord[]
+
+  @@unique([batchId, userId])
+  @@unique([batchId, userId, revision])
+}
+
+model ImportedRecord {
+  batchId       String              @db.Uuid
+  userId        Int
+  rowId         String              @db.Uuid
+  row           ImportRow           @relation(fields: [batchId, userId, rowId], references: [batchId, userId, id], onDelete: Restrict, onUpdate: Restrict)
+  receipt       ImportReceipt       @relation(fields: [batchId, userId], references: [batchId, userId], onDelete: Restrict, onUpdate: Restrict)
+  transactionId Int                 @unique
+  transaction   Transaction         @relation(fields: [transactionId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
+  accountId     String              @db.Uuid
+  currency      TransactionCurrency
+  account       FinancialAccount    @relation(fields: [accountId, userId, currency], references: [id, userId, currency], onDelete: Restrict, onUpdate: Restrict)
+  sourceIdentity String?            @db.Char(64)
+
+  @@id([batchId, userId, rowId])
+  @@unique([transactionId, userId])
+  @@unique([userId, accountId, sourceIdentity])
 }

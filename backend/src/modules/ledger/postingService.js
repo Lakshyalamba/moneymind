@@ -6,10 +6,10 @@ import { conflict, date, day, denomination, exact, identifier, invalid, key, mis
 
 export const ledgerDb = new PrismaClient();
 
-export async function writeLedger(db, work) {
+export async function writeLedger(db, work, options) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      return await db.$transaction(work, { isolationLevel: 'ReadCommitted' });
+      return await db.$transaction(work, { isolationLevel: 'ReadCommitted', ...options });
     } catch (error) {
       const retry = error.code === 'P2034' || ['40001', '40P01'].includes(error.meta?.code);
       if (!retry) throw error;

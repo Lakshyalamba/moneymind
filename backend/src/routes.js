@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import ledgerRoutes from './modules/ledger/ledgerRoutes.js';
 import { ledgerOpenApiPaths, ledgerSecuritySchemes } from './modules/ledger/ledgerOpenApi.js';
 import authRoutes from './modules/auth/authRoutes.js';
+import { importPaths } from './modules/imports/openApi.js';
 import transactionsRoutes from './modules/transactions/transactionsRoutes.js';
 import budgetsRoutes from './modules/budgets/budgetsRoutes.js';
 import goalsRoutes from './modules/goals/goalsRoutes.js';
@@ -64,6 +65,7 @@ router.get('/openapi.json', (req, res) => {
     paths: {
       ...ledgerOpenApiPaths,
       ...recurrencePaths,
+      ...importPaths,
       '/api/health': {
         get: {
           summary: 'Retrieve server status and database connectivity',
