@@ -21,6 +21,8 @@ export function matches(schema, value) {
         (schema.minLength === undefined || value.length >= schema.minLength) &&
         (schema.maxLength === undefined || value.length <= schema.maxLength) &&
         (!schema.pattern || new RegExp(schema.pattern, 'u').test(value));
+    case 'boolean':
+      return typeof value === 'boolean';
     case 'integer':
       return Number.isSafeInteger(value) && value >= schema.minimum && value <= schema.maximum;
     default:

@@ -15,6 +15,7 @@ export async function chatWithAI(req, res) {
 
         res.json({
             success: true,
+            mode: 'legacy_local',
             message: aiResponse,
             context: { ...financialContext.currentMonth, reporting: financialContext.reporting }
         });

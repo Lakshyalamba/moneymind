@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from '../../../shared/database/client.js';
 import { consumeQuota } from '../../../shared/middleware/rateLimit.js';
 import { decisionSchema } from './provider.js';
-import { notices, requestSchema, responseSchema, validEvidencePacket } from './contracts.js';
+import { evidenceConflicts, notices, requestSchema, responseSchema, validEvidencePacket } from './contracts.js';
 import { CopilotError, matches } from './schema.js';
 import { planQuestion } from './intent.js';
 import { executeFinancialTool, toolContracts } from './tools.js';
@@ -162,7 +162,7 @@ export async function runCopilot({ owner, input, provider, signal = new AbortCon
           name, description: toolContracts[name].description, executed: executed.has(name)
         })),
         evidence: [...evidence.values()].slice(0, 24).map(({ evidenceId, metric, kind, currency, completeness }) => ({
-          id: evidenceId, metric, kind, currency, completeness
+          id: evidenceId, metric, kind, ...(currency !== undefined && { currency }), completeness
         }))
       });
       if (decision.action === 'answer' && !decision.tools.length && decision.evidence.length &&
@@ -195,6 +195,11 @@ export async function runCopilot({ owner, input, provider, signal = new AbortCon
             return runTool(owner, name, candidates.get(name), now);
           }, deadline, Math.min(limits.toolMs, toolContracts[name].timeoutMs), 'TOOL_TIMEOUT');
           if (!validEvidencePacket(packet, toolContracts[name].maxFacts)) throw new CopilotError('INVALID_TOOL_OUTPUT');
+          if (evidenceConflicts([...evidence.values(), ...packet.facts])) {
+            observations.add('conflicting');
+            toolOutcome = 'conflicting';
+            return respond();
+          }
           packets.push(packet);
           toolOutcome = packet.completeness;
           for (const code of packet.notices) observations.add(code);

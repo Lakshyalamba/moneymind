@@ -1,10 +1,35 @@
-import { array, choice, CopilotError, matches, object, string } from './schema.js';
+import { currency, evidenceMetric } from './contracts.js';
+import { providerIntents } from './intent.js';
+import { toolContracts } from './tools.js';
+import { array, choice, CopilotError, integer, matches, object, string } from './schema.js';
 
 export const decisionSchema = object({
   action: choice('tools', 'answer', 'abstain'),
   tools: array(string(45), 6),
   evidence: array(string(48), 24)
 });
+
+const toolName = choice(...Object.keys(toolContracts));
+const providerContext = object({
+  intent: choice(...providerIntents), roundsRemaining: integer(3),
+  candidates: array(object({ name: toolName, description: string(200), executed: { type: 'boolean' } }), 6),
+  evidence: array(object({
+    id: string(39, { pattern: '^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}:(?:[1-9]|1[0-9]|2[0-4])$' }),
+    metric: evidenceMetric, kind: choice('amount', 'percent', 'count', 'score'),
+    currency, completeness: choice('complete', 'partial', 'unavailable')
+  }, ['currency']), 24)
+});
+
+function outbound(input) {
+  if (!matches(providerContext, input)) throw new CopilotError('PROVIDER_INVALID');
+  return {
+    intent: input.intent, roundsRemaining: input.roundsRemaining,
+    candidates: input.candidates.map(({ name, executed }) => ({ name, executed, description: toolContracts[name].description })),
+    evidence: input.evidence.map(({ id, metric, kind, currency, completeness }) => ({
+      id, metric, kind, ...(currency !== undefined && { currency }), completeness
+    }))
+  };
+}
 
 const instructions = [
   'Select read-only financial tool names from candidates to answer the provided intent.',
@@ -41,7 +66,7 @@ export function geminiProvider({ apiKey, model, fetcher = fetch }) {
     async decide(input, { signal, outputTokens }) {
       const body = JSON.stringify({
         systemInstruction: { parts: [{ text: instructions }] },
-        contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }] }],
+        contents: [{ role: 'user', parts: [{ text: JSON.stringify(outbound(input)) }] }],
         generationConfig: {
           temperature: 0, candidateCount: 1, maxOutputTokens: outputTokens,
           responseMimeType: 'application/json', responseJsonSchema: decisionSchema

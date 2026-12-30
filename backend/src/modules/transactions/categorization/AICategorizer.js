@@ -7,6 +7,7 @@ export class AICategorizer {
   }
 
   async categorize(userId, note, allowedCategories) {
+    if (process.env.NODE_ENV === 'production' || process.env.MONEYMIND_EXTERNAL_CATEGORIZATION !== '1') return null;
     const provider = aiProviderFactory.getProvider();
     
     // If the provider is a FallbackAIProvider, don't perform slow AI classification.

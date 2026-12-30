@@ -19,7 +19,7 @@ const category = string(100);
 const range = { ...period.properties, currency, category };
 const optionalRange = ['currency', 'category'];
 const rowLimit = integer(6, 1);
-const cleanLabel = (label, fallback) => String(label ?? '').replace(/\s+/g, ' ').trim().slice(0, 120) || fallback;
+const cleanLabel = (label, fallback) => String(label ?? '').replace(/\p{Bidi_Control}/gu, '').replace(/\s+/g, ' ').trim().slice(0, 120) || fallback;
 const periodOf = ({ from, to }) => ({ from, to });
 const byDate = asOf => ({ asOf });
 const atPeriod = ({ start, end }) => ({ period: { from: start, to: end } });

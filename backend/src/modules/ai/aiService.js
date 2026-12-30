@@ -1,8 +1,7 @@
 import { reportCash, reportExpensesByCategory } from '../transactions/reportingQueries.js';
 import { prisma } from '../../shared/database/client.js';
 import { completeINRReport, readLegacyINR } from '../../shared/finance/legacyReports.js';
-import aiProviderFactory from './providers/ProviderFactory.js';
-import FallbackAIProvider, { buildLocalFinancialAdvice } from './providers/FallbackAIProvider.js';
+import { buildLocalFinancialAdvice } from './providers/FallbackAIProvider.js';
 import { percentage, serializeAmount } from '../../shared/finance/money.js';
 import { getThreePeriods } from '../../shared/utils/date.js';
 import { budgetActual } from '../transactions/transactionReports.js';
@@ -41,50 +40,8 @@ function sanitizeFinancialContext(context) {
 export { buildLocalFinancialAdvice };
 
 export async function getFinancialAdvice(userMessage, financialContext) {
-  if (financialContext.reporting?.complete === false) {
-    return buildLocalFinancialAdvice(userMessage, financialContext);
-  }
-  // 1. Sanitize user data to remove PII
-  const cleanMessage = sanitizePII(userMessage);
-  const cleanContext = sanitizeFinancialContext(financialContext);
-
-  // 2. Load the active AI Provider from the factory
-  const provider = aiProviderFactory.getProvider();
-
-  // 3. Fallback check
-  if (provider instanceof FallbackAIProvider) {
-    return buildLocalFinancialAdvice(cleanMessage, cleanContext);
-  }
-
-  try {
-    const prompt = `You are a helpful, professional, and knowledgeable AI personal finance advisor for the MoneyMind platform.
-You have secure access to the user's real, aggregated financial summary.
-
-User's Real Financial Summary:
-${JSON.stringify(cleanContext, null, 2)}
-
-User's Question: ${cleanMessage}
-
-INSTRUCTIONS & CONSTRAINTS:
-1. Base your answer STRICTLY on these server-computed financial values. Quote totals exactly with their currency and period.
-2. Distinguish posted financial facts, expected schedule entries, and general suggestions. Expected schedule amounts are not recorded spending or income.
-3. Do NOT fabricate, invent, or hallucinate financial numbers. If the data is missing or incomplete, explicitly say that you do not have access to that information.
-4. Provide safe, practical educational personal finance suggestions (e.g. cutting discretionary spending, building emergency buffers).
-5. Never promise specific investment returns, make speculative market predictions, or give guaranteed financial outcomes.
-6. Keep your response SHORT, ACTIONABLE, and CONCISE - maximum 3 sentences. No lengthy greetings or unnecessary text.`;
-
-    const system = 'You are a professional personal finance advisor.';
-    const textResponse = await provider.generateResponse(prompt, system);
-
-    if (typeof textResponse === 'string' && textResponse.trim()) {
-      return textResponse.trim();
-    }
-  } catch {
-    console.error('[aiService]: Provider failed, falling back to local advisor.');
-  }
-
-  // Fallback to local advisor if anything failed
-  return buildLocalFinancialAdvice(cleanMessage, cleanContext);
+  if (financialContext.reporting?.complete === false) return buildLocalFinancialAdvice(userMessage, financialContext);
+  return buildLocalFinancialAdvice(sanitizePII(userMessage), sanitizeFinancialContext(financialContext));
 }
 
 export const aggregateFinancialContext = async userId => {

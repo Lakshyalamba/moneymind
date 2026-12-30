@@ -10,7 +10,7 @@ const router = express.Router();
 const preliminary = rateLimit('ai-ip', 40);
 export const aiRateLimiter = rateLimit('ai-owner', 10, { owner: true });
 
-router.post('/chat', preliminary, authenticateToken, aiRateLimiter,
+router.post('/chat', preliminary, authenticateToken, requireLedgerContext, aiRateLimiter,
   express.json({ limit: '16kb', inflate: false }), chatWithAI);
 
 router.post('/copilot', preliminary, authenticateToken, requireLedgerContext, aiRateLimiter,

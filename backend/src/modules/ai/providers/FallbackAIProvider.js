@@ -31,7 +31,7 @@ export function buildLocalFinancialAdvice(userMessage, financialContext) {
     if (exceeded.length > 0) {
       advice.push(`Warning: You have exceeded budgets for ${exceeded.map(e => e.category).join(', ')}.`);
     } else if (financialContext.budgets.length > 0) {
-      advice.push('Your active category budgets are within their limits this month.');
+      advice.push('No over-budget categories were found among the reviewed budgets this month.');
     } else {
       advice.push('No category budgets are configured.');
     }

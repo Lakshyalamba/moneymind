@@ -25,6 +25,8 @@ export const notices = Object.freeze({
   health: 'The financial health score is the existing heuristic, based on the records and signals available.',
   upcoming: 'Scheduled amounts are planned obligations. They do not include unrecorded bills.',
   statement: 'Statement rows are review evidence. They may not represent posted transactions.',
+  read_only: 'This Copilot can review financial records. It cannot perform account changes, transfers, payments or secret lookups.',
+  conflicting: 'The available evidence contained conflicting values for the same fact.',
   affordability: 'Tracked balances omit future bills, reserves, debt and other commitments. This is a balance comparison only.',
   inr_scope: 'Budgets, savings goals and financial health currently use INR. A different denomination cannot be inferred.',
   currency_scope: 'Specify one supported denomination: INR, USD, EUR or JPY. For unfiltered totals, the currencies are shown separately.',
@@ -40,8 +42,9 @@ const metricKinds = Object.freeze({
   count: ['excluded', 'unassigned'],
   score: ['health_score']
 });
+export const evidenceMetric = choice(...Object.values(metricKinds).flat());
 export const factSchema = object({
-  kind: choice('amount', 'percent', 'count', 'score'), metric: choice(...Object.values(metricKinds).flat()),
+  kind: choice('amount', 'percent', 'count', 'score'), metric: evidenceMetric,
   value: decimal, label: string(150), currency, period, comparedTo: period, asOf: calendarDay, count,
   source: choice('transactions', 'account_journal', 'budget', 'recurrence', 'goal', 'financial_health', 'statement_review'),
   recordRefs: array(string(64, { pattern: '^[a-z]+:[a-z0-9-]+$' }), 3)
@@ -80,6 +83,19 @@ const evidence = object({
   evidenceId: string(48), executionId: uuid, observedAt: timestamp,
   completeness: packetSchema.properties.completeness
 }, ['currency', 'period', 'comparedTo', 'asOf', 'count']);
+
+export function evidenceConflicts(facts) {
+  const values = new Map();
+  for (const fact of facts) {
+    const identity = JSON.stringify([fact.source, fact.metric, fact.kind, fact.currency,
+      fact.period?.from, fact.period?.to, fact.comparedTo?.from, fact.comparedTo?.to, fact.asOf,
+      fact.recordRefs.length ? [...fact.recordRefs].sort() : fact.label]);
+    const value = JSON.stringify([fact.value, fact.count]);
+    if (values.has(identity) && values.get(identity) !== value) return true;
+    values.set(identity, value);
+  }
+  return false;
+}
 
 export const responseSchema = object({
   version: choice('1'), status: choice('answered', 'partial', 'abstained'),
