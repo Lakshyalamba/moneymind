@@ -6,7 +6,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export class GlobalMerchantRuleCategorizer {
-  constructor() {
+  constructor({ quiet = false } = {}) {
+    this.quiet = quiet;
     this.name = 'merchant-rule';
     this.rules = [];
     this.loadRules();
@@ -17,7 +18,7 @@ export class GlobalMerchantRuleCategorizer {
       // Find rules directory relative to this file location (src/modules/transactions/categorization/)
       const rulesDir = path.resolve(__dirname, '../../../../../rules');
       if (!fs.existsSync(rulesDir)) {
-        console.warn(`[merchant-rules]: Rules directory not found at ${rulesDir}`);
+        if (!this.quiet) console.warn(`[merchant-rules]: Rules directory not found at ${rulesDir}`);
         return;
       }
 
@@ -34,15 +35,15 @@ export class GlobalMerchantRuleCategorizer {
                 this.rules.push(...parsed);
               }
             } catch (err) {
-              console.error(`[merchant-rules]: Error parsing rules in ${subdir}/${file}:`, err.message);
+              if (!this.quiet) console.error(`[merchant-rules]: Error parsing rules in ${subdir}/${file}:`, err.message);
             }
           });
         }
       });
 
-      console.log(`[merchant-rules]: Successfully loaded ${this.rules.length} merchant pattern rules.`);
+      if (!this.quiet) console.log(`[merchant-rules]: Successfully loaded ${this.rules.length} merchant pattern rules.`);
     } catch (error) {
-      console.error('[merchant-rules]: Failed to load merchant rules:', error.message);
+      if (!this.quiet) console.error('[merchant-rules]: Failed to load merchant rules:', error.message);
     }
   }
 

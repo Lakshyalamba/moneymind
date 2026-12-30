@@ -63,10 +63,11 @@ const totals = rows => totalsByCurrency(rows.map(({ data }) => ({
 })));
 
 function previewView(batch, revision) {
-  const { config, rows, reconciliation, repeatedFile, selectedTotals } = revision.snapshot;
+  const { config, rows, reconciliation, repeatedFile, selectedTotals, extraction } = revision.snapshot;
   const selected = rows.filter(row => row.decision.action === 'SELECT');
   return {
     ...batchView(batch), digest: revision.digest, config, repeatedFile, reconciliation, selectedTotals,
+    ...(extraction && { extraction }),
     summary: {
       records: rows.length,
       invalid: rows.filter(row => row.errors.length).length,
@@ -97,7 +98,7 @@ async function normalizeRows(tx, userId, original, config, changes, lock = false
     return {
       id: row.id, ordinal: row.ordinal, correction: revised, correctionReason: changes.get(row.id)?.correctionReason ?? null, candidates: [],
       correctedFinancialValues: Object.keys(revised).some(field => ['date', 'currency', 'amount', 'type'].includes(field)),
-      ...normalize(row.evidence, config, revised, accounts)
+      ...normalize(row.evidence.source ?? row.evidence, config, revised, accounts)
     };
   });
   await duplicateEvidence(tx, userId, rows);
@@ -116,7 +117,7 @@ function decide(row, change, previous) {
   return decision;
 }
 
-async function writeRevision(tx, batch, number, original, config, changes, previous = []) {
+async function writeRevision(tx, batch, number, original, config, changes, previous = [], extraction) {
   const { rows } = await normalizeRows(tx, batch.userId, original, config, changes);
   const prior = new Map(previous.map(row => [row.id, row]));
   rows.forEach(row => {
@@ -129,6 +130,7 @@ async function writeRevision(tx, batch, number, original, config, changes, previ
   }, select: { id: true } }));
   const snapshot = {
     config, rows, repeatedFile, reconciliation: reconcile(rows, config),
+    ...(extraction && { extraction }),
     selectedTotals: totals(selected)
   };
   const revisionDigest = digest(JSON.stringify([batch.id, batch.contentDigest, number, snapshot]));
@@ -140,17 +142,25 @@ async function writeRevision(tx, batch, number, original, config, changes, previ
 export async function stageImport(userId, input, db = ledgerDb) {
   object(input, ['format', 'file', 'config']);
   const config = configuration(input.config);
-  const parsed = readSource(input.format, input.file);
+  const { rows, contentDigest } = readSource(input.format, input.file);
+  return stageRows(userId, { format: input.format, rows, contentDigest, config }, db);
+}
+
+export function stageExtracted(userId, { extraction, rows, config }, db = ledgerDb) {
+  return stageRows(userId, { format: 'json', rows, contentDigest: extraction.sourceDigest, config, extraction }, db);
+}
+
+function stageRows(userId, { format, rows, contentDigest, config, extraction }, db) {
   const createdAt = new Date();
-  const original = parsed.rows.map((evidence, index) => ({ id: randomUUID(), ordinal: index + 1, evidence }));
+  const original = rows.map((evidence, index) => ({ id: randomUUID(), ordinal: index + 1, evidence }));
   return writeLedger(db, async tx => {
     const batch = await tx.importBatch.create({ data: {
-      id: randomUUID(), userId, format: input.format, contentDigest: parsed.contentDigest,
-      parserVersion: 1, normalizationVersion: 1, currentRevision: 1,
+      id: randomUUID(), userId, format, contentDigest,
+      parserVersion: extraction ? 2 : 1, normalizationVersion: 1, currentRevision: 1,
       createdAt, expiresAt: new Date(createdAt.getTime() + activeDays * 86400000)
     } });
     await tx.importRow.createMany({ data: original.map(row => ({ ...row, batchId: batch.id, userId })) });
-    const revision = await writeRevision(tx, batch, 1, original, config, new Map());
+    const revision = await writeRevision(tx, batch, 1, original, config, new Map(), [], extraction);
     return previewView(batch, revision);
   });
 }
@@ -190,7 +200,9 @@ export async function importRows(userId, id, query, db = ledgerDb) {
     const rows = revision.snapshot.rows.slice(skip, skip + limit + 1).map((row, index) => {
       const view = { ...row };
       delete view.sourceIdentity;
-      return { ...view, evidence: original[index].evidence };
+      const evidence = original[index].evidence;
+      return { ...view, evidence: evidence.extraction?.evidence ?? evidence,
+        ...(evidence.extraction && { extraction: evidence.extraction }) };
     });
     return { revision: revision.number, digest: revision.digest, ...pageOf(rows, page, limit) };
   }, { isolationLevel: 'RepeatableRead' });
@@ -228,7 +240,7 @@ export function reviewImport(userId, value, input, db = ledgerDb) {
     if (previous.number >= maxRevisions) throw failure('This batch reached its revision limit', 'IMPORT_REVISION_LIMIT');
     const changes = reviewChanges(input.changes, previous.snapshot.rows);
     const revision = await writeRevision(tx, batch, previous.number + 1, await originalRows(tx, batch),
-      config ?? previous.snapshot.config, changes, previous.snapshot.rows);
+      config ?? previous.snapshot.config, changes, previous.snapshot.rows, previous.snapshot.extraction);
     const updated = await tx.importBatch.update({ where: { id }, data: { currentRevision: revision.number } });
     return previewView(updated, revision);
   });

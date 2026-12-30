@@ -17,6 +17,7 @@ import { aggregateFinancialContext } from '../modules/ai/aiService.js';
 import { subscriptionTotals } from '../modules/recurrence/reads.js';
 import { checkAndGenerateAlerts } from '../modules/notifications/notificationsService.js';
 import { fetchAnalyticsData, fetchFinancialHealthScore } from '../modules/analytics/analyticsService.js';
+import { fixture } from './fixtures/statements/dataset.mjs';
 import { waitForServer } from './fixtures/serverReady.mjs';
 
 const origin = 'http://localhost:5173';
@@ -106,6 +107,7 @@ test('atomic statement import with PostgreSQL, restricted runtime and the real A
     server = spawn(process.execPath, ['--import', './src/tests/fixtures/coverageOnExit.mjs', 'src/bootstrap.js'], {
       env: { PATH: process.env.PATH, FRONTEND_URL: origin, NODE_ENV: 'development', PORT: socket,
         DATABASE_URL: process.env.DATABASE_URL, AUTH_ACCESS_TOKEN_KEY: signingKey, MONEYMIND_SKIP_ENV_FILE: '1',
+        MONEYMIND_STATEMENT_PYTHON: process.env.MONEYMIND_STATEMENT_PYTHON ?? '',
         ...(process.env.NODE_V8_COVERAGE && { NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE }) },
       stdio: ['ignore', 'pipe', 'ignore']
     });
@@ -480,6 +482,75 @@ test('atomic statement import with PostgreSQL, restricted runtime and the real A
       { amount: '0.05' }, { method: 'PUT' });
     assert.equal(directEdit.status, 409);
     assert.equal((await getBalance(client.userId, owned.id, {})).balance, '1.06');
+  });
+
+  await t.test('extracted PDF and CSV evidence feeds only the owner-scoped atomic import review', async () => {
+    const owner = second;
+    const owned = await account(owner.userId);
+    const initialTransactions = await db.transaction.count({ where: { userId: owner.userId } });
+    const date = '2024-02-29';
+    const python = process.env.MONEYMIND_STATEMENT_PYTHON;
+    const csv = [
+      'Statement Currency: INR', 'Account Number: 000001112222', 'Opening Balance: 1.00', 'Closing Balance: 0.90',
+      'date,description,debit,category,sourceReference',
+      date + ',UPI Zomato,0.10,,statement-reference',
+      date + ',Own account transfer,0.02,Other,transfer-ref'
+    ].join('\n');
+    const input = { format: 'csv', mime: 'text/csv', file: Buffer.from(csv).toString('base64'),
+      config: { accountId: owned.id, confirmed: true, referenceNamespace: 'Synthetic' } };
+    const api = '/api/transactions/import';
+    const v1 = '/api/v1/transactions/import';
+    await db.categoryRule.create({ data: { userId: owner.userId, pattern: 'zomato', category: 'Other' } });
+    const formats = await owner.get(v1 + '/formats');
+    assert.equal(formats.status, 200);
+    assert.equal(formats.data.limits.records, 100);
+    assert.equal((await owner.get('/api/openapi.json')).data.paths[api + '/extract'].post.responses[422].description.length > 0, true);
+    assert.equal((await owner.get('/api/v1/openapi.json')).data.paths[v1 + '/formats'].get.summary.length > 0, true);
+    assert.equal((await owner.send(v1 + '/extract', input, { headers: { 'X-CSRF-Token': '' } })).status, 403);
+    assert.equal((await owner.send(api + '/extract', input, { headers: { 'X-MoneyMind-Session-Context': first.session } })).status, 409);
+    if (python) {
+      const pdf = fixture('sbi', 'pdf', 'training', python);
+      const staged = await owner.send(v1 + '/extract', { ...pdf.input, config: { accountId: owned.id } });
+      assert.equal(staged.status, 201);
+      assert.equal(staged.data.extraction.sourceFormat, 'pdf');
+      assert.equal((await rowsOf(staged.data, owner.userId))[0].extraction.location.page, 1);
+      assert.equal((await getBalance(owner.userId, owned.id, {})).balance, '1.00');
+    }
+    const staged = await owner.send(api + '/extract', input);
+    assert.equal(staged.status, 201);
+    assert.match(staged.headers['cache-control'], /no-store/);
+    assert.ok(!JSON.stringify(staged.data).includes('000001112222'));
+    assert.equal(await db.transaction.count({ where: { userId: owner.userId } }), initialTransactions);
+    assert.equal(await db.ledgerEvent.count({ where: { accountId: owned.id } }), 1);
+    const view = await owner.get(v1 + '/batches/' + staged.data.id);
+    assert.equal(view.data.extraction.maskedAccount, '••••2222');
+    assert.equal((await first.get(api + '/batches/' + view.data.id + '/rows')).status, 404);
+    const [purchase, transfer] = await rowsOf(view.data, owner.userId);
+    assert.equal(purchase.extraction.category.basis, 'owner-rule');
+    assert.equal(purchase.evidence.description, 'UPI Zomato');
+    assert.ok(transfer.extraction.issues.includes('INTERNAL_MOVEMENT'));
+    assert.equal(transfer.data, null);
+    await assert.rejects(review(view.data, [{ rowId: transfer.id, action: 'SELECT' }], owner.userId), { code: 'IMPORT_ROW_BLOCKED' });
+    const corrected = await review(view.data, [
+      { rowId: purchase.id, action: 'PENDING', reason: 'Checked receipt', correction: { category: 'Food & Dining' } }
+    ], owner.userId);
+    assert.equal((await rowsOf(corrected, owner.userId))[0].data.category, 'Food & Dining');
+    const approved = await review(corrected, [
+      { rowId: purchase.id, action: 'SELECT' }, { rowId: transfer.id, action: 'EXCLUDE', reason: 'Separate movement review' }
+    ], owner.userId);
+    const key = randomUUID();
+    const outcome = await confirm(approved, key, db, owner.userId);
+    const replay = await confirm(approved, key, db, owner.userId);
+    assert.equal(replay.replayed, true);
+    assert.deepEqual(replay.result, outcome.result);
+    assert.equal((await getBalance(owner.userId, owned.id, {})).balance, '0.90');
+    assert.equal(await db.categoryRule.count({ where: { userId: owner.userId } }), 1);
+    const repeated = await owner.send(v1 + '/extract', input);
+    assert.equal((await rowsOf(repeated.data, owner.userId))[0].candidates[0].classification, 'PREVIOUSLY_IMPORTED');
+    for (let used = python ? 3 : 2; used < 6; used++) {
+      assert.equal((await owner.send(api + '/extract', { ...input, file: '' })).status, 400);
+    }
+    assert.equal((await owner.send(v1 + '/extract', undefined, { raw: '{' })).status, 429);
   });
 
   await t.test('both HTTP prefixes require owner context and CSRF and keep GETs read-only', async () => {

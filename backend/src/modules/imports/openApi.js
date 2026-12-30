@@ -53,7 +53,25 @@ function endpoint(summary, { schema, id, paged, rows, confirmation, created, mut
   };
 }
 
+const extractionUpload = object({
+  format: { type: 'string', enum: ['pdf', 'csv'] },
+  mime: { type: 'string', enum: ['application/pdf', 'text/csv', 'text/plain', 'application/csv', 'application/vnd.ms-excel'] },
+  extension: { type: 'string', enum: ['pdf', 'csv'] },
+  file: { type: 'string', format: 'byte', maxLength: 1048576 },
+  adapter: { type: 'string', enum: ['sbi', 'hdfc', 'icici', 'axis', 'generic'] },
+  grouping: { type: 'string', enum: ['plain', 'indian', 'international'] },
+  config
+}, ['format', 'mime', 'file', 'config']);
+const extraction = endpoint('Extract a PDF or bank CSV and stage its owner-scoped review', { schema: extractionUpload, created: true });
+Object.assign(extraction.responses, {
+  408: { description: 'Extraction cancelled or timed out' },
+  422: { description: 'Unsupported document or extraction limit' },
+  503: { description: 'Extraction process unavailable or busy' }
+});
+
 const routes = {
+  '/formats': { get: endpoint('List supported statement adapter variants and extraction limits') },
+  '/extract': { post: extraction },
   '/preview': { post: endpoint('Stage an immutable statement preview', { schema: upload, created: true }) },
   '/confirm': { post: endpoint('Confirm an approved import revision by batch ID', {
     schema: object({ batchId: uuid, ...revision }, ['batchId', ...Object.keys(revision)]), confirmation: true

@@ -5,6 +5,7 @@ import { handleRouteError } from '../../shared/errors/handler.js';
 import { requireLedgerContext } from '../ledger/browserLedgerContext.js';
 import * as imports from './importService.js';
 import { importError } from './source.js';
+import { extractAndStage, formatInfo } from '../statements/extractionService.js';
 
 const router = express.Router();
 const batch = '/batches/:id';
@@ -13,6 +14,8 @@ const reviewBody = express.json({ limit: '100kb', inflate: false });
 const bindingBody = express.json({ limit: '2kb', inflate: false });
 const importLimit = createIpRateLimiter({ limit: 90, message: 'Too many import requests. Try again shortly.' });
 const stageLimit = createIpRateLimiter({ limit: 12, message: 'Too many statement uploads. Try again shortly.' });
+const extractionLimit = createIpRateLimiter({ limit: 6, message: 'Too many statement extractions. Try again shortly.' });
+const extractionBody = express.json({ limit: 1064960, inflate: false });
 const confirmationLimit = createIpRateLimiter({ limit: 30, message: 'Too many confirmation attempts. Try again shortly.' });
 
 function handler(work, status = 200) {
@@ -30,6 +33,14 @@ router.use((_req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
   next();
 }, importLimit, authenticateToken, requireLedgerContext);
+router.get('/formats', handler(() => formatInfo()));
+router.post('/extract', extractionLimit, extractionBody, handler(async (owner, req) => {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  req.res.once('close', cancel);
+  try { return await extractAndStage(owner, req.body, { signal: controller.signal }); }
+  finally { req.res.off('close', cancel); }
+}, 201));
 router.post('/preview', stageLimit, uploadBody, handler((owner, req) => imports.stageImport(owner, req.body), 201));
 router.post('/batches', stageLimit, uploadBody, handler((owner, req) => imports.stageImport(owner, req.body), 201));
 router.get('/batches', handler((owner, req) => imports.listImports(owner, req.query)));

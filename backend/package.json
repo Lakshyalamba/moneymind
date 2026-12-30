@@ -14,6 +14,7 @@
     "test": "node run-tests.js",
     "test:coverage": "c8 npm test",
     "lint": "eslint src",
+    "benchmark:statements": "node scripts/statement-benchmark.mjs",
     "validate:merchant-rules": "node scripts/validate-merchant-rules.js"
   },
   "dependencies": {

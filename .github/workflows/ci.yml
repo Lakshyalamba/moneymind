@@ -33,6 +33,11 @@ jobs:
         run: |
           npm run build
           npm run prisma:validate
+      - name: Install the pinned offline statement extractor
+        run: |
+          python3 -m venv "$RUNNER_TEMP/moneymind-statements"
+          "$RUNNER_TEMP/moneymind-statements/bin/python" -m pip install --require-hashes --only-binary=:all: -r statement-worker/requirements.txt
+          echo "MONEYMIND_STATEMENT_PYTHON=$RUNNER_TEMP/moneymind-statements/bin/python" >> "$GITHUB_ENV"
       - name: Unit tests with application-source coverage
         run: npm run test:coverage
       - name: Lint and validate merchant rules

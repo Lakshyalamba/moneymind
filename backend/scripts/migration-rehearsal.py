@@ -30,6 +30,7 @@ PRIOR_DIGESTS = {
     FINANCIAL_MIGRATION: "075f97b86644d4164663efad893d9358205e17ba6f16ee23adb6c0f2938aa57c",
     LEDGER_MIGRATION: "bfef3dfbfa732f4a78aec04c0df1a2dea42b45e6afe1a9424853f293937a09e5",
     RECURRING_MIGRATION: "006dfa709adb3f9dd579522ab4c014f52b28a97c055e678b10de7184260b59be",
+    IMPORT_MIGRATION: "b0faf86d81893a61e15e22e4000832c238b0e34232d04b8b25691401366753fe",
 }
 FIXTURE = BACKEND / "scripts/migration-rehearsal-fixture.sql"
 PRISMA = ["node", "node_modules/prisma/build/index.js"]
@@ -616,7 +617,8 @@ class Rehearsal:
                  label="grant user cleanup only in disposable integration database")
         task = "test:coverage" if coverage else "test"
         results = self.run(["npm", "run", task], label=f"npm run {task} (disposable integration database)",
-                           extra_env={"MONEYMIND_TEST_DATABASE_URL": self.url("integration", "app_runtime")})
+                           extra_env={"MONEYMIND_TEST_DATABASE_URL": self.url("integration", "app_runtime"),
+                                      "MONEYMIND_STATEMENT_PYTHON": os.environ.get("MONEYMIND_STATEMENT_PYTHON", "")})
         output = results.stdout
         for password in self.passwords.values():
             output = output.replace(password, "[redacted]")
