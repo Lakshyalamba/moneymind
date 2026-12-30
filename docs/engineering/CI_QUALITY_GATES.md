@@ -3,13 +3,13 @@
 | Job | Gate |
 | --- | --- |
 | Backend | Clean lockfile install, offline Prisma generation and schema validation, application coverage with database-free tests, lint, merchant rules, production migration refusal and socket-only PostgreSQL 16 rehearsal with no skipped tests. |
-| Frontend | Clean lockfile install, module tests and coverage, calculator-specific coverage, lint, production build and matching SPA header and script artifact checks. |
+| Frontend | Clean lockfile install, module tests and coverage, calculator-specific coverage, lint, production build, verified SPA headers, and revision-bound release bundle. |
 | Dependency audit | Separate backend and frontend full-lockfile checks, including tooling. High or critical advisory findings fail the corresponding job. Moderate and low findings remain visible. Registry availability is required. |
 | Secret scan | Checksum-pinned Gitleaks with the default rules and a targeted dotenv DSN rule scans the exported committed tree and all commits introduced by a pull request. Output is redacted. |
 | CodeQL | Analyze JavaScript and TypeScript on public repos. Review SARIF in the job and fail on error-level results. The workflow uses read-only permissions and does not upload SARIF. |
 | Dependabot | Check the two npm projects weekly and GitHub Actions monthly. |
 
-Workflows run on pushes and pull requests targeting `main`. Third-party action references are pinned to commit SHAs. Checkout leaves credentials out of local Git configuration. Package caching is limited to npm downloads. Workflows use the `.nvmrc` version and require no production database, provider credentials or user data. The PostgreSQL rehearsal starts its own SCRAM cluster on a private Unix socket, creates synthetic databases and cleans them up. A nonzero production migration command alone is insufficient, so CI also checks the refusal text.
+Workflows run on pushes and pull requests targeting `main`. Manual dispatch also exercises the built SPA in Chrome and the disposable two-API system fixture. The uploaded thin release bundle expires after seven days. Hosted execution of these infrastructure changes awaits publication approval. Third-party action references are pinned to commit SHAs. Checkout leaves credentials out of local Git configuration. Package caching is limited to npm downloads. Workflows use the `.nvmrc` version and require no production database, provider credentials or user data. The PostgreSQL rehearsal starts its own SCRAM cluster on a private Unix socket, creates synthetic databases and cleans them up. A nonzero production migration command alone is insufficient, so CI also checks the refusal text.
 
 ## Coverage
 

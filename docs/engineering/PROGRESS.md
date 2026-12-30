@@ -16,7 +16,7 @@
 | P1.1-R3 Cross-tab owner isolation | Independent local acceptance passed. P1.2 requires separate approval |
 | P1.2 Multi-account asset ledger | Independently accepted and published on the ledger feature branch |
 | P1.3 Reliable recurring transactions | Independent local acceptance passed. Push and P1.4 await approval |
-| P2 Production delivery and verification | Pending |
+| P2 Production delivery and verification | P2.2 published. P2.3–P2.5 independently accepted locally. Publication and P3 await approval. Production release remains blocked. |
 | P3 Read-only financial copilot | Pending |
 | P4 Predictive financial intelligence | Pending |
 | P5 Financial digital twin | Pending |
@@ -464,3 +464,7 @@ The accepted P2.1 checkpoint at `a2fd3310b1b9db33b0ec13c01b9726f32c6fcb6f` was p
 ## Independent P2.2 checkpoint
 
 The independent review reproduced export stack exhaustion at 10,000 rows and excessive buffer traversal on a deep cursor. The reviewed implementation uses a capped joined export and split keyset ranges. It also bounds quota lock waits. Repeated performance measurements, cross-process admission and worker evidence, and remaining release gates are in [release readiness](RELEASE_READINESS.md) and the [benchmark](PERFORMANCE_BENCHMARK.md).
+
+## Independent P2.3–P2.5 acceptance
+
+The local infrastructure review passed against published P2.2. The review fixed repeated scans in exact INR reporting, readiness classification after a dropped connection and artifact selection by reviewed revision. The independent matrix and operational limits are in [Release readiness](RELEASE_READINESS.md#independent-p23p25-acceptance) and [Infrastructure readiness](INFRASTRUCTURE_READINESS.md). Production and P3 require separate approvals.

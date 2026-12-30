@@ -4,21 +4,24 @@ The [contributor guide](../ARCHITECTURE.md) documents the existing source layout
 
 ## Current
 
-The React/Vite SPA uses React Router, feature-local state and a shared fetch helper. Express mounts domain routers under both API prefixes. Routes handle authentication and validation, controllers translate requests and responses, and services implement domain logic using Prisma. Several modules instantiate their own client. Advisor calls assemble a per-user snapshot, send a redacted prompt through the Gemini provider abstraction, and fall back to deterministic local advice. Recurrence and alerts run from request paths, and webhook retries live in process memory.
+The React/Vite SPA uses React Router, feature-local state and a shared fetch helper. Express mounts domain routers under both API prefixes. Middleware verifies the session, request context and shared quota. Domain services use Prisma and PostgreSQL for exact financial facts, owner scope and transactional outbox entries. The separate local worker leases durable jobs for recurring postings, cleanup and webhook delivery. The advisor builds scoped deterministic context and supports a local fallback. PDF extraction runs synchronously in a bounded offline Python subprocess.
 
 ```mermaid
 flowchart LR
-    UI["React/Vite features"] --> API["Express middleware and domain routes"]
-    API --> CT["Controllers"]
-    CT --> SVC["Domain services"]
-    SVC --> DB["Prisma clients and PostgreSQL"]
-    SVC --> AI["Gemini provider and local fallback"]
-    SVC --> WH["In-process webhook delivery"]
+    UI["React/Vite SPA"] --> API["Express API and shared quota"]
+    API --> SVC["Owner-scoped domain services"]
+    SVC --> DB["PostgreSQL and Prisma"]
+    SVC --> PDF["Bounded Python extraction"]
+    DB --> WORKER["Separate leased-job worker"]
+    WORKER --> WH["Validated webhook delivery"]
+    SVC --> AI["Advisor context and local fallback"]
 ```
+
+See [local infrastructure readiness](INFRASTRUCTURE_READINESS.md) for deployment, lifecycle, telemetry, promotion and recovery contracts.
 
 Authenticated requests now validate purpose-bound access JWTs against PostgreSQL session state. Sign-in creates independent session families, and refresh uses opaque rotating credentials whose digests are persisted. See [authentication](AUTHENTICATION.md) for expiry, parallel refresh and revocation behavior.
 
-Webhook requests now use a direct, validated and pinned TLS path with bounded best-effort dispatch. Legacy credentials are quarantined until rotation. Notification reads are read-only and evaluation is explicit pending scheduled P2 processing. See [webhook security](WEBHOOK_SECURITY.md).
+Webhook requests now use a direct, validated and pinned TLS path with bounded durable retry. Legacy credentials are quarantined until rotation. Notification reads are read-only and evaluation is explicit pending scheduled P2 processing. See [webhook security](WEBHOOK_SECURITY.md).
 
 P0.4 uses a bounded parser for the dashboard calculator and loads protected feature routes on demand. The SPA requires same-origin API routing and host-level CSP. Express uses a restrictive default with a nonce policy for Swagger HTML. See the [security policy](SECURITY_HARDENING.md) and [CI quality gates](CI_QUALITY_GATES.md).
 
@@ -34,7 +37,7 @@ The browser auth lifecycle binds the React generation to an opaque tag verified 
 The P1.2 account journal stores append-only asset activity and projects two movements from each transfer fact. Canonical income and expense still use the transaction table, with audited reversals excluded from reports. PostgreSQL owns transfer integrity, request keys and exact account balances. See the [account ledger](ACCOUNT_LEDGER.md) and [transfer invariants](TRANSFER_INVARIANTS.md).
 
 
-Typed recurring schedules commit bounded occurrence batches through the shared ledger writer and a persistent request receipt. The owner-triggered API is the current entrypoint. A trusted P2 worker can reuse the same processing service. See the [recurring engine](RECURRING_ENGINE.md) and [invariants](RECURRENCE_INVARIANTS.md).
+Typed recurring schedules commit bounded occurrence batches through the shared ledger writer and a persistent request receipt. The owner-triggered API and the local P2 worker use the same processing service. See the [recurring engine](RECURRING_ENGINE.md) and [invariants](RECURRENCE_INVARIANTS.md).
 
 ## Target
 
