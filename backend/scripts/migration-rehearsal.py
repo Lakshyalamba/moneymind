@@ -744,7 +744,7 @@ class Rehearsal:
         self.sql("integration", 'GRANT DELETE ON "User" TO app_runtime; GRANT INSERT, DELETE ON "RecurringTransaction" TO app_runtime;',
                  label="grant user cleanup only in disposable integration database")
         # HTTP suites use isolated fixtures so a legitimate shared quota never counts another suite's bootstrap.
-        http_suites = ("accountLedger", "googleOAuth", "importIntegration", "recurrenceIntegration",
+        http_suites = ("accountLedger", "copilotIntegration", "googleOAuth", "importIntegration", "recurrenceIntegration",
                        "scalability", "session", "webhooks")
         isolated = {}
         self.sql("postgres", "ALTER DATABASE integration ALLOW_CONNECTIONS false;",

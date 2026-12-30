@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import express from 'express';
+import { copilotOpenApi } from './modules/ai/copilot/openApi.js';
 import ledgerRoutes from './modules/ledger/ledgerRoutes.js';
 import { ledgerOpenApiPaths, ledgerSecuritySchemes } from './modules/ledger/ledgerOpenApi.js';
 import authRoutes from './modules/auth/authRoutes.js';
@@ -40,6 +41,7 @@ router.get('/openapi.json', (req, res) => {
     },
     components: { securitySchemes: ledgerSecuritySchemes },
     paths: {
+      ...copilotOpenApi,
       ...ledgerOpenApiPaths,
       ...recurrencePaths,
       ...importPaths,
