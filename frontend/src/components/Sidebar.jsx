@@ -83,6 +83,10 @@ function Sidebar() {
           <span className="link-icon"><FaListAlt /></span>
           <span className="link-text">Transactions</span>
         </Link>
+        <Link to="/imports" className={`sidebar-link ${isActive('/imports') ? 'active' : ''}`}>
+          <span className="link-icon"><FaListAlt /></span>
+          <span className="link-text">Statement Imports</span>
+        </Link>
         <Link to="/accounts" className={`sidebar-link ${isActive('/accounts') ? 'active' : ''}`}>
           <span className="link-icon"><FaWallet /></span>
           <span className="link-text">Accounts</span>

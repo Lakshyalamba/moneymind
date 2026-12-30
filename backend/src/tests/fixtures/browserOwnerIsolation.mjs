@@ -7,7 +7,7 @@ import { extname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const scenario = process.argv[2];
-assert.ok(['google', 'transitions', 'oauth', 'accounts', 'recurrence'].includes(scenario));
+assert.ok(['google', 'transitions', 'oauth', 'accounts', 'recurrence', 'imports'].includes(scenario));
 const scratch = await mkdtemp('/tmp/mm-browser-');
 const apiSocket = join(scratch, 'api.sock');
 const fixtureFile = join(scratch, 'google.json');
@@ -25,6 +25,10 @@ let rateLimited = 0;
 const gates = new Map();
 let transferRequests = 0;
 let recurrenceRequests = 0;
+let importRequests = 0;
+const importStatuses = [];
+let discardImportResponse = false;
+const importKeys = [];
 let discardTransferResponse = false;
 let discardRecurrenceResponse = false;
 const recurrenceKeys = [];
@@ -40,6 +44,11 @@ const tabs = [];
 const web = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname.startsWith('/api/')) {
+    const importPost = /^\/api\/transactions\/import\/batches\/[^/]+\/confirm$/.test(url.pathname) && req.method === 'POST';
+    if (importPost) {
+      importRequests++;
+      importKeys.push(req.headers['idempotency-key']);
+    }
     const recurrencePost = url.pathname === '/api/recurring/process' && req.method === 'POST';
     if (recurrencePost) {
       recurrenceRequests++;
@@ -53,6 +62,7 @@ const web = http.createServer(async (req, res) => {
     const key = url.pathname === '/api/analytics' ? url.searchParams.get('period') : url.pathname;
     const gate = gates.get(key);
     if (gate) {
+      gate.requested = true;
       gates.delete(key);
       if (gate.result !== 'upstream-response') await gate.release.promise;
       if (gate.result === 'incomplete') {
@@ -68,13 +78,17 @@ const web = http.createServer(async (req, res) => {
     }
     const upstream = http.request({ socketPath: apiSocket, path: req.url, method: req.method, headers: req.headers }, async out => {
       if (out.statusCode === 429) rateLimited++;
+      if (importPost) importStatuses.push(out.statusCode);
       const dropTransfer = transferPost && discardTransferResponse && out.statusCode === 201;
       const dropRecurrence = recurrencePost && discardRecurrenceResponse && out.statusCode === 200;
-      if (dropTransfer || dropRecurrence) {
+      const dropImport = importPost && discardImportResponse && out.statusCode === 200;
+      if (dropTransfer || dropRecurrence || dropImport) {
+        if (dropImport) discardImportResponse = false;
         if (dropTransfer) discardTransferResponse = false;
         if (dropRecurrence) discardRecurrenceResponse = false;
         out.resume();
-        res.writeHead(502, { 'Content-Type': 'application/json' });
+        const context = out.headers['x-moneymind-session-context'];
+        res.writeHead(502, { 'Content-Type': 'application/json', ...(dropImport && context && { 'X-MoneyMind-Session-Context': context }) });
         res.end(JSON.stringify({ error: 'Controlled response loss' }));
         return;
       }
@@ -179,6 +193,10 @@ try {
       window.r2CompletedPrevious = 0;
       window.fetch = async (input, options) => {
         const url = new URL(input, location.origin);
+        if (url.pathname === window.delayedImportPath) {
+          try { return await fetch(input, { ...options, signal: undefined }); }
+          finally { window.delayedImportResponses++; }
+        }
         if (url.pathname !== '/api/analytics' || url.searchParams.get('period') !== 'previous-month') {
           return fetch(input, options);
         }
@@ -711,6 +729,183 @@ try {
     assert.equal(transferRequests, priorRequests);
     assert.equal(await b.evaluate("document.querySelector('.ledger-page').innerText.includes('Everyday checking')"), false);
     console.log('PASS a pending ledger mutation was withheld and old account state cleared on owner switch');
+  } else if (scenario === 'imports') {
+    const click = (page, label) => page.evaluate(`[...document.querySelectorAll('button')]
+      .find(button => button.textContent.trim() === ${JSON.stringify(label)}).click()`);
+    const hasButton = (page, label) => eventually(() => page.evaluate(`[...document.querySelectorAll('button')]
+      .some(button => button.textContent.trim() === ${JSON.stringify(label)} && !button.disabled)`), 'Missing import action: ' + label);
+    assert.equal(await a.evaluate(`(async () => {
+      const session = await fetch('/api/profile');
+      const csrf = await fetch('/api/auth/csrf').then(response => response.json());
+      return (await fetch('/api/accounts', { method: 'POST',
+        headers: { 'X-CSRF-Token': csrf.csrfToken, 'X-MoneyMind-Session-Context': session.headers.get('X-MoneyMind-Session-Context'),
+          'Idempotency-Key': crypto.randomUUID(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Statement fixture account', type: 'CHECKING', currency: 'INR', openingBalance: '10.00',
+          openingDate: '2024-01-01' }) })).status;
+    })()`), 201);
+    async function stage(value, invalid) {
+      await a.evaluate(`(() => {
+        const field = document.querySelector('input[name=statement]');
+        const form = field.form;
+        const source = 'date,amount,type,currency,category,description\\n2024-02-29,' + ${JSON.stringify(value)}
+          + ',expense,INR,Fixture,<b>Browser evidence</b>' + (${invalid} ? '\\n02/03/2024,0.01,expense,INR,Fixture,Invalid date' : '');
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([source], 'synthetic.csv', { type: 'text/csv' }));
+        field.files = transfer.files;
+        form.querySelector('select[name=accountId]').value = form.querySelector('select[name=accountId]').options[1].value;
+        form.requestSubmit();
+      })()`);
+      try {
+        await hasButton(a, 'Select distinct eligible rows on this page');
+      } catch (error) {
+        const summary = await a.evaluate(`({
+          alerts: [...document.querySelectorAll('.ledger-page [role=alert]')].map(element => element.textContent),
+          preview: !!document.querySelector('[aria-label="Statement review"]'),
+          files: document.querySelector('input[name=statement]')?.files.length,
+          reading: [...document.querySelectorAll('button')].find(button => button.textContent === 'Upload for review')?.disabled
+        })`);
+        throw new Error(error.message + ' ' + JSON.stringify(summary));
+      }
+      await eventually(() => a.evaluate(`document.querySelector('[aria-label="Statement review"]')?.innerText.includes('INR ' + ${JSON.stringify(value)})`),
+        'Expected import preview amount did not render');
+      assert.equal(await a.evaluate(`[...document.querySelectorAll('[aria-label="Statement review"] b')]
+        .some(node => node.textContent === 'Browser evidence')`), false);
+      await click(a, 'Select distinct eligible rows on this page');
+      if (invalid) await click(a, 'Exclude remaining rows on this page');
+      await hasButton(a, 'Save review changes');
+      await click(a, 'Save review changes');
+      await hasButton(a, 'Review final confirmation');
+    }
+    await navigate(a, '/imports');
+    await eventually(() => a.evaluate("document.querySelector('select[name=accountId]')?.options.length === 2"), 'Import form did not load');
+    await stage('0.29', true);
+    const before = await a.evaluate("fetch('/api/transactions/summary').then(response => response.json()).then(body => body.totals)");
+    assert.deepEqual(before, []);
+    await click(a, 'Review final confirmation');
+    await hasButton(a, 'Confirm and post');
+    discardImportResponse = true;
+    await a.evaluate(`(() => {
+      const button = [...document.querySelectorAll('button')].find(row => row.textContent === 'Confirm and post');
+      button.click();
+      button.click();
+    })()`);
+    await eventually(() => a.evaluate(`document.querySelector('[aria-label="Statement review"] [role=alert]')?.textContent.includes('Controlled response loss')`),
+      'Lost import response did not render an actionable error').catch(async error => {
+      const state = await a.evaluate(`[...document.querySelectorAll('[aria-label="Statement review"] [role=alert]')].map(node => node.textContent)`);
+      throw new Error(error.message + JSON.stringify({ state, importStatuses, importRequests }));
+    });
+    assert.equal(importRequests, 1);
+    await click(a, 'Confirm and post');
+    await eventually(() => a.evaluate(`(() => {
+      const receipt = document.querySelector('[aria-label="Import receipt"]');
+      return receipt?.textContent.includes('1 committed records') &&
+        receipt.textContent.includes('Expenses 0.29') && receipt.textContent.includes('INR');
+    })()`), 'Committed import receipt did not render').catch(async error => {
+      const state = await a.evaluate(`({
+        receipt: document.querySelector('[aria-label="Import receipt"]')?.textContent,
+        review: document.querySelector('[aria-label="Statement review"]')?.textContent.slice(0,160),
+        alerts: [...document.querySelectorAll('.ledger-page [role=alert]')].map(node => node.textContent)
+      })`);
+      throw new Error(error.message + JSON.stringify({ state, importStatuses, importRequests }));
+    });
+    assert.equal(importRequests, 2);
+    assert.equal(importKeys[0], importKeys[1]);
+    assert.ok(importKeys[0]);
+    console.log('PASS CSV browser upload, exact preview, safe evidence display, exclusion, duplicate-click protection and original-key retry');
+    await a.evaluate(`(() => {
+      const field = document.querySelector('input[name=statement]');
+      const form = field.form;
+      const rows = [{date:'29/02/2024', amount:'0.29', type:'expense', category:'Fixture', description:'<b>Browser evidence</b>'}];
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([JSON.stringify(rows)], 'review.json', { type: 'application/json' }));
+      field.files = transfer.files;
+      form.querySelector('[name=accountId]').value = form.querySelector('[name=accountId]').options[1].value;
+      form.querySelector('[name=currency]').value = 'INR';
+      form.querySelector('[name=dateFormat]').value = 'DMY';
+      form.querySelector('[name=confirmed]').checked = true;
+      form.querySelector('[name=opening]').value = '10.00';
+      form.querySelector('[name=closing]').value = '9.71';
+      form.requestSubmit();
+    })()`);
+    await eventually(() => a.evaluate(`[...document.querySelectorAll('.ledger-list button')]
+      .some(button => button.getAttribute('aria-pressed') === 'true' && button.textContent.includes('JSON')) &&
+      document.querySelector('[aria-label="Statement review"]')?.textContent.includes('Strong duplicate candidate') &&
+      document.querySelector('[aria-label="Statement review"]')?.textContent.includes('Computed closing 9.71')`), 'JSON mapping or reconciliation did not render');
+    await a.evaluate(`(() => {
+      const review = document.querySelector('[aria-label="Staged rows"] form');
+      const decision = review.querySelector('select');
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(decision, 'SELECT');
+      decision.dispatchEvent(new Event('change', { bubbles: true }));
+      review.querySelector('[name=reason]').value = 'Separate source payment reviewed';
+    })()`);
+    await click(a, 'Queue row 1 decision');
+    await click(a, 'Save review changes');
+    await hasButton(a, 'Review final confirmation');
+
+    await navigate(b, '/imports');
+    await eventually(() => b.evaluate(`[...document.querySelectorAll('.ledger-list button')]
+      .some(button => button.textContent.includes('JSON') && button.textContent.includes('STAGED'))`), 'JSON staging history was absent');
+    await b.evaluate(`[...document.querySelectorAll('.ledger-list button')]
+      .find(button => button.textContent.includes('JSON') && button.textContent.includes('STAGED')).click()`);
+    await hasButton(b, 'Refresh duplicate review');
+    await click(b, 'Refresh duplicate review');
+    await eventually(() => b.evaluate(`document.querySelector('[aria-label="Statement review"]')?.textContent.includes('Revision 3')`), 'Second reviewer did not advance the revision');
+    await click(a, 'Review final confirmation');
+    await click(a, 'Confirm and post');
+    await eventually(() => a.evaluate(`document.querySelector('[aria-label="Statement review"] [role=alert]')?.textContent.includes('preview changed')`),
+      'Stale confirmation did not show the conflict');
+    await click(a, 'Load latest preview');
+    await eventually(() => a.evaluate(`document.querySelector('[aria-label="Statement review"]')?.textContent.includes('Revision 3')`), 'Latest revision recovery failed');
+    await click(a, 'Cancel staged batch');
+    await hasButton(a, 'Remove abandoned staging');
+    assert.equal(importRequests, 3);
+    console.log('PASS JSON mapping, reconciliation, lookalike reason, stale revision recovery and cancellation');
+    const cancelledPath = await a.evaluate(`(async () => {
+      const proof = await fetch('/api/profile');
+      const { items } = await fetch('/api/transactions/import/batches', {
+        headers: {'X-MoneyMind-Session-Context': proof.headers.get('X-MoneyMind-Session-Context')}
+      }).then(response => response.json());
+      return '/api/transactions/import/batches/' + items.find(item => item.state === 'CANCELLED').id;
+    })()`);
+    await a.evaluate(`window.delayedImportResponses = 0; window.delayedImportPath = ${JSON.stringify(cancelledPath)};`);
+    const openHistory = state => a.evaluate(`[...document.querySelectorAll('.ledger-list button')]
+      .find(button => button.textContent.includes(${JSON.stringify(' · ' + state + ' · ')})).click()`);
+    await openHistory('CONFIRMED');
+    for (const [index, outcome] of ['upstream-response', 'network-error'].entries()) {
+      const delayed = delayReport(cancelledPath, outcome);
+      await openHistory('CANCELLED');
+      await eventually(() => delayed.requested, 'Prior import detail did not enter the controlled delay');
+      await openHistory('CONFIRMED');
+      await eventually(() => a.evaluate(`document.querySelector('[aria-label="Import receipt"]')?.textContent.includes('Expenses 0.29')`),
+        'The active receipt was blocked by the previous selection');
+      delayed.release.resolve();
+      await eventually(() => a.evaluate(`window.delayedImportResponses === ${index + 1}`), 'Delayed import response did not reach Chrome');
+      assert.ok(await a.evaluate(`document.querySelector('[aria-label="Import receipt"]')?.textContent.includes('Expenses 0.29') &&
+        !document.querySelector('[aria-label="Statement review"] [role=alert]') &&
+        !document.body.innerText.includes('Loading preview')`));
+    }
+    console.log('PASS delayed success and error left the selected import receipt and its loading state intact');
+
+    assert.equal(await a.evaluate("document.querySelector('input[name=statement]').form.elements.namedItem('confirmed').checked"), false);
+    const beforeSwitch = importRequests;
+    await stage('0.42', false);
+    await navigate(b, '/imports');
+    await eventually(() => b.evaluate(`[...document.querySelectorAll('.ledger-list button')].some(button => button.textContent.includes('STAGED'))`),
+      'Staged import did not appear in the second tab');
+    await b.evaluate(`[...document.querySelectorAll('.ledger-list button')].find(button => button.textContent.includes('STAGED')).click()`);
+    await hasButton(b, 'Review final confirmation');
+    await click(b, 'Review final confirmation');
+    await hasButton(b, 'Confirm and post');
+    const gate = delayReport('/api/auth/csrf', 'upstream-response');
+    await click(b, 'Confirm and post');
+    await eventually(() => gate.upstream === 200, 'Pending import did not reach the CSRF boundary');
+    await navigate(a, '/signup');
+    await form(a, true, { name: 'Replacement statement owner', email: 'imports-other-' + email, password });
+    gate.release.resolve();
+    await eventually(() => b.evaluate(`document.querySelector('.profile-name')?.textContent === 'Replacement statement owner'
+      && !document.querySelector('[aria-label="Statement review"]')`), 'Prior owner import did not clear');
+    assert.equal(importRequests, beforeSwitch);
+    console.log('PASS owner replacement cleared import evidence and withheld the pending financial mutation');
   } else {
     const open = (page, label) => page.evaluate(`[...document.querySelectorAll('summary')]
       .find(row => row.textContent.trim() === ${JSON.stringify(label)}).click()`);

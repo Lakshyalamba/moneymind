@@ -27,7 +27,7 @@ export function useLedgerRead(path, revision) {
     });
     return cancel;
   }, [path, revision, start, cancel]);
-  return result?.path === path && result.revision === revision ? result : {};
+  return result && result.path === path && result.revision === revision ? result : {};
 }
 
 export function useAccountChoices(enabled = true, revision = 0) {
@@ -58,13 +58,13 @@ export function useLedgerAction() {
   const previous = useRef(null);
   const { start } = useLatestRequest();
 
-  async function submit(path, payload, completed, method = 'POST') {
+  async function submit(path, payload, completed, method = 'POST', stableKey) {
     if (inflight.current) return;
     inflight.current = true;
     const body = JSON.stringify(payload);
     const fingerprint = method + path + body;
     if (previous.current?.fingerprint !== fingerprint) {
-      previous.current = { fingerprint, key: crypto.randomUUID() };
+      previous.current = { fingerprint, key: stableKey ?? crypto.randomUUID() };
     }
     const requestKey = previous.current.key;
     const { signal, isCurrent } = start();
@@ -83,5 +83,5 @@ export function useLedgerAction() {
       if (isCurrent()) setPending(false);
     }
   }
-  return { submit, pending, error };
+  return { submit, pending, error, clearError: () => setError('') };
 }

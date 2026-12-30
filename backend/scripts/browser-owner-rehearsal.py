@@ -8,9 +8,9 @@ import subprocess
 
 parser = argparse.ArgumentParser(description="Run controlled Chrome tests in a private synthetic PostgreSQL cluster.")
 parser.add_argument("--disposable", action="store_true", required=True)
-parser.add_argument("--scenario", choices=("google", "transitions", "oauth", "accounts", "recurrence"), action="append")
+parser.add_argument("--scenario", choices=("google", "transitions", "oauth", "accounts", "recurrence", "imports"), action="append")
 args = parser.parse_args()
-scenarios = args.scenario or ("google", "transitions", "oauth", "accounts", "recurrence")
+scenarios = args.scenario or ("google", "transitions", "oauth", "accounts", "recurrence", "imports")
 backend = Path(__file__).resolve().parents[1]
 os.chdir(backend)
 rehearsal = runpy.run_path(str(backend / "scripts/migration-rehearsal.py"))
