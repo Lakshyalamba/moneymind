@@ -4,14 +4,21 @@ import { add, subtract } from '../../shared/finance/money.js';
 function source(userId, period) {
   const start = period?.start ? Prisma.sql`AND t."financialDate" >= ${period.start}::date` : Prisma.empty;
   const end = period?.end ? Prisma.sql`AND t."financialDate" <= ${period.end}::date` : Prisma.empty;
+  // Build the owner's reversed source identities once per statement. Without the
+  // boundary PostgreSQL can rescan all of an owner's postings for every transaction.
   return Prisma.sql`
     FROM "Transaction" t
     WHERE t."userId" = ${userId} AND t.currency = 'INR'
       AND t.kind IN ('income', 'expense') AND t."financialDate" IS NOT NULL
       ${start} ${end}
       AND NOT EXISTS (
-        SELECT 1 FROM "LedgerEvent" posting JOIN "LedgerEvent" reversal ON reversal."reversesId" = posting.id
-        WHERE posting."transactionId" = t.id AND posting."userId" = t."userId"
+        WITH reversed AS MATERIALIZED (
+          SELECT posting."transactionId" FROM "LedgerEvent" reversal
+          JOIN "LedgerEvent" posting ON posting.id = reversal."reversesId" AND posting."userId" = reversal."userId"
+          WHERE reversal."userId" = ${userId} AND reversal."reversesId" IS NOT NULL
+            AND posting."transactionId" IS NOT NULL
+        )
+        SELECT 1 FROM reversed WHERE reversed."transactionId" = t.id
       )
   `;
 }
