@@ -18,7 +18,7 @@
 | P1.3 Reliable recurring transactions | Independent local acceptance passed. Push and P1.4 await approval |
 | P2 Production delivery and verification | P2.2 published. P2.3–P2.5 independently accepted locally. Publication and P3 await approval. Production release remains blocked. |
 | P3 Read-only financial copilot | P3.1–P3.3 published to the feature branch. P3.4–P3.5 independently accepted locally. Publication requires approval. |
-| P4 Predictive financial intelligence | Pending |
+| P4 Predictive financial intelligence | Independently accepted locally. Publication requires approval. |
 | P5 Financial digital twin | Pending |
 | P6 Premium frontend and product experience | Pending |
 | P7 Production validation and portfolio release | Pending |
@@ -488,3 +488,17 @@ Both disposable PostgreSQL versions passed 213 tests with zero skips and 92.20% 
 ## Independent P3 acceptance
 
 P3.4 passed independent local security and financial review. The review reproduced a multi-currency and reporting-period scope defect, fixed it, and verified exact owner-scoped evidence through the actual provider-shaped transport. The legacy route passed both API prefixes and session replacement checks. P3.5 passed independent local evaluation integrity review. The two submitted language/scope misses are regression cases, and the unchanged dataset achieved 116/116 overall with 72/72 retained holdout and 3/3 regressions. All 14 independent challenge scenarios passed. Live inference remains unverified. The accepted local changes await explicit publication approval. [Review evidence](AI_EVALUATION.md#independent-p34p35-acceptance) [Release gate](RELEASE_READINESS.md)
+
+## P4 local predictive intelligence
+
+The accepted P3 checkpoint `6fa23fbb25a3290b73547fac75f3f31679723760` was published on `feat/moneymind-ai-safety-evaluation`. P4 is based on that checkpoint on local `feat/moneymind-predictive-intelligence`, awaiting independent acceptance.
+
+The predictive service uses the accepted reporting filter, the signed ledger and recurrence calendar to provide expense forecasts, posting-aware cash projections and robust anomaly signals. It returns exact history, current snapshot cutoffs, independently rounded estimates and explicit insufficient-data states. The dashboard uses authenticated session-bound requests. Past mutable snapshots abstain. The evaluation compares four deterministic methods across 27 synthetic owner histories with per-currency splits, documents weak interval coverage and identifies horizon groups where the mean wins. The 10,000-row probe revealed a Prisma relation-query stack limit. A parameterized association query fixed the issue while retaining owner and currency scope. [Feature contract](ML_FEATURES.md) [Evaluation](ML_EVALUATION.md)
+
+Rollback can disable or remove the predictive route and panel without replaying finance data or changing schema. Copilot integration and P5 simulation remain design handoffs. No production release gate changed. [Release readiness](RELEASE_READINESS.md)
+
+## Independent P4 acceptance
+
+Independent acceptance reproduced the submitted model, interval, cash-flow and anomaly results and found a date-alignment defect. The training cutoff leaves out today's incomplete day. Forecasts, model selection and empirical residuals now preserve the skipped day. Overdue obligations show amounts and dates outside the projected balance. Dense category anomaly thresholds reuse calculations without changing detector decisions.
+
+The corrected evaluation scored 408 forecasts, preserved 39 intentional abstentions, and measured range coverage of 175/297 when available. The independent challenge set kept the observed failures under a long inactivity period, abrupt income change and unusual purchases. PostgreSQL 16.15 and 18.6 passed 243 tests each with no skips and 92.80% lines covered. CodeQL results matched the submitted P4 baseline. P4 is locally accepted. Publication and the consolidated, deterministic P5 simulator still require separate approval. [Separate evaluation and measurements](ML_EVALUATION.md#independent-acceptance-and-corrected-forecast-alignment) [P5 design](PREDICTIVE_INTELLIGENCE.md#consolidated-p5-handoff)
