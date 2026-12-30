@@ -19,7 +19,7 @@
 | P2 Production delivery and verification | P2.2 published. P2.3–P2.5 independently accepted locally. Publication and P3 await approval. Production release remains blocked. |
 | P3 Read-only financial copilot | P3.1–P3.3 published to the feature branch. P3.4–P3.5 independently accepted locally. Publication requires approval. |
 | P4 Predictive financial intelligence | Independently accepted locally. Publication requires approval. |
-| P5 Financial digital twin | Pending |
+| P5 Financial digital twin | Independently accepted on disposable PostgreSQL. Publication approval pending. |
 | P6 Premium frontend and product experience | Pending |
 | P7 Production validation and portfolio release | Pending |
 
@@ -502,3 +502,13 @@ Rollback can disable or remove the predictive route and panel without replaying 
 Independent acceptance reproduced the submitted model, interval, cash-flow and anomaly results and found a date-alignment defect. The training cutoff leaves out today's incomplete day. Forecasts, model selection and empirical residuals now preserve the skipped day. Overdue obligations show amounts and dates outside the projected balance. Dense category anomaly thresholds reuse calculations without changing detector decisions.
 
 The corrected evaluation scored 408 forecasts, preserved 39 intentional abstentions, and measured range coverage of 175/297 when available. The independent challenge set kept the observed failures under a long inactivity period, abrupt income change and unusual purchases. PostgreSQL 16.15 and 18.6 passed 243 tests each with no skips and 92.80% lines covered. CodeQL results matched the submitted P4 baseline. P4 is locally accepted. Publication and the consolidated, deterministic P5 simulator still require separate approval. [Separate evaluation and measurements](ML_EVALUATION.md#independent-acceptance-and-corrected-forecast-alignment) [P5 design](PREDICTIVE_INTELLIGENCE.md#consolidated-p5-handoff)
+
+## P5 local Financial Digital Twin
+
+The accepted P4 commit `3c264b689b1c6ccbba20eead9765f071841636e8` was published on `feat/moneymind-predictive-intelligence`. P5 uses it as the base of local `feat/moneymind-financial-digital-twin`. The independent review began with an empty index and verified the submitted uncommitted patch.
+
+The Digital Twin uses one authorized P4 snapshot and a deterministic replay, or a clearly labelled assumption-only baseline. Exact account balances remain separate from estimated flows, confirmed obligations, overdue items and virtual reserves. Twelve-month account comparisons require explicit continuation assumptions after day 30. The workspace offers explicit runs, bounded comparisons, and owner-scoped responses. Verification covers accounting, caps, authorization, browser ownership changes and the existing P4/P3 evidence. No migration, dependency, Copilot tool or production guard changed. [Architecture](FINANCIAL_DIGITAL_TWIN.md) [Verification](SIMULATION_EVALUATION.md)
+
+## Independent P5 local acceptance
+
+The independent challenge set corrected withdrawals against unfunded reserves, distinguishes historical savings-goal crossings from closing status, and requires explicit exclusion of confirmed flows from extended daily inputs. Query plans isolated repeated reversal scans, which the simulator and shared P4 feature acquisition now avoid using existing keyed relations. Both published finance contracts and hosted release gates remain governed by their existing approvals. P5 has a verified local checkpoint. Publication and P6 implementation await approval. [Evidence](SIMULATION_EVALUATION.md) [P6 redesign plan](FINANCIAL_DIGITAL_TWIN.md#consolidated-p6-handoff)

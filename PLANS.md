@@ -238,7 +238,7 @@ See the [implemented P4 contract](docs/engineering/PREDICTIVE_INTELLIGENCE.md) a
 
 ## P5 — Financial digital twin
 
-The next consolidated milestone is one deterministic simulator service and one comparison panel. Reuse exact owner-scoped opening balances, versioned predictive flows and confirmed obligations. Separate scenario assumptions from observations, apply typed replacements or overlays once, and preserve currency and cutoff metadata. [Consolidated P5 design and gates](docs/engineering/PREDICTIVE_INTELLIGENCE.md#consolidated-p5-handoff)
+P5 passed independent local acceptance with one deterministic simulator service and one comparison workspace. It reuses exact owner-scoped opening balances, versioned predictive flows and confirmed obligations. Typed assumptions are separate from observations. [Implemented P5 design and gates](docs/engineering/FINANCIAL_DIGITAL_TWIN.md)
 
 ### P5.1 — Deterministic simulation and copilot integration
 
@@ -249,6 +249,8 @@ The next consolidated milestone is one deterministic simulator service and one c
 - **Migration, rollback and PRs.** Land the pure engine and fixtures, then API/tool and simulator integration. Saved scenario metadata is additive. Disable tools and UI without removing historical scenarios.
 
 ## P6 — Premium frontend and product experience
+
+The proposed consolidated milestone starts with reusable visual tokens, accessible financial components and a responsive shell, then applies them to navigation and the authenticated workflows. Its inventory and verification plan are documented for later approval. [Consolidated P6 handoff](docs/engineering/FINANCIAL_DIGITAL_TWIN.md#consolidated-p6-handoff)
 
 ### P6.1 — Design system, dashboard and core flows
 
