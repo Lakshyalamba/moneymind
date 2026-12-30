@@ -12,6 +12,7 @@ import { recurrencePaths } from './modules/recurrence/openApi.js';
 import subscriptionsRoutes from './modules/subscriptions/subscriptionsRoutes.js';
 import notificationsRoutes from './modules/notifications/notificationsRoutes.js';
 import analyticsRoutes from './modules/analytics/analyticsRoutes.js';
+import { simulationPaths } from './modules/simulation/routes.js';
 import predictiveRoutes, { predictivePaths } from './modules/predictive/routes.js';
 import processingRoutes from './modules/processing/statusRoutes.js';
 import webhookRoutes from './modules/webhooks/webhookRoutes.js';
@@ -45,6 +46,7 @@ router.get('/openapi.json', (req, res) => {
     paths: {
       ...copilotOpenApi,
       ...predictivePaths,
+      ...simulationPaths,
       ...ledgerOpenApiPaths,
       ...recurrencePaths,
       ...importPaths,

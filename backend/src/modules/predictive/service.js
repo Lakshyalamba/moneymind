@@ -18,6 +18,14 @@ const anomalyNotes = {
   weekday_spending: 'Discretionary spending exceeded the range for the same weekday.'
 };
 
+export function fitCashModels(observed, config) {
+  if (observed.length < 28) return {};
+  return {
+    income: observed.filter(row => row.trackedIncomeCount).length >= 3 ? modelFor(observed, 'trackedIncome', config) : null,
+    discretion: observed.filter(row => row.trackedExpenseCount).length >= 6 ? modelFor(observed, 'trackedExpense', config) : null
+  };
+}
+
 function fitModels(features, window) {
   const { daily, categories } = features;
   const observed = daily.filter(row => row.observed);
@@ -25,10 +33,7 @@ function fitModels(features, window) {
   const config = { offset: offset + window.trainingGap, days };
   if (observed.length < 28 || features.unresolved) return { observed, config, categoryModels: [] };
   const expense = spendDays(observed) >= 6 ? modelFor(observed, 'expense', { ...config, dailyIntervals: true }) : null;
-  const income = observed.filter(row => row.trackedIncomeCount).length >= 3
-    ? modelFor(observed, 'trackedIncome', config) : null;
-  const discretion = observed.filter(row => row.trackedExpenseCount).length >= 6
-    ? modelFor(observed, 'trackedExpense', config) : null;
+  const { income, discretion } = fitCashModels(observed, config);
   const ordered = [...categories.entries()].sort((a, b) => a[1].amount > b[1].amount ? -1
     : a[1].amount < b[1].amount ? 1 : a[0].localeCompare(b[0]));
   const categoryModels = expense ? ordered.slice(0, limits.categories).map(([category, history]) => ({

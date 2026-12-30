@@ -1,6 +1,7 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import routes from './routes.js';
+import simulationRoutes from './modules/simulation/routes.js';
 import aiRoutes from './modules/ai/aiRoutes.js';
 import { prisma } from './shared/database/client.js';
 import importRoutes from './modules/imports/importRoutes.js';
@@ -40,6 +41,7 @@ app.use(rateLimit('http-ip', 200));
 app.use(cookieParser());
 app.use(['/api/v1/transactions/import', '/api/transactions/import'], browserSecurity.protect, importRoutes);
 app.use(['/api/v1/ai', '/api/ai'], browserSecurity.protect, aiRoutes);
+app.use(['/api/v1/simulations', '/api/simulations'], browserSecurity.protect, simulationRoutes);
 
 const preliminary = express.Router();
 preliminary.post('/login', rateLimit('login-ip', 30));
