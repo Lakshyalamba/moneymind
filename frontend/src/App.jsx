@@ -10,6 +10,7 @@ import './App.css';
 
 const ImportStatements = lazy(() => import('./features/imports/ImportStatements'));
 const Accounts = lazy(() => import('./features/accounts/Accounts'));
+const FinancialDigitalTwin = lazy(() => import('./features/simulation/FinancialDigitalTwin'));
 const Dashboard = lazy(() => import('./features/analytics/Dashboard'));
 const AddTransaction = lazy(() => import('./features/transactions/AddTransaction'));
 const Transactions = lazy(() => import('./features/transactions/Transactions'));
@@ -31,7 +32,7 @@ function AppContent() {
     }
   }, [session, sessionGeneration]);
 
-  const hideFloatingChat = ['/', '/login', '/signup', '/chat', '/dashboard'].includes(location.pathname);
+  const hideFloatingChat = ['/', '/login', '/signup', '/chat', '/dashboard', '/simulator'].includes(location.pathname);
 
   return (
     <div className="App">
@@ -42,6 +43,7 @@ function AppContent() {
           <Route path="/signup" element={<Signup />} />
           <Route element={<AppLayout key={sessionGeneration} />}>
             <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/simulator" element={<FinancialDigitalTwin />} />
             <Route path="/add-transaction" element={<AddTransaction />} />
             <Route path="/transactions" element={<Transactions />} />
             <Route path="/imports" element={<ImportStatements />} />

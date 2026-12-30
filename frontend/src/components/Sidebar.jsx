@@ -1,5 +1,6 @@
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { 
+  FaChartLine,
   FaHome, 
   FaPlusCircle, 
   FaListAlt,
@@ -74,6 +75,11 @@ function Sidebar() {
         <Link to="/dashboard" className={`sidebar-link ${isActive('/dashboard') ? 'active' : ''}`}>
           <span className="link-icon"><FaHome /></span>
           <span className="link-text">Dashboard</span>
+        </Link>
+        <Link to="/simulator" aria-current={isActive('/simulator') ? 'page' : undefined}
+          className={`sidebar-link ${isActive('/simulator') ? 'active' : ''}`}>
+          <span className="link-icon" aria-hidden="true"><FaChartLine /></span>
+          <span className="link-text">Simulator</span>
         </Link>
         <Link to="/add-transaction" className={`sidebar-link ${isActive('/add-transaction') ? 'active' : ''}`}>
           <span className="link-icon"><FaPlusCircle /></span>
