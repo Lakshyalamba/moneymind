@@ -12,6 +12,7 @@ import { recurrencePaths } from './modules/recurrence/openApi.js';
 import subscriptionsRoutes from './modules/subscriptions/subscriptionsRoutes.js';
 import notificationsRoutes from './modules/notifications/notificationsRoutes.js';
 import analyticsRoutes from './modules/analytics/analyticsRoutes.js';
+import predictiveRoutes, { predictivePaths } from './modules/predictive/routes.js';
 import processingRoutes from './modules/processing/statusRoutes.js';
 import webhookRoutes from './modules/webhooks/webhookRoutes.js';
 
@@ -28,6 +29,7 @@ router.use(notificationsRoutes);
 router.use(analyticsRoutes);
 router.use(webhookRoutes);
 router.use(processingRoutes);
+router.use(predictiveRoutes);
 
 // General/System Routes
 // GET /api/openapi.json - OpenAPI Spec
@@ -42,6 +44,7 @@ router.get('/openapi.json', (req, res) => {
     components: { securitySchemes: ledgerSecuritySchemes },
     paths: {
       ...copilotOpenApi,
+      ...predictivePaths,
       ...ledgerOpenApiPaths,
       ...recurrencePaths,
       ...importPaths,

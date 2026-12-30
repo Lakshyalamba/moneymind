@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 const methods = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 const domains = new Set(['accounts', 'analytics', 'auth', 'budgets', 'goals', 'health', 'notifications',
-  'openapi.json', 'processing', 'recurring', 'subscriptions', 'transactions', 'transfers', 'webhooks', 'ai']);
+  'openapi.json', 'processing', 'predictive', 'recurring', 'subscriptions', 'transactions', 'transfers', 'webhooks', 'ai']);
 
 export function operationLog(event, fields = {}) {
   console.log(JSON.stringify({ time: new Date().toISOString(), event, ...fields }));
