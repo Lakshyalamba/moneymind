@@ -315,26 +315,26 @@ test('a delayed transaction range cannot replace the latest totals or review cou
   assert.doesNotMatch(container.textContent, /Income INR 700\.00|4 transactions need review/);
 });
 
-test('clearing an advisor conversation aborts the old reply and keeps the new send pending', async () => {
+test('clearing a Copilot conversation aborts the old reply and keeps the new send pending', async () => {
   let chat;
   function ChatFixture() {
     chat = useFinanceChat();
     return null;
   }
   await mountDashboard({ component: ChatFixture });
-  const old = hold(url => url.pathname === '/api/ai/chat');
+  const old = hold(url => url.pathname === '/api/ai/copilot');
   let oldSend;
   await act(async () => { oldSend = chat.sendMessage('First conversation'); });
-  const next = hold(url => url.pathname === '/api/ai/chat');
+  const next = hold(url => url.pathname === '/api/ai/copilot');
   await act(async () => { chat.clearConversation(); void chat.sendMessage('Second conversation'); });
   assert.equal(old.signal?.aborted, true);
   await act(async () => {
-    old.resolve(json({ message: 'Stale advice' }));
+    old.resolve(json({ version: '1', answer: 'Stale advice', facts: [] }));
     assert.equal(await oldSend, false);
   });
   assert.equal(chat.isLoading, true);
   assert.doesNotMatch(chat.messages.map(message => message.content).join(' '), /Stale advice|First conversation/);
-  await release(next, json({ message: 'Current advice' }));
+  await release(next, json({ version: '1', answer: 'Current advice', facts: [] }));
   assert.equal(chat.isLoading, false);
   assert.equal(chat.messages.at(-1).content, 'Current advice');
 });

@@ -2,136 +2,76 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest, API_BASE_URL } from '../../utils/auth';
 import { useLatestRequest } from '../../utils/useLatestRequest';
 
-const SUGGESTIONS = [
-  'Analyze my spending',
-  'How am I doing this month?',
-  'Where can I reduce expenses?',
-  'Analyze my budgets',
-  'Help me reach my goal'
+export const questionLimit = 1200;
+const suggestions = [
+  'How much did I spend this month?',
+  'Where did most of my money go?',
+  "Compare this month's food spending with last month",
+  'How much money do I have across my accounts?',
+  'Which budgets am I close to exceeding?',
+  'What recurring bills are coming up?'
 ];
 
-const WELCOME_MESSAGE =
-  "Hello! I'm your AI financial advisor. I can help you with budgeting, expense management, and financial planning based on your transaction data. What would you like to know?";
-
-function createMessage(role, content, type = 'message') {
-  const fallbackId = `${role}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-
-  return {
-    id: globalThis.crypto?.randomUUID?.() || fallbackId,
-    role,
-    content,
-    type,
-    createdAt: new Date().toISOString()
-  };
-}
-
-function debugLog(label, payload) {
-  if (import.meta.env.DEV) {
-    console.debug(`[finance-chat] ${label}`, payload);
-  }
-}
+const welcome = 'Ask about your recorded spending, accounts, budgets or recurring bills. I’ll show the financial evidence behind each answer.';
+const historyLimit = 24;
+const message = (role, content, result) => ({
+  id: globalThis.crypto?.randomUUID?.() ?? `${role}-${Date.now()}-${Math.random()}`, role, content, ...(result && { result })
+});
 
 export function useFinanceChat({ onUnauthorized } = {}) {
-  const [messages, setMessages] = useState(() => [
-    createMessage('assistant', WELCOME_MESSAGE)
-  ]);
+  const [messages, setMessages] = useState(() => [message('assistant', welcome)]);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [failed, setFailed] = useState(null);
+  const [retryAfter, setRetryAfter] = useState(0);
   const sending = useRef(false);
+  const prior = useRef(null);
   const { start, cancel } = useLatestRequest();
 
   useEffect(() => {
-    debugLog('messages:state', messages.map(({ id, role, type, content }) => ({
-      id,
-      role,
-      type,
-      preview: content.slice(0, 80)
-    })));
-  }, [messages]);
+    if (!retryAfter) return;
+    const timer = setTimeout(() => setRetryAfter(0), retryAfter * 1000);
+    return () => clearTimeout(timer);
+  }, [retryAfter]);
 
-  useEffect(() => {
-    debugLog('loading:state', { isLoading });
-  }, [isLoading]);
-
-  useEffect(() => {
-    if (errorMessage) {
-      debugLog('error:state', { errorMessage });
-    }
-  }, [errorMessage]);
-
-  const sendMessage = useCallback(async (rawMessage) => {
-    const messageText = String(rawMessage || '').trim();
-
-    debugLog('request:outgoing', {
-      messageText,
-      isLoading,
-      currentMessageCount: messages.length
-    });
-
-    if (!messageText || sending.current) {
-      return false;
-    }
-
+  const append = item => setMessages(current => [...current, item].slice(-historyLimit));
+  const sendMessage = useCallback(async (raw, retry = false) => {
+    const question = String(raw ?? '').trim();
+    if (!question || question.length > questionLimit || sending.current || retryAfter) return false;
     const { signal, isCurrent } = start();
+    const previousQuestion = retry ? failed?.previousQuestion : prior.current;
     sending.current = true;
     setErrorMessage('');
-    setMessages((prev) => [...prev, createMessage('user', messageText)]);
+    setFailed(null);
     setIsLoading(true);
+    if (!retry) append(message('user', question));
 
     try {
-      const response = await apiRequest(`${API_BASE_URL}/api/ai/chat`, {
-        method: 'POST',
-        signal,
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ message: messageText })
+      const response = await apiRequest(API_BASE_URL + '/api/ai/copilot', {
+        method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question, ...(previousQuestion && { previousQuestion }) })
       });
-
-      debugLog('response:meta', {
-        ok: response.ok,
-        status: response.status
-      });
-
-      let data = null;
-
-      try {
-        data = await response.json();
-      } catch (parseError) {
-        debugLog('response:parse-failed', parseError);
-      }
-
+      const data = await response.json();
       if (!isCurrent()) return false;
-      debugLog('response:body', data);
-
       if (response.status === 401) {
         onUnauthorized?.();
-        throw new Error('Your session expired. Please sign in again.');
+        return false;
       }
-
-      if (!response.ok) {
-        throw new Error(data?.error || 'Unable to get a response right now. Please try again.');
+      if (response.status === 429) {
+        const seconds = Number(response.headers.get('Retry-After'));
+        if (Number.isInteger(seconds) && seconds > 0 && seconds <= 60) setRetryAfter(seconds);
       }
-
-      const assistantText = typeof data?.message === 'string' ? data.message.trim() : '';
-
-      if (!assistantText) {
-        throw new Error('The assistant returned an empty response. Please try again.');
+      if (!response.ok) throw new Error(data?.error || 'The Copilot is temporarily unavailable.');
+      if (data?.version !== '1' || typeof data.answer !== 'string' || !Array.isArray(data.facts)) {
+        throw new Error('The Copilot returned an unreadable response.');
       }
-
-      setMessages((prev) => [...prev, createMessage('assistant', assistantText)]);
+      prior.current = question;
+      append(message('assistant', data.answer, data));
       return true;
     } catch (error) {
       if (!isCurrent() || error.name === 'AbortError') return false;
-      const visibleError = error?.message || 'Unable to get a response right now. Please try again.';
-
-      debugLog('request:error', {
-        visibleError,
-        rawError: error
-      });
-
-      setErrorMessage(visibleError);
-      setMessages((prev) => [...prev, createMessage('assistant', visibleError, 'error')]);
+      setErrorMessage(error.message || 'The Copilot is temporarily unavailable.');
+      setFailed({ question, previousQuestion });
       return false;
     } finally {
       if (isCurrent()) {
@@ -139,26 +79,26 @@ export function useFinanceChat({ onUnauthorized } = {}) {
         setIsLoading(false);
       }
     }
-  }, [start, isLoading, messages.length, onUnauthorized]);
+  }, [failed, onUnauthorized, retryAfter, start]);
 
-  const clearConversation = useCallback(() => {
+  const cancelRequest = useCallback(() => {
     cancel();
     sending.current = false;
     setIsLoading(false);
-    setMessages([createMessage('assistant', WELCOME_MESSAGE)]);
-    setErrorMessage('');
   }, [cancel]);
 
-  const hasConversation = messages.some((message) => message.role === 'user');
-  const showSuggestions = !hasConversation && !isLoading;
+  const clearConversation = useCallback(() => {
+    cancelRequest();
+    prior.current = null;
+    setMessages([message('assistant', welcome)]);
+    setErrorMessage('');
+    setFailed(null);
+  }, [cancelRequest]);
 
   return {
-    errorMessage,
-    isLoading,
-    messages,
-    sendMessage,
-    clearConversation,
-    showSuggestions,
-    suggestions: SUGGESTIONS
+    errorMessage, isLoading, messages, sendMessage, clearConversation, cancelRequest, suggestions,
+    retry: failed ? () => sendMessage(failed.question, true) : null,
+    admissionPaused: Boolean(retryAfter),
+    showSuggestions: !messages.some(item => item.role === 'user') && !isLoading
   };
 }

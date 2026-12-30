@@ -819,24 +819,21 @@ function Dashboard() {
         </>
       )}
 
-      {/* Floating AI Chat Assistant */}
       <section className="dashboard-ai-section">
         <div className="section-header-row">
           <h2 className="section-title">
             <FaRobot className="section-title-icon" />
-            AI Financial Assistant
+            MoneyMind Copilot
           </h2>
-          <p className="section-subtitle">Get personalized financial advice based on your transaction data</p>
+          <p className="section-subtitle">Ask about your recorded spending, budgets and accounts.</p>
         </div>
         <FinanceChatPanel
-          errorMessage={chat.errorMessage}
-          isLoading={chat.isLoading}
-          messages={chat.messages}
+          {...chat}
           onSendMessage={chat.sendMessage}
-          showSuggestions={chat.showSuggestions}
-          subtitle="Your personal finance advisor"
-          suggestions={chat.suggestions}
-          title="AI Financial Assistant"
+          onCancel={chat.cancelRequest}
+          onClear={chat.clearConversation}
+          subtitle="Ask a question about your records"
+          title="Conversation"
           variant="page"
         />
       </section>

@@ -2,11 +2,45 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { FiAlertCircle, FiMessageSquare, FiSend, FiX } from 'react-icons/fi';
 import { BiBot } from 'react-icons/bi';
 import '../../styles/financeChat.css';
+import { formatTransactionMoney } from '../../utils/transactionMoney';
+import { questionLimit } from './useFinanceChat';
 
-function debugRender(label, payload) {
-  if (import.meta.env.DEV) {
-    console.debug(`[finance-chat:render] ${label}`, payload);
-  }
+function FinancialEvidence({ result }) {
+  return (
+    <div className="finance-chat__evidence">
+      <p className="finance-chat__result-status">
+        {result.mode === 'controlled' ? 'Controlled demo · ' : ''}
+        {result.status === 'partial' ? 'Incomplete evidence' : result.status === 'abstained' ? 'Unable to verify' : 'Verified evidence'}
+      </p>
+      {result.facts.length > 0 && (
+        <ul className="finance-chat__fact-list" aria-label="Financial evidence">
+          {result.facts.map(fact => (
+            <li key={fact.evidenceId} className="finance-chat__fact">
+              <span>{fact.label}</span>
+              <strong>{fact.kind === 'amount' ? formatTransactionMoney(fact.value, fact.currency)
+                : fact.kind === 'percent' ? `${fact.value}%${fact.currency ? ` (${fact.currency})` : ''}` : fact.value}</strong>
+              <small>{fact.period ? `${fact.period.from} to ${fact.period.to}` : fact.asOf}</small>
+              {fact.comparedTo && <small>Compared with {fact.comparedTo.from} to {fact.comparedTo.to}</small>}
+              <details>
+                <summary>Source details</summary>
+                <small>{fact.source.replaceAll('_', ' ')}</small>
+                {fact.count !== undefined && <small>Records in scope: {fact.count}</small>}
+                {fact.recordRefs.map(reference => <code key={reference}>{reference}</code>)}
+                <code>{fact.evidenceId}</code>
+                <small>Read at <time dateTime={fact.observedAt}>{new Date(fact.observedAt).toLocaleTimeString()}</time></small>
+              </details>
+            </li>
+          ))}
+        </ul>
+      )}
+      {result.limitations.length > 0 && (
+        <ul className="finance-chat__limitations" aria-label="Limitations">
+          {result.limitations.map(text => <li key={text}>{text}</li>)}
+        </ul>
+      )}
+      {result.nextSteps.map(text => <p key={text} className="finance-chat__next-step">{text}</p>)}
+    </div>
+  );
 }
 
 function FinanceChatPanel({
@@ -16,6 +50,9 @@ function FinanceChatPanel({
   onClose,
   onSendMessage,
   onClear,
+  onCancel,
+  retry,
+  admissionPaused,
   showSuggestions,
   subtitle,
   suggestions,
@@ -28,18 +65,9 @@ function FinanceChatPanel({
   const logId = useId();
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    messagesEndRef.current?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'end' });
   }, [messages, isLoading]);
-
-  useEffect(() => {
-    debugRender('conditions', {
-      errorMessage,
-      isLoading,
-      messageCount: messages.length,
-      showSuggestions,
-      variant
-    });
-  }, [errorMessage, isLoading, messages.length, showSuggestions, variant]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -77,18 +105,9 @@ function FinanceChatPanel({
             <button
               onClick={onClear}
               type="button"
-              style={{
-                background: 'transparent',
-                border: '1px solid rgba(15, 118, 110, 0.2)',
-                color: '#0f766e',
-                fontSize: '0.75rem',
-                padding: '0.3rem 0.6rem',
-                borderRadius: '6px',
-                cursor: 'pointer',
-                fontWeight: 600
-              }}
+              className="finance-chat__clear"
             >
-              Clear Chat
+              Clear chat
             </button>
           )}
 
@@ -110,6 +129,7 @@ function FinanceChatPanel({
           <div className="finance-chat__notice finance-chat__notice--error" role="status">
             <FiAlertCircle />
             <span>{errorMessage}</span>
+            {retry && <button type="button" onClick={retry} disabled={admissionPaused || isLoading}>Retry</button>}
           </div>
         )}
 
@@ -128,7 +148,10 @@ function FinanceChatPanel({
             >
               <div className="finance-chat__message-inner">
                 {message.role === 'assistant' && <BiBot className="finance-chat__message-icon" />}
-                <div className="finance-chat__message-bubble">{message.content}</div>
+                <div className="finance-chat__message-bubble">
+                  {message.content}
+                  {message.result && <FinancialEvidence result={message.result} />}
+                </div>
               </div>
             </div>
           ))}
@@ -138,11 +161,12 @@ function FinanceChatPanel({
               <div className="finance-chat__message-inner">
                 <BiBot className="finance-chat__message-icon" />
                 <div className="finance-chat__message-bubble finance-chat__message-bubble--loading">
-                  <div className="finance-chat__typing" aria-label="Assistant is typing">
+                  <div className="finance-chat__typing" aria-label="Reading financial evidence">
                     <span></span>
                     <span></span>
                     <span></span>
                   </div>
+                  <button type="button" onClick={onCancel}>Cancel request</button>
                 </div>
               </div>
             </div>
@@ -159,7 +183,7 @@ function FinanceChatPanel({
                 <button
                   key={suggestion}
                   className="finance-chat__suggestion"
-                  disabled={isLoading}
+                  disabled={isLoading || admissionPaused}
                   onClick={() => handleSuggestionClick(suggestion)}
                   type="button"
                 >
@@ -177,6 +201,8 @@ function FinanceChatPanel({
           <textarea
             aria-controls={logId}
             className="finance-chat__composer-input"
+            aria-label="Question for MoneyMind Copilot"
+            maxLength={questionLimit}
             disabled={isLoading}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
@@ -185,7 +211,7 @@ function FinanceChatPanel({
                 handleSubmit(event);
               }
             }}
-            placeholder="Ask me anything about your finances..."
+            placeholder="Ask about your financial records…"
             rows="1"
             value={draft}
           />
@@ -193,7 +219,7 @@ function FinanceChatPanel({
           <button
             aria-label="Send message"
             className="finance-chat__composer-send"
-            disabled={isLoading}
+            disabled={isLoading || admissionPaused || !draft.trim()}
             type="submit"
           >
             <FiSend />

@@ -97,7 +97,7 @@ function Sidebar() {
         </Link>
         <Link to="/chat" className={`sidebar-link ${isActive('/chat') ? 'active' : ''}`}>
           <span className="link-icon"><FaComments /></span>
-          <span className="link-text">Chat</span>
+          <span className="link-text">Copilot</span>
         </Link>
         <Link to="/recurring" className={`sidebar-link ${isActive('/recurring') ? 'active' : ''}`}>
           <span className="link-icon"><FaCalendarAlt /></span>

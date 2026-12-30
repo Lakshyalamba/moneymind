@@ -422,3 +422,74 @@
     padding: 0.9rem 1rem;
   }
 }
+
+.finance-chat__evidence {
+  margin-top: 0.85rem;
+  font-size: 0.825rem;
+}
+
+.finance-chat__result-status {
+  color: #115e59;
+  font-weight: 700;
+  margin: 0 0 0.5rem;
+}
+
+.finance-chat__fact-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.5rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.finance-chat__fact {
+  background: #fff;
+  border: 1px solid #c5dedb;
+  border-radius: 0.5rem;
+  color: #153a39;
+  padding: 0.6rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.finance-chat__fact strong,
+.finance-chat__fact small,
+.finance-chat__fact code {
+  display: block;
+}
+
+.finance-chat__fact strong {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  margin-block: 0.15rem;
+}
+
+.finance-chat__fact details {
+  margin-top: 0.35rem;
+}
+
+.finance-chat__fact summary {
+  cursor: pointer;
+}
+
+.finance-chat__limitations {
+  padding-inline-start: 1.2rem;
+  margin-block: 0.6rem 0.2rem;
+}
+
+.finance-chat__next-step {
+  margin-block: 0.6rem 0;
+}
+
+.finance-chat__clear {
+  background: #fff;
+  border: 1px solid #fff;
+  color: #115e59;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 650;
+  padding: 0.35rem 0.65rem;
+  border-radius: 0.45rem;
+  cursor: pointer;
+}

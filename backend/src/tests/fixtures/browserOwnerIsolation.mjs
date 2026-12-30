@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { renderPdf } from './statements/dataset.mjs';
 
 const scenario = process.argv[2];
-assert.ok(['google', 'transitions', 'oauth', 'accounts', 'recurrence', 'recurrence-error', 'recurrence-states', 'imports'].includes(scenario));
+assert.ok(['google', 'transitions', 'oauth', 'accounts', 'recurrence', 'recurrence-error', 'recurrence-states', 'imports', 'copilot'].includes(scenario));
 const scratch = await mkdtemp('/tmp/mm-browser-');
 const apiSocket = join(scratch, 'api.sock');
 const fixtureFile = join(scratch, 'google.json');
@@ -25,6 +25,8 @@ const failures = [];
 let rateLimited = 0;
 const gates = new Map();
 let transferRequests = 0;
+let copilotRequests = 0;
+let discardCopilotResponse = false;
 let recurrenceRequests = 0;
 let importRequests = 0;
 const importStatuses = [];
@@ -45,6 +47,8 @@ const tabs = [];
 const web = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname.startsWith('/api/')) {
+    const copilotPost = url.pathname === '/api/ai/copilot' && req.method === 'POST';
+    if (copilotPost) copilotRequests++;
     const importPost = /^\/api\/transactions\/import\/batches\/[^/]+\/confirm$/.test(url.pathname) && req.method === 'POST';
     if (importPost) {
       importRequests++;
@@ -83,6 +87,14 @@ const web = http.createServer(async (req, res) => {
       const dropTransfer = transferPost && discardTransferResponse && out.statusCode === 201;
       const dropRecurrence = recurrencePost && discardRecurrenceResponse && out.statusCode === 200;
       const dropImport = importPost && discardImportResponse && out.statusCode === 200;
+      if (copilotPost && discardCopilotResponse && out.statusCode === 200) {
+        discardCopilotResponse = false;
+        out.resume();
+        res.writeHead(503, { 'Content-Type': 'application/json',
+          'X-MoneyMind-Session-Context': out.headers['x-moneymind-session-context'] });
+        res.end(JSON.stringify({ error: 'The Copilot is temporarily unavailable.' }));
+        return;
+      }
       if (dropTransfer || dropRecurrence || dropImport) {
         if (dropImport) discardImportResponse = false;
         if (dropTransfer) discardTransferResponse = false;
@@ -170,6 +182,7 @@ try {
     MONEYMIND_GOOGLE_MOCK_FILE: fixtureFile,
     MONEYMIND_SKIP_ENV_FILE: '1', DATABASE_URL: process.env.E2E_DATABASE_URL,
     MONEYMIND_STATEMENT_PYTHON: process.env.MONEYMIND_STATEMENT_PYTHON ?? '',
+    MONEYMIND_COPILOT_PROVIDER: scenario === 'transitions' || scenario === 'copilot' ? 'mock' : '',
     AUTH_ACCESS_TOKEN_KEY: randomBytes(32).toString('hex'), PORT: apiSocket
   });
   await eventually(() => stat(apiSocket).then(() => true, () => false), 'Backend did not start');
@@ -616,7 +629,7 @@ try {
         const transport = window.fetch.bind(window);
         window.advisorResponseSettled = false;
         window.fetch = async (input, options) => {
-          if (new URL(input, location.origin).pathname !== '/api/ai/chat') return transport(input, options);
+          if (new URL(input, location.origin).pathname !== '/api/ai/copilot') return transport(input, options);
           const response = await transport(input, { ...options, signal: undefined });
           window.advisorResponseSettled = true;
           return response;
@@ -624,10 +637,10 @@ try {
     });
     await navigate(b, '/chat');
     await eventually(() => b.evaluate("!!document.querySelector('.finance-chat__composer-form textarea')"), 'Advisor did not render');
-    const oldAdvice = delayReport('/api/ai/chat', 'upstream-response');
+    const oldAdvice = delayReport('/api/ai/copilot', 'upstream-response');
     await b.evaluate(`(() => {
       const input = document.querySelector('.finance-chat__composer-form textarea');
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, 'Review my second account');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, 'Show my financial summary');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);
     await b.evaluate("document.querySelector('.finance-chat__composer-form').requestSubmit()");
@@ -646,8 +659,8 @@ try {
     await c.command('Page.setWebLifecycleState', { state: 'active' });
     await c.command('Page.bringToFront');
     await eventually(async () => await identity(b) === 'Synthetic browser', 'Storage fallback did not update the advisor owner');
-    assert.equal(await b.evaluate(`document.body.innerText.includes('Review my second account') ||
-      document.body.innerText.includes('Recorded income exceeded expenses by ₹250.00')`), false);
+    assert.equal(await b.evaluate(`document.body.innerText.includes('Show my financial summary') ||
+      !!document.querySelector('.finance-chat__fact-list')?.textContent.includes('INR 250.00')`), false);
     await eventually(() => c.evaluate(`(() => {
       const layout = document.querySelector('[data-protected-session]');
       const report = layout?.querySelector('.transactions-container')?.textContent;
@@ -663,6 +676,110 @@ try {
         'A remote tab retained protected state after logout');
     }
     console.log('PASS logout removed other tabs\' protected state');
+  } else if (scenario === 'copilot') {
+    assert.equal(await a.evaluate(`(async () => {
+      const { csrfToken } = await fetch('/api/auth/csrf').then(r => r.json());
+      return (await fetch('/api/transactions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+        body: JSON.stringify({ date: new Date().toISOString().slice(0, 7) + '-01', currency: 'INR',
+          type: 'expense', amount: '12.35', category: 'Food & Dining' })
+      })).status;
+    })()`), 201);
+    assert.equal(await a.evaluate(`(async () => {
+      const { csrfToken } = await fetch('/api/auth/csrf').then(r => r.json());
+      const previous = new Date();
+      previous.setUTCDate(1);
+      previous.setUTCMonth(previous.getUTCMonth() - 1);
+      return (await fetch('/api/transactions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+        body: JSON.stringify({ date: previous.toISOString().slice(0, 10), currency: 'INR',
+          type: 'expense', amount: '4.20', category: 'Food & Dining' })
+      })).status;
+    })()`), 201);
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import { PrismaClient } from '@prisma/client';
+      const db = new PrismaClient();
+      try {
+        const owner = await db.user.findUniqueOrThrow({ where: { email: process.argv[1] } });
+        await db.transaction.create({ data: { userId: owner.id, amount: '9.99', type: 'expense',
+          category: 'Synthetic unresolved evidence', date: 'unresolved', legacy: true } });
+      } finally { await db.$disconnect(); }
+    `, email], { env: { PATH: process.env.PATH, DATABASE_URL: process.env.E2E_DATABASE_URL }, stdio: 'ignore' });
+    await a.command('Emulation.setDeviceMetricsOverride', { width: 1200, height: 840, deviceScaleFactor: 1, mobile: false });
+    await navigate(a, '/chat');
+    const ready = () => eventually(() => a.evaluate("!!document.querySelector('.finance-chat__composer-form textarea:not([disabled])')"),
+      'Copilot input did not become ready');
+    const ask = async (question, keyboard = false) => {
+      await ready();
+      await a.evaluate(`(() => {
+        const input = document.querySelector('.finance-chat__composer-form textarea');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, ${JSON.stringify(question)});
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      if (keyboard) {
+        await a.evaluate("document.querySelector('.finance-chat__composer-input').focus()");
+        await a.command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+        await a.command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      } else {
+        await a.evaluate("document.querySelector('.finance-chat__composer-form').requestSubmit()");
+      }
+    };
+    const click = label => a.evaluate(`[...document.querySelectorAll('button')]
+      .find(button => button.textContent.trim() === ${JSON.stringify(label)})?.click()`);
+    const verified = () => eventually(() => a.evaluate("document.querySelector('.finance-chat__fact-list')?.textContent.includes('INR 12.35')"),
+      'Exact Copilot evidence did not render');
+    await ready();
+    await click('How much did I spend this month?');
+    await verified();
+    assert.ok(await a.evaluate("document.querySelector('.finance-chat__result-status').textContent.includes('Controlled demo · Incomplete evidence')"));
+    assert.ok(await a.evaluate("document.querySelector('[aria-label=Limitations]').textContent.includes('unresolved financial fields')"));
+    if (process.env.MONEYMIND_COPILOT_PREVIEW) {
+      const shot = await a.command('Page.captureScreenshot', { format: 'png' });
+      await writeFile(process.env.MONEYMIND_COPILOT_PREVIEW, Buffer.from(shot.data, 'base64'));
+    }
+    const held = delayReport('/api/ai/copilot', 'upstream-response');
+    await ask('Where did most of my money go?');
+    await eventually(() => held.upstream === 200, 'Copilot cancellation fixture did not receive an upstream response');
+    await click('Cancel request');
+    held.release.resolve();
+    await ready();
+    assert.equal(await a.evaluate("document.querySelectorAll('.finance-chat__fact-list').length"), 1);
+    const beforeRetry = copilotRequests;
+    discardCopilotResponse = true;
+    await ask('Show my financial summary');
+    await eventually(() => a.evaluate("document.querySelector('.finance-chat__notice')?.textContent.includes('temporarily unavailable')"),
+      'Controlled unavailable state did not render');
+    assert.equal(copilotRequests, beforeRetry + 1);
+    await click('Retry');
+    await eventually(() => a.evaluate("document.querySelectorAll('.finance-chat__fact-list').length === 2"),
+      'Manual retry did not render evidence');
+    assert.equal(copilotRequests, beforeRetry + 2);
+    assert.equal(await a.evaluate("[...document.querySelectorAll('.finance-chat__message--user')].filter(row => row.textContent.includes('Show my financial summary')).length"), 1);
+    assert.ok(!await a.evaluate("document.body.innerText.includes('Gemini AI')"));
+    await ask('What about last month?', true);
+    await eventually(() => a.evaluate("document.querySelectorAll('.finance-chat__fact-list').length === 3 && document.body.innerText.includes('INR 4.20')"),
+      'Keyboard follow-up did not render the previous month evidence');
+    const quotaReached = await a.evaluate(`(async () => {
+      const profile = await fetch('/api/profile');
+      const context = profile.headers.get('X-MoneyMind-Session-Context');
+      const { csrfToken } = await fetch('/api/auth/csrf').then(r => r.json());
+      for (let attempt = 0; attempt < 22; attempt++) {
+        const result = await fetch('/api/ai/copilot', {
+          method: 'POST', headers: { 'Content-Type': 'application/json',
+            'X-CSRF-Token': csrfToken, 'X-MoneyMind-Session-Context': context },
+          body: JSON.stringify({ question: 'An unsupported fixture topic' })
+        });
+        if (result.status === 429) return true;
+        if (!result.ok) return false;
+      }
+      return false;
+    })()`);
+    assert.equal(quotaReached, true);
+    await ask('What recurring bills are coming up?');
+    await eventually(() => a.evaluate("document.querySelector('.finance-chat__notice')?.textContent.includes('Too many requests')"),
+      'Copilot quota feedback did not render');
+    assert.ok(await a.evaluate("[...document.querySelectorAll('button')].some(button => button.textContent === 'Retry' && button.disabled)"));
+    console.log('PASS controlled Copilot evidence, cancelled response, unavailable state, manual retry, keyboard follow-up, incomplete evidence and shared-rate feedback');
   } else if (scenario === 'accounts') {
     const open = (page, label) => page.evaluate(`[...document.querySelectorAll('summary')]
       .find(row => row.textContent.trim() === ${JSON.stringify(label)}).click()`);

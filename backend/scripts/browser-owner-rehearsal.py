@@ -8,7 +8,8 @@ import subprocess
 
 parser = argparse.ArgumentParser(description="Run controlled Chrome tests in a private synthetic PostgreSQL cluster.")
 parser.add_argument("--disposable", action="store_true", required=True)
-parser.add_argument("--scenario", choices=("google", "transitions", "oauth", "accounts", "recurrence", "recurrence-error", "recurrence-states", "imports"), action="append")
+parser.add_argument("--scenario", choices=("google", "transitions", "oauth", "accounts", "recurrence", "recurrence-error", "recurrence-states", "imports", "copilot"), action="append")
+parser.add_argument("--copilot-preview", type=Path, help="save a PNG from the controlled Copilot scenario")
 args = parser.parse_args()
 scenarios = args.scenario or ("google", "transitions", "oauth", "accounts", "recurrence", "imports")
 backend = Path(__file__).resolve().parents[1]
@@ -33,6 +34,8 @@ for scenario in scenarios:
                 ["node", "src/tests/fixtures/browserOwnerIsolation.mjs", scenario], cwd=Path.cwd(),
                 env={**rehearsal["ENV"], "E2E_DATABASE_URL": obj.url("browser", "app_runtime"),
                      "MONEYMIND_STATEMENT_PYTHON": os.environ.get("MONEYMIND_STATEMENT_PYTHON", ""),
+                     **({"MONEYMIND_COPILOT_PREVIEW": str(args.copilot_preview.resolve())}
+                        if args.copilot_preview and scenario == "copilot" else {}),
                      **({"MONEYMIND_TEST_CHROME": os.environ["MONEYMIND_TEST_CHROME"]}
                         if os.environ.get("MONEYMIND_TEST_CHROME") else {})},
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
