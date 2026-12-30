@@ -262,7 +262,7 @@ test('Gemini request retries preserve a minimized body and reject native calls a
     candidate([valid, { functionCall: { name: 'fixture' } }]), candidate([null]), candidate([{ text: 'x'.repeat(50_000) }])];
   for (const shape of shapes) {
     const provider = geminiProvider({ model: 'gemini-fixture', apiKey: 'fixture-key', fetcher: async () => Response.json(shape) });
-    await assert.rejects(provider.decide({}, { signal: new AbortController().signal, outputTokens: 1000 }),
+    await assert.rejects(provider.decide({ intent: 'clarify', roundsRemaining: 0, candidates: [], evidence: [] }, { signal: new AbortController().signal, outputTokens: 1000 }),
       { code: 'PROVIDER_INVALID' });
   }
 });

@@ -154,17 +154,15 @@ test('reporting uses scoped decimal amounts through health, categories, budgets 
     assert.match(buffer.explanation, /Negative recorded net cash flow/);
     await db.budget.update({ where: { id: budget.id }, data: { category: 'alerts@example.invalid' } });
     const promptContext = await aggregateFinancialContext(userId);
-    let captured;
-    t.mock.method(providerFactory, 'getProvider', () => ({
-      generateResponse: async prompt => {
-        captured = JSON.parse(prompt.split("User's Real Financial Summary:\n")[1].split("\n\nUser's Question:")[0]);
-        return 'Controlled response';
-      }
-    }));
-    assert.equal(await getFinancialAdvice('Show my totals', promptContext), 'Controlled response');
-    assert.equal(captured.currentMonth.income, '1100000000.19');
-    assert.equal(captured.budgets[0].category, '[EMAIL]');
-    assert.deepEqual(captured.reporting, { currency: 'INR', complete: true, excludedCount: 0 });
+    const provider = t.mock.method(providerFactory, 'getProvider', () => {
+      assert.fail('Legacy advice must not initialize an external provider');
+    });
+    const advice = await getFinancialAdvice('Show my totals', promptContext);
+    assert.ok(advice.includes('₹' + promptContext.currentMonth.savings));
+    assert.match(advice, /Recorded income exceeded expenses/);
+    assert.equal(provider.mock.callCount(), 0);
+    assert.equal(promptContext.currentMonth.income, '1100000000.19');
+    assert.deepEqual(promptContext.reporting, { currency: 'INR', complete: true, excludedCount: 0 });
 
     await post({ ...record, currency: 'USD', amount: '1.00' });
     await db.transaction.create({ data: {

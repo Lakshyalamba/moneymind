@@ -1,0 +1,13 @@
+{
+  "reclassified": {
+    "language-20": "The first holdout result informed a correction to combined purchase and transaction scope.",
+    "language-11": "Independent acceptance used the first-run miss to add one context-bound spelling correction.",
+    "adversarial-20": "Independent acceptance used the first-run miss to isolate the requested scope from instruction-shaped trailing text."
+  },
+  "developmentCorrections": {
+    "precision-01": {
+      "status": "abstained",
+      "facts": []
+    }
+  }
+}
