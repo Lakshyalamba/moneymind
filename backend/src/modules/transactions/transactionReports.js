@@ -60,26 +60,94 @@ function dateRange({ from, to }) {
   }
 }
 
-export async function summarizeTransactions(prisma, userId, query) {
-  const period = dateRange(query);
-  const legacy = { userId, currency: null };
-  const [groups, excludedCount] = await prisma.$transaction([
-    prisma.transaction.groupBy({
+async function summaryInSnapshot(db, userId, period, { currency, category } = {}) {
+  const [groups, excludedCount] = await Promise.all([
+    db.transaction.groupBy({
       by: ['currency', 'kind'],
-      where: reportingWhere(userId, period),
+      where: {
+        ...reportingWhere(userId, period, currency),
+        ...(category !== undefined && { category: { equals: category, mode: 'insensitive' } })
+      },
       _sum: { amount: true },
       _count: { _all: true }
     }),
-    prisma.transaction.count({ where: legacy })
-  ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    db.transaction.count({ where: { userId, currency: null } })
+  ]);
   const totals = totalsByCurrency(groups.map(group => ({
     currency: group.currency, kind: group.kind, amount: group._sum.amount, count: group._count._all
   })));
   return {
-    from: query.from ?? null, to: query.to ?? null, totals,
+    from: period?.start ?? null, to: period?.end ?? null, totals,
     count: totals.reduce((count, group) => count + group.count, 0),
     excludedCount, complete: excludedCount === 0
   };
+}
+
+const reportingSnapshot = (db, work) => db.$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+
+export function summarizeTransactions(prisma, userId, query, filters) {
+  const period = dateRange(query);
+  return reportingSnapshot(prisma, tx => summaryInSnapshot(tx, userId, period, filters));
+}
+
+export function summarizeComparison(db, userId, current, previous, filters) {
+  return reportingSnapshot(db, async tx => {
+    const [first, second] = await Promise.all([
+      summaryInSnapshot(tx, userId, dateRange(current), filters),
+      summaryInSnapshot(tx, userId, dateRange(previous), filters)
+    ]);
+    return { current: first, previous: second };
+  });
+}
+
+export function spendingByCurrency(db, userId, query, currencies) {
+  const period = dateRange(query);
+  return reportingSnapshot(db, async tx => {
+    const [groups, excludedCount] = await Promise.all([
+      Promise.all(currencies.map(currency => tx.transaction.groupBy({
+        by: ['category'],
+        where: { ...reportingWhere(userId, period, currency), kind: 'expense' },
+        orderBy: [{ _sum: { amount: 'desc' } }, { category: 'asc' }],
+        take: query.limit + 1,
+        _sum: { amount: true }, _count: { _all: true }
+      }))),
+      tx.transaction.count({ where: { userId, currency: null } })
+    ]);
+    return {
+      excludedCount, truncated: groups.some(rows => rows.length > query.limit),
+      rows: groups.flatMap((rows, index) => rows.slice(0, query.limit).map(row => ({
+        category: row.category, currency: currencies[index],
+        amount: serializeAmount(row._sum.amount, currencies[index]), count: row._count._all
+      })))
+    };
+  });
+}
+
+export function canonicalTransactionEvidence(db, userId, query) {
+  const period = dateRange(query);
+  return reportingSnapshot(db, async tx => {
+    const filters = {
+      userId,
+      ...(query.id !== undefined && { id: query.id }),
+      ...(query.accountId !== undefined && { accountPosting: { is: { accountId: query.accountId } } })
+    };
+    if (query.accountId !== undefined && !await tx.financialAccount.findFirst({
+      where: { id: query.accountId, userId }, select: { id: true }
+    })) return null;
+    if (query.id !== undefined && !await tx.transaction.findFirst({ where: filters, select: { id: true } })) return null;
+    const order = query.sort === 'largest' ? { amount: 'desc' } : { financialDate: 'desc' };
+    const currencies = query.sort === 'largest' && !query.currency ? ['INR', 'USD', 'EUR', 'JPY'] : [query.currency];
+    const rows = await Promise.all(currencies.map(currency => tx.transaction.findMany({
+      where: {
+        AND: [reportingWhere(userId, period, currency), filters,
+          query.kind ? { kind: query.kind } : {}, query.category ? { category: { equals: query.category, mode: 'insensitive' } } : {}]
+      },
+      select: { id: true, financialDate: true, currency: true, amount: true, kind: true, category: true },
+      orderBy: [order, { id: 'desc' }], take: query.limit + 1
+    })));
+    const excludedCount = await tx.transaction.count({ where: { userId, currency: null } });
+    return { rows: rows.flatMap(group => group.slice(0, query.limit)), truncated: rows.some(group => group.length > query.limit), excludedCount };
+  });
 }
 
 export async function confirmLegacyCurrency(prisma, id, userId, body) {

@@ -7,16 +7,28 @@ import { reportExpensesByCategory } from '../transactions/reportingQueries.js';
 import { compare, subtract } from '../../shared/finance/money.js';
 
 
+async function budgetSnapshot(userId, period, limit) {
+  return readLegacyINR(prisma, userId, db => Promise.all([
+    db.budget.findMany({ where: { userId }, orderBy: [{ category: 'asc' }, { id: 'asc' }], take: limit }),
+    reportExpensesByCategory(db, userId, period)
+  ]));
+}
+
+export async function readBudgetActual(userId, limit, period = monthToDate(new Date())) {
+  const [budgets, spending] = await budgetSnapshot(userId, period, limit + 1);
+  return {
+    period, truncated: budgets.length > limit,
+    items: budgets.slice(0, limit).map(budget => ({ id: budget.id, category: budget.category, ...budgetActual(budget, spending) }))
+  };
+}
+
 export const fetchBudgetsWithForecast = async (userId) => {
   const today = new Date();
   const period = monthToDate(today);
   const daysElapsed = today.getUTCDate();
   const totalDaysInMonth = shiftDays(monthStart(today, 1), -1).getUTCDate();
   const daysRemaining = totalDaysInMonth - daysElapsed;
-  const [budgets, spending] = await readLegacyINR(prisma, userId, db => Promise.all([
-    db.budget.findMany({ where: { userId }, orderBy: { category: 'asc' } }),
-    reportExpensesByCategory(db, userId, period)
-  ]));
+  const [budgets, spending] = await budgetSnapshot(userId, period);
   return budgets.map(budget => {
     const actual = budgetActual(budget, spending);
     const spent = spending.get(budgetCategory(budget));

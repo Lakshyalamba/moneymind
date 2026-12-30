@@ -78,11 +78,12 @@ export function occurrenceHistory(userId, value, query) {
   }, { isolationLevel: 'RepeatableRead' });
 }
 
-export async function upcoming(userId, query) {
+export async function upcoming(userId, query, { bills = false, currency } = {}) {
   const { page, limit, skip } = pagination(query, ['isSubscription']);
   const cutoff = date(today());
   const rows = await ledgerDb.recurringSchedule.findMany({
-    where: { userId, status: { not: 'ENDED' }, ...subscriptionFilter(query.isSubscription) },
+    where: { userId, ...(bills ? { kind: 'expense', status: 'ACTIVE' } : { status: { not: 'ENDED' } }),
+      ...subscriptionFilter(query.isSubscription), ...(currency && { currency }) },
     orderBy: [{ nextDue: 'asc' }, { id: 'asc' }], skip, take: limit + 1,
     include: { account: { select: { archivedAt: true } } }
   });

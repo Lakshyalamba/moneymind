@@ -1,11 +1,13 @@
 import { prisma } from '../../shared/database/client.js';
 
 
+export const readGoals = (userId, limit) => prisma.goal.findMany({
+  where: { userId },
+  orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: limit
+});
+
 export const fetchGoals = async (userId) => {
-  const goals = await prisma.goal.findMany({
-    where: { userId },
-    orderBy: { createdAt: 'desc' }
-  });
+  const goals = await readGoals(userId);
 
   return goals.map(g => ({
     ...g,

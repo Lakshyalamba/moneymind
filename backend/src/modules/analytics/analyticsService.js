@@ -324,7 +324,7 @@ export const fetchAnalyticsData = async (userId, queryParams) => {
   };
 };
 
-export const fetchFinancialHealthScore = async (userId, queryParams) => {
+export const fetchFinancialHealthScore = async (userId, queryParams, { withEvidence = false } = {}) => {
   const { period = 'current-month', startDate, endDate } = queryParams;
   const periods = getThreePeriods(period, startDate, endDate);
 
@@ -377,6 +377,7 @@ export const fetchFinancialHealthScore = async (userId, queryParams) => {
   }
 
   return {
+    ...(withEvidence && { supportingTransactionCount: throughCurrent.count }),
     reporting: completeINRReport,
     period: periods.current,
     score: currentScore,
