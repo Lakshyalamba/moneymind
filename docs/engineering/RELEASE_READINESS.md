@@ -166,3 +166,15 @@ Owner-triggered processing is the current entrypoint. Always-on processing and d
 **P1.3 passed independent local acceptance. P1.4 is ready for isolated development after separate authorization.** The subscription projection fix preserves authoritative spending and keeps old backlog out of the future-bill totals. Independent verification covered the multi-batch financial outcome, full rollback, immutable occurrence evidence, owner isolation, date rules and recovery. See the [independent verification record](PROGRESS.md#independent-p13-acceptance).
 
 The local checkpoint awaits push approval. The current processor remains owner-triggered. Production retains the open CodeQL CSRF gate, historical credential containment, target migration adoption, runtime grants, backup evidence and hosted infrastructure verification. The production migration command still refuses before database access.
+
+## P1.4 local verification gate
+
+**Statement import passed local implementation verification in the disposable reviewed scope.** The PostgreSQL and controlled browser suites verified bounded ingestion, nonfinancial staging, exact financial normalization, owner and session isolation, immutable review, duplicate revalidation, atomic confirmation, durable replay and preservation through migration and restore. The [run record](PROGRESS.md#p14-atomic-statement-import-verification) records results and intermediate failures.
+
+**Production is blocked.** Confirm the target database migration history, backup and restore, runtime grants, source evidence retention and hosted HTTPS workflow. Historical credential containment and the configured CodeQL CSRF gate remain open. The production migration command refuses before accessing a datasource. Source import, receipt and ledger data must be recovered together. Shared throttling, automated cleanup and durable external delivery remain P2 responsibilities. P1.4 is pending independent acceptance and separate authorization to commit or advance to P1.5.
+
+## Independent P1.4 acceptance
+
+**P1.4 passed independent local acceptance on disposable PostgreSQL 16.15 and 18.6 and in controlled Chrome.** Review closed the expiry race and moved import throttling before body parsing. The permanent regressions also cover stale revision recovery, source and financial totals, and receipt recovery after restore. The [verification record](PROGRESS.md#independent-p14-acceptance) includes starting state, measured coverage and intermediate failures. P1.5 can enter isolated development after separate authorization.
+
+**Production release remains blocked.** Target migration history and grants, backup and retention evidence, hosted routing, historical credential containment and the configured CodeQL CSRF gate remain open. The production migration entry point still refuses before datasource access. External webhooks remain best effort.

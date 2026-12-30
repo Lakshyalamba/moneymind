@@ -106,6 +106,8 @@ The [recurring engine](docs/engineering/RECURRING_ENGINE.md) and [invariants](do
 - **Tests and acceptance.** Cover quoted fields, malformed rows, duplicate candidates, cross-tenant confirmation, retry and partial failure. Reconcile statement and accepted totals exactly and prove that confirmation failure leaves zero partial postings.
 - **Migration, rollback and PRs.** Add staging schema and compatible adapters, then switch confirmation and UI. Expire staging records by policy. Rollback gates new confirmations while preserving existing receipts and postings.
 
+The local P1.4 branch implements the [statement pipeline](docs/engineering/IMPORT_PIPELINE.md) and [posting invariants](docs/engineering/IMPORT_INVARIANTS.md). Independent acceptance and local checkpoint evidence are recorded in [engineering progress](docs/engineering/PROGRESS.md#independent-p14-acceptance) and [release readiness](docs/engineering/RELEASE_READINESS.md#independent-p14-acceptance). P1.5 requires separate authorization.
+
 ### P1.5 — Intelligent statement ingestion
 
 - **Objective and files.** Add secure PDF and richer CSV parsing around M/transactions/adapters, import routes and F/features/transactions.

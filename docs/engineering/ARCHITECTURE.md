@@ -81,3 +81,7 @@ sequenceDiagram
 ## Rationale
 
 The existing module boundaries already support independent testing and incremental delivery. Preserving them reduces cutover risk and keeps the demo usable as financial semantics evolve. PostgreSQL can commit postings and outbox records together, and a separate worker provides isolation for slow jobs with a single durable store. Revisit service decomposition or an external broker only when measured throughput, queue isolation, or ownership warrants it. Record significant implementation decisions during the relevant phase.
+
+## Atomic statement ingestion
+
+The [statement import pipeline](IMPORT_PIPELINE.md) adds a bounded CSV and JSON extraction adapter, owner-scoped evidence and immutable review, and a shared-ledger atomic confirmation operation. The five tables remain inside PostgreSQL. A dedicated API mount validates origin, CSRF, session and the route budgets before parsing import request bodies. The final ledger transaction checks expiry against a UTC PostgreSQL statement clock. External delivery still uses the existing best-effort path pending P2.
