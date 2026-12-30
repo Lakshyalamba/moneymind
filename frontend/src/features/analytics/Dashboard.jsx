@@ -34,6 +34,7 @@ import {
   Legend
 } from 'recharts';
 import { apiRequest, API_BASE_URL } from '../../utils/auth';
+import PredictivePanel from './PredictivePanel';
 import { useLatestRequest } from '../../utils/useLatestRequest';
 import FinanceChatPanel from '../ai/FinanceChatPanel';
 import { useFinanceChat } from '../ai/useFinanceChat';
@@ -441,6 +442,8 @@ function Dashboard() {
           <button type="submit" className="custom-date-btn">Apply</button>
         </form>
       )}
+
+      <PredictivePanel />
 
       {/* Main Analytics Content */}
       {awaitingCustomDates ? (
