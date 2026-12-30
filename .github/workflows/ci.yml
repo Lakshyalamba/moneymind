@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -87,6 +88,45 @@ jobs:
         run: |
           npm run build
           node scripts/check-build.mjs
+
+      - name: Package and verify local release artifact
+        run: |
+          python3 ../backend/scripts/release-artifact-test.py
+          archive="$RUNNER_TEMP/moneymind-release.tar"
+          digest=$(python3 ../backend/scripts/release-artifact.py build "$archive" --revision "$GITHUB_SHA")
+          printf '%s  moneymind-release.tar\n' "$digest" > "$RUNNER_TEMP/moneymind-release.sha256"
+          python3 ../backend/scripts/release-artifact.py promote "$archive" "$digest" "$RUNNER_TEMP/moneymind-verified" --revision "$GITHUB_SHA"
+      - name: Retain verified release inputs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: moneymind-release-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/moneymind-release.tar
+            ${{ runner.temp }}/moneymind-release.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Prepare disposable browser and system dependencies
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: backend
+        env:
+          PRISMA_SKIP_POSTINSTALL_GENERATE: 'true'
+        run: |
+          npm ci --no-audit
+          npm run build
+          if ! test -x /usr/lib/postgresql/16/bin/initdb; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-16
+          fi
+          google-chrome --version
+          echo '/usr/lib/postgresql/16/bin' >> "$GITHUB_PATH"
+          python3 -m venv "$RUNNER_TEMP/moneymind-browser-statements"
+          "$RUNNER_TEMP/moneymind-browser-statements/bin/python" -m pip install --require-hashes --only-binary=:all: -r statement-worker/requirements.txt
+          echo "MONEYMIND_STATEMENT_PYTHON=$RUNNER_TEMP/moneymind-browser-statements/bin/python" >> "$GITHUB_ENV"
+      - name: Rehearse Chrome and two-process system readiness
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: backend
+        run: python3 scripts/system-readiness.py --disposable --browser
 
   dependency-audit:
     runs-on: ubuntu-24.04

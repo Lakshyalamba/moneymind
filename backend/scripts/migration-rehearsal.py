@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import secrets
 import subprocess
 import tempfile
@@ -348,7 +349,7 @@ class Rehearsal:
                 "BEFORE UPDATE" in catalog["trigger"], "Durable processing SQL invariants are missing")
         return catalog
 
-    def rehearse(self, *, coverage):
+    def rehearse(self, *, coverage, release_backends=None):
         for migration, digest in PRIOR_DIGESTS.items():
             require(hashlib.sha256(migration.read_bytes()).hexdigest() == digest,
                     f"Previously approved migration changed: {migration.parent.name}")
@@ -663,7 +664,14 @@ class Rehearsal:
         self.run(["pg_dump", *self.connection("existing", "release_owner"), "-Fc", "-f", str(archive)],
                  label="pg_dump -Fc", extra_env={"PGPASSWORD": self.passwords["release_owner"]})
         print(f"Backup duration: {time.monotonic() - started:.3f}s", flush=True)
+        archive.chmod(0o600)
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        (self.root / "synthetic.dump.sha256").write_text(digest + "\n")
         started = time.monotonic()
+        expected_digest = (self.root / "synthetic.dump.sha256").read_text().strip()
+        require(hashlib.sha256(archive.read_bytes()).hexdigest() == expected_digest, "Backup checksum mismatch")
+        listing = self.run(["pg_restore", "--list", str(archive)], label="verify backup archive inventory")
+        require("TABLE DATA" in listing.stdout and "_prisma_migrations" in listing.stdout, "Backup inventory is incomplete")
         self.run(["pg_restore", *self.connection("restored", "release_owner"), "--exit-on-error",
                   "--single-transaction", str(archive)], label="pg_restore --exit-on-error --single-transaction",
                  extra_env={"PGPASSWORD": self.passwords["release_owner"]})
@@ -706,6 +714,7 @@ class Rehearsal:
                  extra_env={"DATABASE_URL": self.url("restored", "app_runtime"),
                             "MONEYMIND_TEST_WORKER_URL": self.url("restored", "job_runtime"),
                             "WEBHOOK_ENCRYPTION_KEY": webhook_key})
+        print(f"Verified local recovery through job replay: {time.monotonic() - started:.3f}s", flush=True)
         encrypted_query = """SELECT "encryptedSecret" FROM "WebhookSubscription" WHERE "userId"=1 ORDER BY id;"""
         encrypted = self.sql("existing", encrypted_query, label="read backed-up ciphertext").stdout
         require(encrypted.strip() and self.sql("restored", encrypted_query, label="read restored ciphertext").stdout == encrypted,
@@ -751,6 +760,9 @@ class Rehearsal:
         self.sql("postgres", "ALTER DATABASE integration ALLOW_CONNECTIONS true;",
                  role="cluster_admin", label="restore synthetic integration database access")
         self.grant_worker("http_scalability")
+        if release_backends:
+            artifact = runpy.run_path(str(BACKEND / "scripts/release-rollback.py"))
+            artifact["rehearse"](self, release_backends, ENV)
         task = "test:coverage" if coverage else "test"
         results = self.run(["npm", "run", task], label=f"npm run {task} (disposable integration database)",
                            extra_env={"MONEYMIND_TEST_DATABASE_URL": self.url("integration", "app_runtime"),
@@ -774,13 +786,15 @@ def main():
     parser.add_argument("--coverage", action="store_true", help="instrument application source during the test suite")
     parser.add_argument("--accepted-backend", type=Path,
                         help="optional built P1.5 backend checkout for populated pre-upgrade evidence")
+    parser.add_argument("--release-backends", nargs=2, type=Path, metavar=("CANDIDATE", "PREVIOUS"),
+                        help="optional promoted, built artifact backends for rollback on the restored schema")
     args = parser.parse_args()
     # A short path keeps the Unix socket inside PostgreSQL's platform-specific length limit.
     with tempfile.TemporaryDirectory(prefix="mm-p01b-", dir="/tmp") as directory:
         rehearsal = Rehearsal(Path(directory), args.accepted_backend)
         try:
             rehearsal.boot()
-            rehearsal.rehearse(coverage=args.coverage)
+            rehearsal.rehearse(coverage=args.coverage, release_backends=args.release_backends)
         finally:
             if (rehearsal.cluster / "postmaster.pid").exists():
                 rehearsal.run(["pg_ctl", "-D", str(rehearsal.cluster), "-m", "fast", "-w", "stop"],
