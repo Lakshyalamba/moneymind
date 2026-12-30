@@ -244,3 +244,48 @@ Both PostgreSQL versions passed a fresh deployment, populated P1.5 upgrade, drif
 An initial status-browser run combined repeated refreshes with owner switching and reached the existing shared HTTP budget. Isolated journeys preserved the same limits and verified the UI states and both delayed-response cases. The added browser status states use synthetic persisted rows. Existing lifecycle and session verification cover hidden tabs. The new status fixture does not manipulate the browser's freezer itself.
 
 Production still requires migration and role approval against the target, reviewed egress and receiver cutover, backup evidence, retention and redrive policy, shared throttling, and operational telemetry. Local tests used controlled receivers and disposable databases. The configured CodeQL gate remains in force.
+
+## P2.2 local verification
+
+A normal push published accepted P2.1 at `a2fd3310b1b9db33b0ec13c01b9726f32c6fcb6f`. Engineering work remains local on `feat/moneymind-scalability`.
+
+| Evidence | Result |
+|---|---|
+| PostgreSQL 16.15 | 176 passed, zero skipped. 90.74% lines, 86.31% branches and 91.05% functions. |
+| PostgreSQL 18.6 | 176 passed, zero skipped. 90.74% lines, 86.29% branches and 91.05% functions. |
+| Database-free backend | 96 passed, 18 database-backed skips. |
+| Frontend and Chrome | 36 tests passed. Instrumented JavaScript coverage was 80.45% lines, 78.29% branches and 66.67% functions. Six Chrome scenarios passed. A targeted rerun traversed the canonical cursor through the authenticated browser session. The dashboard reproduced INR 100.00 income, INR 40.00 expense and INR 60.00 net cash flow. |
+| Extraction | 23 targeted tests passed. The known-layout benchmark covered 30 fixtures and 480 rows and matched 160/160 held-out amounts, dates, kinds and currencies. |
+| Real cross-process throttling | 30 of 34 login requests, six of nine extraction requests, ten of 12 advisor requests for one owner, and 60 of 62 status requests passed admission. Both API prefixes shared budgets. Restart retained exhausted status quota. A separate owner retained advisor budget. A disconnected quota role produced 503 while health remained available. Expiry and bounded concurrent cleanup passed. |
+| Migration and recovery | Both versions passed fresh deployment, a populated P2.1 upgrade, drift checks, restricted grants and restore with the original 19 rows, financial and authorization evidence, durable job and quota state. All prior SQL migration digests matched. Active quota rows restore with their original expiration. A later database clock treats expired counters as unused. |
+| Build and security | Builds, Prisma schema validation, frontend artifact checks, both OpenAPI prefixes, lint and merchant rules passed. npm and Python dependency audits, Bandit and redacted Gitleaks reported zero findings. |
+
+CodeQL reported 41 warnings and one error, compared with 40 warnings and one error in the accepted P2.1 baseline. The additional finding was `js/missing-rate-limiting` in `backend/src/index.js`. The existing status-router warning remains. The actual HTTP fixture verified shared 429 responses and Retry-After without changing the scan gate. The existing error `js/missing-token-validation` remains at `backend/src/index.js:33`.
+
+Early local runs exposed a reserved SQL alias in quota admission, a historic Prisma projection that needed to omit the new indexes, and a restart-dependent import assertion that assumed a fresh process-local budget. The corrected runs preserved the fail-closed contract, historic schema checks and persistent restart budget. The financial snapshot concurrency test now interrupts the actual PostgreSQL guard query.
+
+The production migration path and worker startup still refuse. Local engineering verification supports an independent implementation review. Production capacity, target migration and grants, externally trusted proxy deployment, hosted retention and monitoring, and the existing CodeQL gate still require release approval. The benchmark covers service calls and separate quota microbenchmarks. Full cross-instance load, hosted HTTP tails, very large schedule sets and commercial rollout are outside this evidence.
+
+## Independent P2.2 acceptance
+
+**Local acceptance passed. Production release remains blocked.** The review started on `feat/moneymind-scalability` at `a2fd3310b1b9db33b0ec13c01b9726f32c6fcb6f`, with 60 changed files, 1,200 insertions, 279 deletions and an empty index. GitHub exposed the accepted P2.1 SHA on `feat/moneymind-durable-processing` and had no published P2.2 branch.
+
+| Check | Independent result |
+|---|---|
+| PostgreSQL 16.15 | 178 passed, zero skipped. 90.94% lines, 86.96% branches, 91.11% functions. |
+| PostgreSQL 18.6 | 178 passed, zero skipped. 90.94% lines, 86.98% branches, 91.11% functions. |
+| Database-free backend | 96 passed, 20 database-dependent skips, zero failures. |
+| Frontend and Chrome | 36 frontend tests passed. Coverage was 80.45% lines, 78.29% branches and 66.67% functions. Six standard Chrome scenarios and the targeted 429 and retry check passed. Cursor traversal, filter changes, stale responses, owner switching and exact-money display remained covered. |
+| Document extraction | 23 tests passed. The existing benchmark covered 480 rows over 30 known-layout fixtures with 160/160 held-out values for amount, date, direction and currency. |
+| Build and release guards | Backend and frontend builds, Prisma schema validation, lint, both OpenAPI prefixes, merchant-rule validation and the SPA artifact check passed. The guarded production migration and worker entrypoints refused. |
+| Audits | npm and Python advisories, Bandit and redacted Gitleaks reported zero findings. |
+
+The shared HTTP regression verified combined replica budgets, both prefixes, owner and operation scope, restart, Retry-After, IP normalization and default forwarding-header handling, bounded cleanup, admission before import and advisor parsing, and sanitized 503 with independent health. A bounded two-API and worker workload verified one transaction from keyed manual replay, one recurring occurrence and one outbox event per transaction. The existing worker lease and recovery suites passed. Hosted contention and high-volume schedule fairness remain P2.3 work.
+
+The submitted export returned PostgreSQL 54001 at exactly 10,000 rows. The joined export now preserves owner scope, exact values and posting metadata and returns a range error above that limit. A deep cursor's original plan discarded 7,501 rows. Split seeks kept each range indexable and passed ascending and descending traversal with equal dates, unresolved rows, filters, owner replacement and a concurrent insert. Quota lock waits are now bounded. The exact-decimal checks preserved INR 100.00 income, INR 40.00 expenses and INR 60.00 net cash flow, an exact budget equality result after legacy reconciliation, four independently verified currency totals, and full totals when category detail was capped.
+
+Both PostgreSQL versions passed fresh deployment, populated P2.1 upgrade, drift detection, restricted roles, and backup and restore of the original 19 records, quota state and durable financial evidence. All nine previous migrations remained byte-for-byte identical. [Independent benchmark, observed latency variation and query plans](PERFORMANCE_BENCHMARK.md)
+
+CodeQL reported 42 results including the existing `js/missing-token-validation` error at `backend/src/index.js:33`. There was no rule/path count change from submitted P2.2. Against P2.1, `js/missing-rate-limiting` still has one additional result in `backend/src/index.js`. The real HTTP tests verified admission on both prefixes and throttling before the mounted parsers. The configured CodeQL gate remains unchanged and continues to block release.
+
+Target infrastructure, production policy and the accelerated local P2.3–P2.5 handoff remain separate approvals. No deployment or production execution formed part of this review.

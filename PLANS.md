@@ -269,3 +269,13 @@ MCP and approval-bound financial record changes are optional later milestones. R
 The local PostgreSQL processing slice uses an atomic outbox, bounded lease claims, durable recurrence and webhook attempts, and existing import staging cleanup. Synchronous extraction stays in the request path until an encrypted source-retention contract is approved. Independent review, production retention and delivery approval remain release gates. See [P2.1 engineering decision](docs/engineering/DURABLE_PROCESSING.md).
 
 The independent local checkpoint adds final-lease reconciliation from the existing recurrence receipt and process-level crash and browser verification. P2.2 starts only with separate approval. The production worker and migration release gates stay closed.
+
+### P2.2 implementation and next gate
+
+Use a PostgreSQL fixed window shared by API replicas and keep the worker separate. Preserve the transaction offset contract while exposing a canonical cursor. Use numeric aggregation before considering caches. The synthetic comparison establishes the measured scope and remaining query limits. Independent review is required before a P2.2 commit or a P2.3 start. Pause traffic during release rollback, retain the additive schema and treat a rollback to replica-local counters as a reduction in admission protection. See [scalability](docs/engineering/SCALABILITY.md).
+
+### Accelerated local P2.3–P2.5 handoff
+
+1. **P2.3** Consolidate the accepted database, browser, and worker fixtures into one local verification entry point. Add only missing failure-path, concurrency and high-schedule-cardinality coverage. Use affected-suite runs during development and one full matrix at acceptance.
+2. **P2.4** Add local artifact promotion checks, readiness checks, request correlation and process metrics for quota timeouts, queue age and worker recovery. Verify configuration and alerts with a controlled local failure.
+3. **P2.5** Rehearse the documented migration, backup, restore and rollback sequence in one disposable environment with delivery disabled. Collect reusable evidence and preserve the production release gates. Begin P3 only after separate approval of the local foundation.

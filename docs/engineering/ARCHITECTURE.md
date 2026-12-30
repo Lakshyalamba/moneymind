@@ -97,3 +97,7 @@ Independent P1.5 acceptance verified the statement worker resource envelope, nar
 The API commits domain changes, outbox events and initial fan-out work in PostgreSQL. An independently enabled local worker claims durable work, fans out eligible subscriptions, performs controlled HTTPS delivery, advances recurring schedules through the accepted ledger service and cleans abandoned import staging. Event and job history shares the database backup boundary. See [durable processing](DURABLE_PROCESSING.md) and [worker invariants](WORKER_INVARIANTS.md).
 
 The worker's expired-lease reaper can resolve a final recurrence attempt from the existing job-keyed ledger receipt. PostgreSQL keeps the receipt with the financial transaction and outbox. A receiver acknowledgement has no equivalent local transaction, so operators must reconcile any external replay with receiver-side deduplication.
+
+## P2.2 shared admission and bounded reporting
+
+API replicas share PostgreSQL request counters and each maintains one explicitly bounded Prisma pool. Financial reporting continues to use exact numeric aggregation, tenant predicates and repeatable-read completeness guards. The route exposes an optional canonical cursor while existing screens retain compatibility. See [scalability audit](SCALABILITY.md), [quota policies](RATE_LIMITING.md) and [query bounds](QUERY_OPTIMIZATION.md).

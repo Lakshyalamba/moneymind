@@ -456,3 +456,11 @@ The accepted P1.5 checkpoint is `57f51db8c261ce23362e48fc4b32755441b95439`. P2.1
 ## Independent P2.1 checkpoint
 
 The review reproduced a failed status after two recurring postings had already committed on the final attempt. Recovery now reconciles that job with its committed receipt. Permanent regressions cover real competing worker processes, process termination at multiple acknowledgement boundaries, and the recurring status UI. Exact results and outstanding gates are in [release readiness](RELEASE_READINESS.md). P2.2 requires separate approval.
+
+## P2.2 local implementation
+
+The accepted P2.1 checkpoint at `a2fd3310b1b9db33b0ec13c01b9726f32c6fcb6f` was published normally to `origin/feat/moneymind-durable-processing`. No remote P2.2 ref was created. The new local branch `feat/moneymind-scalability` adds PostgreSQL quotas, one API database pool, bounded transaction cursor reads and exact SQL financial facts. Migration 9 is additive and the previous nine migration files are unchanged. See [performance evidence](PERFORMANCE_BENCHMARK.md) and [release readiness](RELEASE_READINESS.md).
+
+## Independent P2.2 checkpoint
+
+The independent review reproduced export stack exhaustion at 10,000 rows and excessive buffer traversal on a deep cursor. The reviewed implementation uses a capped joined export and split keyset ranges. It also bounds quota lock waits. Repeated performance measurements, cross-process admission and worker evidence, and remaining release gates are in [release readiness](RELEASE_READINESS.md) and the [benchmark](PERFORMANCE_BENCHMARK.md).

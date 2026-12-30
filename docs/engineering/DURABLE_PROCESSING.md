@@ -30,3 +30,7 @@ See [transaction boundaries](TRANSACTIONAL_OUTBOX.md), [worker invariants](WORKE
 ## Independent acceptance scope
 
 Disposable database recovery verifies two worker processes competing over one shared queue, an actual process kill before handler work, recurrence commit before acknowledgement, synthetic receiver acceptance before acknowledgement, and process termination after durable retry or completion. Read-only status is limited to 25 recent operations with an owner-scoped optional schedule filter. Schedule discovery and queue metrics still need workload-sized query plans. Process-local quotas, shared throttling, and bounded historical query work belong to P2.2. Metrics remain logs until the operating controls in P2.4.
+
+## P2.2 API resource sharing
+
+Job status uses shared preliminary and authenticated owner quotas. PostgreSQL quota cleanup runs in the API process on bounded expired batches. The existing worker remains independent and retains its four-connection limit, queue fences and local startup approval. Lease recovery, backup and restore retain their P2.1 semantics. See [scalability](SCALABILITY.md).
