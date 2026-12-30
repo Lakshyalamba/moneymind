@@ -109,3 +109,9 @@ API replicas share PostgreSQL request counters and each maintains one explicitly
 ## P3.1–P3.3 Copilot
 
 The Copilot binds the verified owner, interprets the question locally and offers a bounded read-only tool menu to a provider. Financial services produce strict evidence packets. The provider selects tools and fact references, and the server assembles the answer from verified facts. Browser conversation state belongs to the session generation and stays in memory. See [Copilot architecture](AI_COPILOT.md), [tool contracts](AI_TOOL_CONTRACTS.md) and [evidence grounding](AI_EVIDENCE_GROUNDING.md).
+
+## Copilot provider boundary and evaluation
+
+The authorized financial read path retains exact PostgreSQL evidence and binds owner and filters locally. The provider adapter accepts a fixed metadata projection, and the browser presents server-rendered facts. The legacy advisor stays local. External categorization requires explicit non-production opt-in. This keeps separate data flows and permissions for legacy categorization, statement extraction and read-only Copilot orchestration. A disposable PostgreSQL runner benchmarks the production tools and a fake Gemini transport, with separately gated synthetic live modes. [AI security](AI_SECURITY.md) [Evaluation](AI_EVALUATION.md)
+
+The proposed P4 feature path uses canonical transaction aggregates and an independently derived account-journal projection. Features and evaluation cutoffs should use an explicit as-of date and an as-known-at cutoff, preserve owner and currency, and expose data-quality coverage. Statistical forecasts should publish a finite horizon, uncertainty and abstention conditions through a server-side read interface. Stored model outputs and release decisions await P4 design approval. [Implementation plan](../../PLANS.md#p4--predictive-financial-intelligence)

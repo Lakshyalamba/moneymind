@@ -46,7 +46,7 @@ python3 backend/scripts/browser-owner-rehearsal.py --disposable --scenario copil
 
 The page, dashboard and floating panel share the session-scoped chat hook. Owners can inspect evidence, cancel, clear or retry explicitly. The app removes conversation state on session replacement.
 
-For a separately approved synthetic live smoke test, run a non-production process with `MONEYMIND_COPILOT_PROVIDER=gemini`, `MONEYMIND_COPILOT_LIVE=1`, a supported `MONEYMIND_COPILOT_GEMINI_MODEL`, and secret `MONEYMIND_COPILOT_GEMINI_KEY` injected at runtime. The adapter uses the JSON Schema response format at a fixed Gemini endpoint. Verify compatibility, retention, egress, latency, usage and cost before any real-owner pilot. [Gemini Generate Content API](https://aistudio.google.com/api-reference/generate-content)
+Use the separately gated evaluation runner for a future synthetic live smoke test. It requires explicit approval and a separate credential, checks input tokens, and applies its own caps and failure stops. [Evaluation instructions](AI_EVALUATION.md)
 
 Missing provider configuration returns 503. Production mode refuses both providers. The controlled provider uses deterministic tool decisions, and live model performance remains unverified.
 
@@ -59,3 +59,8 @@ The planner recognizes current and previous month, inclusive ISO date pairs for 
 Income comparisons, unknown denomination codes, larger ranks, unsupported relative dates, historical budgets or goals, and ambiguous statement filters can return qualification or clarification. Unrecognized descriptive text does not become a search filter. This is a deterministic supported-intent grammar with a constrained model decision step. General conversation understanding remains unverified.
 
 The Gemini adapter uses stateless structured JSON decisions. It intentionally does not send native tool declarations, function arguments, function results, or continuation tokens. A subsequent round builds a fresh minimized request from local state. Fake HTTP tests inspect that entire request body on initial generation, transient retry and continued orchestration. Malformed or incomplete generations and native function-call parts fail closed. Prompt, candidate, thinking and total token fields are logged only when supplied by the provider.
+
+
+## Safety and privacy boundary
+
+Provider metadata is built from validated fixed tags and process-local evidence IDs. Raw prompts, prior questions, financial values, source text and record identifiers stay inside MoneyMind. Recognized mutation and secret requests abstain, including in the controlled UI. The legacy `/ai/chat` endpoint reports `legacy_local` and uses deterministic local advice. External legacy categorization requires a separate explicit non-production opt-in. [Threat model](AI_SECURITY.md)

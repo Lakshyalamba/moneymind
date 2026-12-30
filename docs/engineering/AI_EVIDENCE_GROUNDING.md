@@ -15,3 +15,7 @@ Bound privileges before provider invocation. The provider has no generic SQL, co
 The original advisor compatibility endpoint keeps its earlier response contract. External model retention, consent, platform log controls and hosting region require review before using this Copilot with real data.
 
 Independent review replayed a committed expense between summary and transaction lookup. The summary retained its earlier total, the transaction evidence included the new source identity, and the response displayed the separate-snapshot disclosure. The tool and turn boundaries also validate fact kinds, monetary scale, calendar dates, period order, and evidence membership for the current turn. The statement card identifies its amount as a preview rather than a verified posting.
+
+## Conflicting and unsupported evidence
+
+Evidence with the same source, metric, kind, currency, periods, as-of date and record references must agree on exact value and count. Where a record reference is unavailable, the comparison uses the display label. Conflicts cause explicit abstention. A label collision can therefore cause conservative abstention. Different tools can observe different snapshots. The response qualifies those reads and preserves each fact’s observation time. Invalid currency precision, stale or fabricated turn IDs and unsupported narrative fail closed. An empty period without an observed currency stays unsupported instead of synthesizing a zero. A tracked zero balance in a verified denomination remains a valid fact. [Evaluation](AI_EVALUATION.md)

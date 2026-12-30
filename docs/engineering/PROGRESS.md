@@ -17,7 +17,7 @@
 | P1.2 Multi-account asset ledger | Independently accepted and published on the ledger feature branch |
 | P1.3 Reliable recurring transactions | Independent local acceptance passed. Push and P1.4 await approval |
 | P2 Production delivery and verification | P2.2 published. P2.3–P2.5 independently accepted locally. Publication and P3 await approval. Production release remains blocked. |
-| P3 Read-only financial copilot | P3.1–P3.3 independently accepted with a controlled provider. Publication and P3.4–P3.5 await approval. |
+| P3 Read-only financial copilot | P3.1–P3.3 published to the feature branch. P3.4–P3.5 independently accepted locally. Publication requires approval. |
 | P4 Predictive financial intelligence | Pending |
 | P5 Financial digital twin | Pending |
 | P6 Premium frontend and product experience | Pending |
@@ -476,3 +476,15 @@ Published the accepted infrastructure checkpoint `aabc23901781c287b5dcf1aa715bed
 
 
 Independent P3.1–P3.3 review accepted the ten tools after correcting language scopes and strengthening evidence and provider validation. The controlled and fake transport checks are recorded in [release readiness](RELEASE_READINESS.md#independent-p31p33-acceptance). Live model performance and production release remain unverified.
+
+## P3.4–P3.5 local implementation
+
+The accepted P3.1–P3.3 checkpoint was published on `feat/moneymind-agentic-copilot` at `efcdc4c191a249b36693df5180a7c39f0bd3ba58`. The local safety and evaluation work is based on that checkpoint on `feat/moneymind-ai-safety-evaluation`.
+
+P3.4 closes the default legacy provider egress paths, validates the Copilot outbound metadata at the transport, refuses conflicting evidence and strengthens direct refusal and recorded diagnostics. Financial evidence comes from the read-only tools and remains under server owner scope. P3.5 supplies checksum-pinned synthetic evaluation with 116 cases and actual transport-shape capture. The first run exposed a search scope issue that was fixed and moved out of the holdout into the regression split. The final 74 holdout cases completed 72 tasks, with zero observed policy violations. The two outstanding cases concern a typo and currency-token scope sensitivity. [Security](AI_SECURITY.md) [Evaluation](AI_EVALUATION.md)
+
+Both disposable PostgreSQL versions passed 213 tests with zero skips and 92.20% backend line coverage. All seven Chrome scenarios passed. Ten migrations and both package lockfiles are byte-identical to the base. Live provider approval, independent phase acceptance and the existing CodeQL release blocker remain open. P4 is documented for later approval. [Release readiness](RELEASE_READINESS.md)
+
+## Independent P3 acceptance
+
+P3.4 passed independent local security and financial review. The review reproduced a multi-currency and reporting-period scope defect, fixed it, and verified exact owner-scoped evidence through the actual provider-shaped transport. The legacy route passed both API prefixes and session replacement checks. P3.5 passed independent local evaluation integrity review. The two submitted language/scope misses are regression cases, and the unchanged dataset achieved 116/116 overall with 72/72 retained holdout and 3/3 regressions. All 14 independent challenge scenarios passed. Live inference remains unverified. The accepted local changes await explicit publication approval. [Review evidence](AI_EVALUATION.md#independent-p34p35-acceptance) [Release gate](RELEASE_READINESS.md)

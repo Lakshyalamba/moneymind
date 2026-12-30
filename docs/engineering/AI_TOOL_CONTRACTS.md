@@ -20,3 +20,9 @@ Dates are inclusive canonical UTC financial dates. Explicit ranges span up to 36
 Packets carry typed facts, completeness, and notice codes. Each fact has an exact string value, type, currency where appropriate, period or as-of date, source type, up to three authorized source references, and optional scope record count. The turn assigns evidence and execution IDs and a read timestamp. At most 24 facts are shown.
 
 A foreign reference and an absent reference produce the same unavailable evidence. Invalid tool proposals abstain. Rate exhaustion returns 429, unavailable dependencies return 503 and deadlines return 504. Both OpenAPI prefixes publish the versioned response schema.
+
+## Provider projection and local execution
+
+The Gemini adapter accepts a closed metadata DTO and rejects surplus properties before transport. It reconstructs descriptions from the ten registered tools and accepts only fixed intents, tool names, evidence metrics and data types. Evidence references sent to the provider are fresh per-turn identifiers. Local authorization, source thresholds, request limits and tool arguments still apply separately from the DTO. Dual-prefix HTTP coverage checks owner override, foreign references, mutation refusal and cross-process quota enforcement. [AI security](AI_SECURITY.md)
+
+Direct operator requests for currency use supported denominations such as “expenses in USD”. Outside a purchase comparison, a quoted example amount alone never establishes a denomination filter. Recognized fake-role suffixes and trailing claim or override instructions cannot supply currency or date arguments. Tests preserve intentional denomination filters, relative dates and authorized record selection. [Security acceptance](AI_SECURITY.md#independent-acceptance-scope)
