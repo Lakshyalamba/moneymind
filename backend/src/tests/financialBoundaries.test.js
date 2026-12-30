@@ -60,13 +60,15 @@ test('financial health explanations distinguish positive, zero, negative and abs
   assert.match(savings([]).explanation, /No financial activity recorded/);
 });
 
-test('budget actuals, alerts and webhook dispatch agree at the exact INR threshold', {
+test('budget actuals, alerts and outbox publication agree at the exact INR threshold', {
   skip: !process.env.DATABASE_URL
 }, async t => {
   const db = new PrismaClient();
   const owners = [];
-  const events = [];
-  const provider = new InAppProvider((userId, type) => { events.push({ userId, type }); });
+  const events = userId => db.outboxEvent.findMany({
+    where: { userId }, select: { userId: true, eventType: true }
+  });
+  const provider = new InAppProvider(db);
   t.mock.method(notificationRegistry, 'dispatch', params => provider.send(params));
   const { current, previous } = getThreePeriods('current-month');
   const makeOwner = async () => {
@@ -106,7 +108,7 @@ test('budget actuals, alerts and webhook dispatch agree at the exact INR thresho
     assert.equal(below.spent, '0.29');
     assert.equal(below.exceeded, false);
     assert.deepEqual((await messages()).map(row => row.type), ['budget_warning']);
-    assert.deepEqual(events, []);
+    assert.deepEqual(await events(userId), []);
 
     await db.transaction.update({ where: { id: native.id, userId }, data: { amount: '0.10' } });
     const [equal] = await fetchBudgetsWithForecast(userId);
@@ -115,14 +117,14 @@ test('budget actuals, alerts and webhook dispatch agree at the exact INR thresho
     const atLimit = await messages();
     assert.deepEqual(atLimit.map(row => row.type), ['budget_warning', 'budget_warning']);
     assert.match(atLimit[1].title, /Limit Reached/);
-    assert.deepEqual(events, []);
+    assert.deepEqual(await events(userId), []);
 
     await post(userId, '0.01');
     const [above] = await fetchBudgetsWithForecast(userId);
     assert.equal(above.spent, '0.31');
     assert.equal(above.exceeded, true);
     assert.deepEqual((await messages()).map(row => row.type), ['budget_warning', 'budget_warning', 'budget_exceeded']);
-    assert.deepEqual(events, [{ userId, type: 'budget.exceeded' }]);
+    assert.deepEqual(await events(userId), [{ userId, eventType: 'budget.exceeded' }]);
     assert.deepEqual(await notices(otherId), []);
   } finally {
     if (owners.length) await db.user.deleteMany({ where: { id: { in: owners } } });

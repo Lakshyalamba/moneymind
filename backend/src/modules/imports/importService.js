@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { totalsByCurrency } from '../../shared/finance/money.js';
-import { dispatchEvent } from '../webhooks/webhookService.js';
 import { executeLedgerRequest, ledgerDb, lockAccounts, recordTransaction, writeLedger } from '../ledger/postingService.js';
 import { identifier, key, object, pageOf, pagination, text } from '../ledger/ledgerContract.js';
 import { transactionData } from '../transactions/transactionContract.js';
@@ -256,12 +255,12 @@ function requireUniqueReferences(rows) {
   }
 }
 
-export async function confirmImport(userId, value, input, requestKey, db = ledgerDb, dispatch = dispatchEvent) {
+export async function confirmImport(userId, value, input, requestKey, db = ledgerDb) {
   const id = identifier(value);
   object(input, ['revision', 'digest']);
   const required = binding(input);
   const idempotencyKey = key(requestKey);
-  const confirmed = await writeLedger(db, tx => executeLedgerRequest(tx, userId, operation, idempotencyKey,
+  return writeLedger(db, tx => executeLedgerRequest(tx, userId, operation, idempotencyKey,
     [id, required.revision, required.digest], async () => {
       const batch = await lockBatch(tx, userId, id);
       open(batch);
@@ -305,16 +304,6 @@ export async function confirmImport(userId, value, input, requestKey, db = ledge
       if (!finalized) throw failure('The import batch is expired', 'IMPORT_EXPIRED');
       return result;
     }), { timeout: 20000 });
-  if (!confirmed.replayed) {
-    void dispatchPostings(userId, confirmed.result.postings, dispatch);
-  }
-  return confirmed;
-}
-
-async function dispatchPostings(userId, postings, dispatch) {
-  for (const { transactionId } of postings) {
-    await dispatch(userId, 'transaction.created', { id: transactionId });
-  }
 }
 
 export async function importReceipt(userId, id, db = ledgerDb) {

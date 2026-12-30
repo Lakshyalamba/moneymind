@@ -1,15 +1,13 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { validateDestination, WebhookError } from './destination.js';
-import { deliverWebhook } from './webhookTransport.js';
-import { decryptSigningSecret, encryptSigningSecret, newSigningSecret, webhookEncryptionKey } from './webhookSecrets.js';
+import { encryptSigningSecret, newSigningSecret, webhookEncryptionKey } from './webhookSecrets.js';
+
+import { transactionEvents, alertEvents } from '../processing/outbox.js';
 
 const prisma = new PrismaClient();
-const transactionEvents = ['transaction.created', 'transaction.updated', 'transaction.deleted'];
-const alertEvents = ['budget.exceeded', 'goal.completed', 'subscription.upcoming'];
 const supportedEvents = new Set([...transactionEvents, ...alertEvents, '*']);
 const capacity = 4;
-const fanout = 20;
 
 const subscriptionFields = {
   id: true, userId: true, url: true, events: true, isActive: true, encryptedSecret: true,
@@ -39,25 +37,7 @@ export function signPayload(body, secret, timestamp) {
   return createHmac('sha256', secret).update(String(timestamp)).update('.').update(body).digest('hex');
 }
 
-function eventBody(eventId, eventType, data) {
-  let minimized;
-  if (transactionEvents.includes(eventType) && Number.isInteger(data?.id) && data.id > 0) {
-    minimized = { transactionId: data.id };
-  } else if (alertEvents.includes(eventType)) {
-    minimized = {};
-  } else {
-    throw new WebhookError('event-invalid');
-  }
-
-  return JSON.stringify({
-    eventId, timestamp: new Date().toISOString(), eventType, payloadVersion: '2.0', data: minimized
-  });
-}
-
-export function createWebhookService({
-  database = prisma, resolve, transport = deliverWebhook, logger = console
-} = {}) {
-  let activeEvents = 0;
+export function createWebhookService({ database = prisma, resolve } = {}) {
   let activeValidation = 0;
 
   async function checkedUrl(url) {
@@ -67,47 +47,6 @@ export function createWebhookService({
       return (await validateDestination(url, { resolve })).url.href;
     } finally {
       activeValidation--;
-    }
-  }
-
-  async function dispatchEvent(userId, eventType, data) {
-    const eventId = randomUUID();
-    if (activeEvents >= capacity) {
-      logger.warn('webhook_delivery', { eventId, outcome: 'capacity' });
-      return;
-    }
-
-    activeEvents++;
-    try {
-      const body = eventBody(eventId, eventType, data);
-      const where = { userId, isActive: true, encryptedSecret: { not: null }, events: { hasSome: [eventType, '*'] } };
-      const recipients = await database.webhookSubscription.findMany({
-        where, select: { id: true }, orderBy: { id: 'asc' }, take: fanout + 1
-      });
-      if (recipients.length > fanout) logger.warn('webhook_delivery', { eventId, outcome: 'fanout_limit' });
-      for (const { id } of recipients.slice(0, fanout)) {
-        try {
-          const current = await database.webhookSubscription.findFirst({ where: { ...where, id },
-            select: { id: true, userId: true, url: true, encryptedSecret: true } });
-          if (!current) continue;
-          const secret = decryptSigningSecret(current.encryptedSecret, current);
-          const timestamp = Math.floor(Date.now() / 1000);
-          await transport(current.url, body, {
-            'X-MoneyMind-Event-Id': eventId,
-            'X-MoneyMind-Timestamp': String(timestamp),
-            'X-MoneyMind-Signature-Version': '2',
-            'X-MoneyMind-Signature': signPayload(body, secret, timestamp),
-            'X-MoneyMind-Attempt': '1'
-          }, { resolve });
-          logger.info('webhook_delivery', { eventId, outcome: 'delivered' });
-        } catch (error) {
-          logger.warn('webhook_delivery', { eventId, outcome: error instanceof WebhookError ? error.code : 'failure' });
-        }
-      }
-    } catch {
-      logger.warn('webhook_delivery', { eventId, outcome: 'dispatch-failure' });
-    } finally {
-      activeEvents--;
     }
   }
 
@@ -178,8 +117,8 @@ export function createWebhookService({
     return result.count === 0 ? null : { id: targetId };
   }
 
-  return { listSubscriptions, createSubscription, updateSubscription, deleteSubscription, rotateSubscription, dispatchEvent };
+  return { listSubscriptions, createSubscription, updateSubscription, deleteSubscription, rotateSubscription };
 }
 
 export const { listSubscriptions, createSubscription, updateSubscription, deleteSubscription,
-  rotateSubscription, dispatchEvent } = createWebhookService();
+  rotateSubscription } = createWebhookService();

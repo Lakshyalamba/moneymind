@@ -19,7 +19,7 @@ try {
     const preview = await reviewImport(userId, stage.id, {
       revision: stage.revision, digest: stage.digest, changes: [{ rowId: rows.items[0].id, action: 'SELECT' }]
     });
-    const result = await confirmImport(userId, stage.id, { revision: preview.revision, digest: preview.digest }, requestKey, ledgerDb, () => {});
+    const result = await confirmImport(userId, stage.id, { revision: preview.revision, digest: preview.digest }, requestKey, ledgerDb);
     assert.equal(result.replayed, false);
   } else {
     const association = await ledgerDb.importedRecord.findFirstOrThrow({ where: { accountId: account.id, userId } });
@@ -31,7 +31,7 @@ try {
     assert.equal(preview.extraction.reconciliation.calculated, '3.29');
     assert.equal(rows.items[0].decision.action, 'SELECT');
     const receipt = await importReceipt(userId, preview.id);
-    const result = await confirmImport(userId, preview.id, { revision: preview.revision, digest: preview.digest }, requestKey, ledgerDb, () => {});
+    const result = await confirmImport(userId, preview.id, { revision: preview.revision, digest: preview.digest }, requestKey, ledgerDb);
     assert.equal(result.replayed, true);
     assert.deepEqual(result.result, receipt);
   }

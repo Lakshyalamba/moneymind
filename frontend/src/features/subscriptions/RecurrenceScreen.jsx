@@ -6,6 +6,10 @@ import './recurrence.css';
 
 const frequencies = { DAILY: 'Daily', WEEKLY: 'Weekly', MONTHLY: 'Monthly', YEARLY: 'Yearly' };
 const exact = (currency, amount) => `${currency} ${amount}`;
+const jobText = {
+  PENDING: 'Pending', RUNNING: 'Processing', RETRY: 'Waiting to retry', SUCCEEDED: 'Completed',
+  CANCELLED: 'Cancelled', DEAD: 'Failed'
+};
 const statusText = { ACTIVE: 'Active', PAUSED: 'Paused', ENDED: 'Ended' };
 
 function tomorrow() {
@@ -115,6 +119,8 @@ function ScheduleDetails({ schedule, accounts, revision, changed }) {
   const [page, setPage] = useState(1);
   const action = useLedgerAction();
   const history = useLedgerRead('/api/recurring/' + schedule.id + '/occurrences?page=' + page, revision);
+  const jobs = useLedgerRead('/api/processing/jobs?scheduleId=' + schedule.id, revision);
+  const latestJob = jobs.data?.items[0];
   const prefix = '/api/recurring/' + schedule.id;
   const account = accounts.find(row => row.id === schedule.accountId);
   const send = (path, payload, message) => void action.submit(path, payload, result => changed(message(result)));
@@ -162,6 +168,13 @@ function ScheduleDetails({ schedule, accounts, revision, changed }) {
         </RequestForm>
       </details>
     </>}
+    <h3>Background processing</h3>
+    <ReadState result={jobs} name="background activity" />
+    {jobs.data && <p role="status">{latestJob ? jobText[latestJob.state] : 'No background runs yet'}
+      {latestJob?.state === 'SUCCEEDED' && ` · ${latestJob.resultCount} recorded`}
+      {latestJob?.reason === 'account_archived' && ' · Reactivate the linked account or choose a replacement.'}
+    </p>}
+    <button type="button" onClick={() => changed('')}>Refresh schedule and history</button>
     <h3>Occurrence history</h3>
     <ReadState result={history} name="occurrence history" />
     {history.data?.items.length === 0 && <p>No recorded occurrences.</p>}

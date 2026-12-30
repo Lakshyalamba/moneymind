@@ -1,3 +1,4 @@
+import { publishEvent } from '../processing/outbox.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { compare, serializeAmount, subtract } from '../../shared/finance/money.js';
@@ -225,6 +226,7 @@ export async function recordTransaction(tx, userId, account, data) {
       kind: row.kind.toUpperCase(), amount: row.amount, financialDate: row.financialDate, transactionId: row.id
     });
   }
+  await publishEvent(tx, { userId, eventType: 'transaction.created', transactionId: row.id });
   return serializeTransaction(row);
 }
 

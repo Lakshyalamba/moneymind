@@ -21,6 +21,7 @@ FINANCIAL_MIGRATION = BACKEND / "prisma/migrations/4_transaction_financial_core/
 LEDGER_MIGRATION = BACKEND / "prisma/migrations/5_account_ledger/migration.sql"
 RECURRING_MIGRATION = BACKEND / "prisma/migrations/6_recurring_engine/migration.sql"
 IMPORT_MIGRATION = BACKEND / "prisma/migrations/7_atomic_import/migration.sql"
+PROCESSING_MIGRATION = BACKEND / "prisma/migrations/8_durable_processing/migration.sql"
 IMPORT_TABLES = ("ImportBatch", "ImportRow", "ImportRevision", "ImportReceipt", "ImportedRecord")
 PRIOR_DIGESTS = {
     BASELINE: "e9b1b1cd70f13c8435a76e59777f3d639d5a7f1135c7e5d732dd8db2620eb317",
@@ -86,17 +87,18 @@ def test_failure_summary(output):
 
 
 class Rehearsal:
-    def __init__(self, root):
+    def __init__(self, root, accepted_backend=None):
         self.root = root
+        self.accepted_backend = accepted_backend
         self.cluster = root / "data"
         self.socket = root / "socket"
         self.passwords = {
-            role: secrets.token_hex(24) for role in ("cluster_admin", "release_owner", "app_runtime")
+            role: secrets.token_hex(24) for role in ("cluster_admin", "release_owner", "app_runtime", "job_runtime")
         }
 
-    def run(self, command, *, label, extra_env=None, sql=None, expected=0):
+    def run(self, command, *, label, extra_env=None, sql=None, expected=0, cwd=BACKEND):
         result = subprocess.run(
-            command, cwd=BACKEND, env={**ENV, **(extra_env or {})},
+            command, cwd=cwd, env={**ENV, **(extra_env or {})},
             input=sql, capture_output=True, text=True, timeout=120,
         )
         print(f"{label}: exit {result.returncode}", flush=True)
@@ -157,7 +159,7 @@ class Rehearsal:
             SCHEMA, "--exit-code",
         ], expected=expected)
 
-    def history(self, database, *, pre_webhooks=False, pre_financial=False, pre_ledger=False, pre_recurring=False, pre_import=False):
+    def history(self, database, *, pre_webhooks=False, pre_financial=False, pre_ledger=False, pre_recurring=False, pre_import=False, pre_processing=False):
         result = self.sql(database, """
             SELECT migration_name || ':' || checksum
             FROM "_prisma_migrations"
@@ -175,6 +177,8 @@ class Rehearsal:
                         migrations += (RECURRING_MIGRATION,)
                         if not pre_import:
                             migrations += (IMPORT_MIGRATION,)
+                            if not pre_processing:
+                                migrations += (PROCESSING_MIGRATION,)
         expected = [f"{path.parent.name}:{hashlib.sha256(path.read_bytes()).hexdigest()}" for path in migrations]
         require(result.stdout.splitlines() == expected, "Unexpected migration history")
 
@@ -218,6 +222,10 @@ class Rehearsal:
             result = self.sql(database, f'SELECT COALESCE(jsonb_agg(to_jsonb(t) - \'encryptedSecret\' ORDER BY id), \'[]\') FROM "{table}" t;',
                               label=f"snapshot {table}")
             records[table] = json.loads(result.stdout, parse_float=str)
+            if table == "WebhookSubscription":
+                for row in records[table]:
+                    row.pop("deliveryChangedAt", None)
+                    row.pop("deliveryRevision", None)
             if table == "Transaction" and original_transactions:
                 for row in records[table]:
                     for field in ("currency", "kind", "financialDate", "legacy"):
@@ -258,7 +266,7 @@ class Rehearsal:
         require(len(rows.stdout.splitlines()) == 8, "Import constraints or triggers are missing")
         return rows.stdout
 
-    def grant_runtime(self, database, *, pre_recurring=False, pre_import=False):
+    def grant_runtime(self, database, *, pre_recurring=False, pre_import=False, pre_processing=False):
         tables = ", ".join(f'"{table}"' for table in MODELS)
         writable = ", ".join(f'"{table}"' for table in MODELS if table != "RecurringTransaction")
         deletable = ", ".join(f'"{table}"' for table in MODELS if table not in ("User", "CategoryRule", "RecurringTransaction"))
@@ -289,6 +297,45 @@ class Rehearsal:
                 GRANT SELECT, INSERT ON "ImportRow", "ImportRevision", "ImportReceipt", "ImportedRecord" TO app_runtime;
             ''', label="grant staged import lifecycle without mutable audit records")
 
+        if not pre_recurring and not pre_import and not pre_processing:
+            self.sql(database, '''
+                GRANT SELECT, INSERT ON "OutboxEvent", "DurableJob" TO app_runtime;
+            ''', label="grant API event publication and status reads")
+
+    def grant_worker(self, database):
+        self.sql(database, '''
+            GRANT USAGE ON SCHEMA public TO job_runtime;
+            GRANT SELECT, INSERT ON "OutboxEvent", "DurableJob" TO job_runtime;
+            GRANT UPDATE (state, "leaseOwner", "leaseUntil", attempts, generation, "updatedAt",
+                "finishedAt", "failureCode", "availableAt", "resultCount") ON "DurableJob" TO job_runtime;
+            GRANT SELECT (id, "userId", url, events, "isActive", "encryptedSecret",
+                "deliveryRevision", "deliveryChangedAt") ON "WebhookSubscription" TO job_runtime;
+            GRANT SELECT ON "FinancialAccount" TO job_runtime;
+            GRANT UPDATE ("updatedAt") ON "FinancialAccount" TO job_runtime;
+            GRANT SELECT, UPDATE ON "RecurringSchedule" TO job_runtime;
+            GRANT SELECT, INSERT, UPDATE ON "RecurringOccurrence", "LedgerRequest" TO job_runtime;
+            GRANT SELECT, INSERT ON "Transaction", "LedgerEvent" TO job_runtime;
+            GRANT UPDATE ("updatedAt") ON "Transaction" TO job_runtime;
+            GRANT USAGE ON "Transaction_id_seq" TO job_runtime;
+            GRANT SELECT, DELETE ON "ImportBatch" TO job_runtime;
+            GRANT UPDATE ("state") ON "ImportBatch" TO job_runtime;
+        ''', label="grant restricted worker claims, recurrence and staging cleanup")
+
+    def processing_catalog(self, database):
+        result = self.sql(database, '''
+            SELECT json_build_object(
+              'constraints', (SELECT json_agg(pg_get_constraintdef(oid) ORDER BY conname)
+                FROM pg_constraint WHERE conrelid IN ('"DurableJob"'::regclass, '"OutboxEvent"'::regclass)),
+              'indexes', (SELECT json_agg(indexdef ORDER BY indexname) FROM pg_indexes
+                WHERE tablename IN ('DurableJob', 'OutboxEvent') OR indexname = 'durable_schedule_discovery'),
+              'trigger', (SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'webhook_delivery_revision'),
+              'function', pg_get_functiondef('advance_webhook_delivery_revision()'::regprocedure));
+        ''', label="inspect durable processing constraints, indexes and revision trigger")
+        catalog = json.loads(result.stdout)
+        require(len(catalog["constraints"]) >= 8 and len(catalog["indexes"]) >= 10 and
+                "BEFORE UPDATE" in catalog["trigger"], "Durable processing SQL invariants are missing")
+        return catalog
+
     def rehearse(self, *, coverage):
         for migration, digest in PRIOR_DIGESTS.items():
             require(hashlib.sha256(migration.read_bytes()).hexdigest() == digest,
@@ -297,12 +344,13 @@ class Rehearsal:
         self.sql("postgres", f'''
             CREATE ROLE release_owner LOGIN PASSWORD '{self.passwords["release_owner"]}';
             CREATE ROLE app_runtime LOGIN PASSWORD '{self.passwords["app_runtime"]}';
+            CREATE ROLE job_runtime LOGIN PASSWORD '{self.passwords["job_runtime"]}';
         ''', role="cluster_admin", label="create scoped release and runtime roles")
-        for database in ("fresh", "existing", "restored", "integration", "drift"):
+        for database in ("fresh", "existing", "restored", "integration", "processing", "drift"):
             self.sql("postgres", f'''
                 CREATE DATABASE {database} OWNER release_owner;
                 REVOKE CONNECT, TEMPORARY ON DATABASE {database} FROM PUBLIC;
-                GRANT CONNECT ON DATABASE {database} TO app_runtime;
+                GRANT CONNECT ON DATABASE {database} TO app_runtime, job_runtime;
             ''', role="cluster_admin", label=f"provision disposable database {database}")
 
         deploy = ["migrate", "deploy", "--schema", SCHEMA]
@@ -321,6 +369,7 @@ class Rehearsal:
         ledger_catalog = self.ledger_catalog("fresh")
         recurrence_catalog = self.recurrence_catalog("fresh")
         import_catalog = self.import_catalog("fresh")
+        processing_catalog = self.processing_catalog("fresh")
         self.grant_runtime("fresh")
         self.run(["node", "--input-type=module", "-e", """
             import assert from 'node:assert/strict';
@@ -392,7 +441,7 @@ class Rehearsal:
         for enum in ("TransactionCurrency", "TransactionKind"):
             p0_schema = re.sub(rf"enum {enum} \{{[^}}]*\}}\s*", "", p0_schema)
         p0_schema = "\n".join(line for line in p0_schema.splitlines() if not (
-            re.match(r"^  (currency|kind|financialDate|legacy|financialAccounts|ledgerRequests|accountPosting|recurringSchedules|recurringOccurrence|adoptedSchedule|importBatches|importedRecord)\s", line) or
+            re.match(r"^  (currency|kind|financialDate|legacy|financialAccounts|ledgerRequests|accountPosting|recurringSchedules|recurringOccurrence|adoptedSchedule|importBatches|importedRecord|outboxEvents|durableJobs|deliveryChangedAt|deliveryRevision)\s", line) or
             line.strip() in ("@@index([userId, financialDate])", "@@unique([id, userId])")
         ))
         p0_path = self.root / "p0.prisma"
@@ -449,8 +498,9 @@ class Rehearsal:
         print("Adoption snapshots before and after match:", json.dumps(after, sort_keys=True), flush=True)
         self.grant_runtime("existing", pre_import=True)
         recurring_probe = ["node", "src/tests/fixtures/recurrenceRecovery.mjs"]
-        self.run(recurring_probe, label="post accepted P1.3 recurrence before import upgrade",
-                 extra_env={"DATABASE_URL": self.url("existing", "app_runtime")})
+        if self.accepted_backend:
+            self.run(recurring_probe, label="post accepted P1.3 recurrence before import upgrade",
+                     cwd=self.accepted_backend, extra_env={"DATABASE_URL": self.url("existing", "app_runtime")})
         p13_query = '''
             SELECT (SELECT jsonb_agg(t ORDER BY id) FROM "FinancialAccount" t),
                    (SELECT jsonb_agg(t ORDER BY id) FROM "LedgerEvent" t),
@@ -461,12 +511,30 @@ class Rehearsal:
         p13_evidence = self.sql("existing", p13_query).stdout
         p13_snapshot = self.snapshot("existing")
         self.prisma("existing", status, expected=1)
-        self.prisma("existing", deploy)
+        self.sql("existing", IMPORT_MIGRATION.read_text(), label="apply original import migration")
+        self.prisma("existing", ["migrate", "resolve", "--applied", IMPORT_MIGRATION.parent.name, "--schema", SCHEMA])
         require(self.snapshot("existing") == p13_snapshot and self.sql("existing", p13_query).stdout == p13_evidence,
                 "P1.4 migration changed P1.3 history")
         require(self.sql("existing", 'SELECT count(*) FROM "ImportBatch";').stdout.strip() == "0",
                 "Import migration created unexpected financial staging")
+        self.grant_runtime("existing", pre_processing=True)
+        import_probe = ["node", "src/tests/fixtures/importRecovery.mjs"]
+        if self.accepted_backend:
+            self.run([*import_probe, "backup"], label="confirm P1.5 extracted evidence before P2.1",
+                     cwd=self.accepted_backend, extra_env={"DATABASE_URL": self.url("existing", "app_runtime")})
+        checkpoint_15 = self.snapshot("existing")
+        def inventory(table):
+            return f'SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM "{table}" t;'
+        before_processing = {table: self.sql("existing", inventory(table)).stdout for table in IMPORT_TABLES}
+        self.history("existing", pre_processing=True)
+        self.prisma("existing", deploy)
+        require(self.snapshot("existing") == checkpoint_15, "P2.1 migration changed accepted P1.5 records")
+        for table, original in before_processing.items():
+            require(self.sql("existing", inventory(table)).stdout == original, f"P2.1 migration changed {table}")
+        require(self.sql("existing", 'SELECT (SELECT count(*) FROM "OutboxEvent"), (SELECT count(*) FROM "DurableJob");').stdout.strip()
+                == "0|0", "P2.1 migration unexpectedly enqueued historical activity")
         require(self.import_catalog("existing") == import_catalog, "Fresh and upgraded import catalogs differ")
+        require(self.processing_catalog("existing") == processing_catalog, "Fresh and upgraded processing catalogs differ")
         self.history("existing")
         self.prisma("existing", status)
         self.compare("existing")
@@ -528,8 +596,8 @@ class Rehearsal:
                  extra_env={"DATABASE_URL": self.url("existing", "app_runtime"),
                             "WEBHOOK_ENCRYPTION_KEY": webhook_key})
         original_after_rotation = self.snapshot("existing")
-        require(original_after_rotation["per_user"] == p13_snapshot["per_user"] and
-                original_after_rotation["counts"] == p13_snapshot["counts"], "Webhook rotation changed business totals or row counts")
+        require(original_after_rotation["per_user"] == checkpoint_15["per_user"] and
+                original_after_rotation["counts"] == checkpoint_15["counts"], "Webhook rotation changed business totals or row counts")
         self.sql("existing", """
             INSERT INTO "User" (name, email, "updatedAt") VALUES ('Financial fixture', 'financial@fixture.invalid', now());
             INSERT INTO "Transaction" (amount, type, category, date, "updatedAt", "userId", currency, kind, "financialDate")
@@ -545,8 +613,15 @@ class Rehearsal:
         self.run(recurring_probe, label="post an idempotent recurrence before backup",
                  extra_env={"DATABASE_URL": self.url("existing", "app_runtime")})
         import_probe = ["node", "src/tests/fixtures/importRecovery.mjs"]
-        self.run([*import_probe, "backup"], label="stage, review and confirm an import before backup",
+        self.run([*import_probe, "restore" if self.accepted_backend else "backup"],
+                 label="verify P1.5 extraction and confirmation before backup",
                  extra_env={"DATABASE_URL": self.url("existing", "app_runtime")})
+        durable_probe = ["node", "src/tests/fixtures/durableRecovery.mjs"]
+        self.grant_worker("existing")
+        self.run([*durable_probe, "backup"], label="create completed, leased and retrying jobs before backup",
+                 extra_env={"DATABASE_URL": self.url("existing", "app_runtime"),
+                            "MONEYMIND_TEST_WORKER_URL": self.url("existing", "job_runtime"),
+                            "WEBHOOK_ENCRYPTION_KEY": webhook_key})
         backup_snapshot = self.snapshot("existing")
         archive = self.root / "synthetic.dump"
         started = time.monotonic()
@@ -571,12 +646,13 @@ class Rehearsal:
             restored = self.sql("restored", query, label=f"read restored {table}").stdout
             original = self.sql("existing", query, label=f"read backed up {table}").stdout
             require(restored == original and restored.strip(), f"Restore changed {table}")
-        for table in IMPORT_TABLES:
+        for table in (*IMPORT_TABLES, "OutboxEvent", "DurableJob"):
             query = f'SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM "{table}" t;'
             original = self.sql("existing", query, label=f"read backed up {table}").stdout
             require(original.strip() and self.sql("restored", query, label=f"read restored {table}").stdout == original,
                     f"Restore changed {table}")
         self.compare("restored")
+        require(self.processing_catalog("restored") == processing_catalog, "Restore changed queue SQL invariants")
         require(self.import_catalog("restored") == import_catalog, "Restore changed import SQL invariants")
         require(self.ledger_catalog("restored") == ledger_catalog, "Restore changed ledger SQL invariants")
         require(self.recurrence_catalog("restored") == recurrence_catalog, "Restore changed recurrence SQL invariants")
@@ -590,7 +666,12 @@ class Rehearsal:
                  extra_env={"DATABASE_URL": self.url("restored", "app_runtime")})
         self.run([*import_probe, "restore"], label="replay import after restore without additional financial postings",
                  extra_env={"DATABASE_URL": self.url("restored", "app_runtime")})
-        encrypted_query = """SELECT "encryptedSecret" FROM "WebhookSubscription" WHERE "userId"=1;"""
+        self.grant_worker("restored")
+        self.run([*durable_probe, "restore"], label="replay unfinished recurrence after restore with egress disabled",
+                 extra_env={"DATABASE_URL": self.url("restored", "app_runtime"),
+                            "MONEYMIND_TEST_WORKER_URL": self.url("restored", "job_runtime"),
+                            "WEBHOOK_ENCRYPTION_KEY": webhook_key})
+        encrypted_query = """SELECT "encryptedSecret" FROM "WebhookSubscription" WHERE "userId"=1 ORDER BY id;"""
         encrypted = self.sql("existing", encrypted_query, label="read backed-up ciphertext").stdout
         require(encrypted.strip() and self.sql("restored", encrypted_query, label="read restored ciphertext").stdout == encrypted,
                 "Restore changed webhook ciphertext")
@@ -613,11 +694,16 @@ class Rehearsal:
 
         self.prisma("integration", deploy)
         self.grant_runtime("integration")
+        self.prisma("processing", deploy)
+        self.grant_runtime("processing")
+        self.grant_worker("processing")
         self.sql("integration", 'GRANT DELETE ON "User" TO app_runtime; GRANT INSERT, DELETE ON "RecurringTransaction" TO app_runtime;',
                  label="grant user cleanup only in disposable integration database")
         task = "test:coverage" if coverage else "test"
         results = self.run(["npm", "run", task], label=f"npm run {task} (disposable integration database)",
                            extra_env={"MONEYMIND_TEST_DATABASE_URL": self.url("integration", "app_runtime"),
+                                      "MONEYMIND_TEST_WORKER_URL": self.url("processing", "job_runtime"),
+                                      "MONEYMIND_TEST_PROCESSING_DATABASE_URL": self.url("processing", "app_runtime"),
                                       "MONEYMIND_STATEMENT_PYTHON": os.environ.get("MONEYMIND_STATEMENT_PYTHON", "")})
         output = results.stdout
         for password in self.passwords.values():
@@ -632,10 +718,12 @@ def main():
     parser.add_argument("--disposable", action="store_true", required=True,
                         help="authorize a new synthetic cluster with no existing target")
     parser.add_argument("--coverage", action="store_true", help="instrument application source during the test suite")
+    parser.add_argument("--accepted-backend", type=Path,
+                        help="optional built P1.5 backend checkout for populated pre-upgrade evidence")
     args = parser.parse_args()
     # A short path keeps the Unix socket inside PostgreSQL's platform-specific length limit.
     with tempfile.TemporaryDirectory(prefix="mm-p01b-", dir="/tmp") as directory:
-        rehearsal = Rehearsal(Path(directory))
+        rehearsal = Rehearsal(Path(directory), args.accepted_backend)
         try:
             rehearsal.boot()
             rehearsal.rehearse(coverage=args.coverage)

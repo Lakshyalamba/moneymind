@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { renderPdf } from './statements/dataset.mjs';
 
 const scenario = process.argv[2];
-assert.ok(['google', 'transitions', 'oauth', 'accounts', 'recurrence', 'imports'].includes(scenario));
+assert.ok(['google', 'transitions', 'oauth', 'accounts', 'recurrence', 'recurrence-error', 'recurrence-states', 'imports'].includes(scenario));
 const scratch = await mkdtemp('/tmp/mm-browser-');
 const apiSocket = join(scratch, 'api.sock');
 const fixtureFile = join(scratch, 'google.json');
@@ -1059,67 +1059,111 @@ try {
       await withButton(a, 'Pause schedule');
     };
     await setup('/recurring', 'Add recurring schedule', 'Create schedule', 'Monthly fixture', '1.25');
-    await click(a, 'Pause schedule');
-    await withButton(a, 'Resume schedule');
-    await click(a, 'Resume schedule');
-    await withButton(a, 'Record due occurrences');
-    discardRecurrenceResponse = true;
-    await a.evaluate(`(() => {
-      const button = [...document.querySelectorAll('button')].find(row => row.textContent === 'Record due occurrences');
-      button.click();
-      button.click();
-    })()`);
-    await eventually(() => a.evaluate(`!!document.querySelector('[aria-label="Schedule details"] [role=alert]')`),
-      'Lost response did not leave an actionable error');
-    assert.equal(recurrenceRequests, 1);
-    await withButton(a, 'Record due occurrences');
-    await click(a, 'Record due occurrences');
-    await eventually(() => a.evaluate("document.body.innerText.includes('Recorded 1 occurrence.') && document.body.innerText.includes('INR 1.25')"),
-      'Recorded occurrence did not appear');
-    assert.equal(recurrenceRequests, 2);
-    assert.ok(recurrenceKeys[0]);
-    assert.equal(recurrenceKeys[0], recurrenceKeys[1]);
-    await a.evaluate("document.querySelector('.recurrence-page > details').open = false");
-    await open(a, 'Edit future schedule');
-    await set(a, 'amount', '2.50');
-    await click(a, 'Save schedule');
-    await eventually(() => a.evaluate(`document.body.innerText.includes('Future schedule updated.') &&
-      document.querySelector('[aria-label="Schedule details"]')?.innerText.includes('INR 2.50')`), 'Edited amount did not render');
-    await eventually(() => a.evaluate(`document.querySelector('[aria-label="Schedule details"] .ledger-list')?.innerText.includes('INR 1.25')`),
-      'Future edit altered the originally posted amount');
-    await open(a, 'End schedule');
-    await set(a, 'reason', 'Controlled cancellation');
-    await click(a, 'End schedule');
-    await eventually(() => a.evaluate("document.body.innerText.includes('Ended: Controlled cancellation')"), 'Ended state did not render');
-    console.log('PASS recurring duplicate-click suppression, manual idempotent retry, future edit and ending preserve posted history');
-    await setup('/subscriptions', 'Add subscription', 'Create schedule', 'Fixture subscription', '9.99');
-    await withButton(a, 'Record due occurrences');
-    await click(a, 'Record due occurrences');
-    await eventually(() => a.evaluate("document.body.innerText.includes('Recorded month-to-date INR 9.99') && document.body.innerText.includes('Monthly equivalent estimate INR 9.99')"),
-      'Actual and expected subscription amounts did not render separately');
-    console.log('PASS recurring creation, pause/resume, posting, occurrence history and currency-separated subscription figures');
+    if (scenario === 'recurrence-states') {
+      const jobStates = [
+        ['PENDING', 'Pending'], ['RUNNING', 'Processing'], ['RETRY', 'Waiting to retry'],
+        ['SUCCEEDED', 'Completed · 1 recorded'], ['DEAD', 'Failed']
+      ];
+      for (const [index, [state, label]] of jobStates.entries()) {
+        execFileSync(process.execPath, ['--input-type=module', '-e', `
+          import { randomUUID } from 'node:crypto';
+          import { PrismaClient } from '@prisma/client';
+          const db = new PrismaClient();
+          try {
+            const [state, index] = process.argv.slice(1);
+            const schedule = await db.recurringSchedule.findFirstOrThrow({ where: { name: 'Monthly fixture' } });
+            const stamp = new Date(Date.now() + Number(index) * 1000);
+            const attempts = state === 'PENDING' ? 0 : 1;
+            await db.durableJob.create({ data: {
+              userId: schedule.userId, kind: 'RECURRENCE', state, dedupeKey: 'browser-job:' + randomUUID(),
+              payload: { scheduleId: schedule.id, version: schedule.version, due: schedule.nextDue.toISOString().slice(0, 10) },
+              attempts, generation: attempts, createdAt: stamp,
+              ...(state === 'RUNNING' && { leaseOwner: randomUUID(), leaseUntil: new Date(Date.now() + 45_000) }),
+              ...(['SUCCEEDED', 'DEAD'].includes(state) && { finishedAt: stamp }),
+              ...(state === 'SUCCEEDED' && { resultCount: 1 })
+            } });
+          } finally { await db.$disconnect(); }
+        `, state, String(index)], { stdio: 'pipe',
+          env: { PATH: process.env.PATH, DATABASE_URL: process.env.E2E_DATABASE_URL } });
+        await withButton(a, 'Refresh schedule and history');
+        await click(a, 'Refresh schedule and history');
+        await eventually(() => a.evaluate(`[...document.querySelectorAll('[aria-label="Schedule details"] [role=status]')]
+          .some(row => row.textContent.trim() === ${JSON.stringify(label)})`), 'Background state did not render: ' + state);
+      }
+      console.log('PASS recurring status refresh rendered pending, running, retry, completed and failed states');
+    } else {
+      await click(a, 'Pause schedule');
+      await withButton(a, 'Resume schedule');
+      await click(a, 'Resume schedule');
+      await withButton(a, 'Record due occurrences');
+      discardRecurrenceResponse = true;
+      await a.evaluate(`(() => {
+        const button = [...document.querySelectorAll('button')].find(row => row.textContent === 'Record due occurrences');
+        button.click();
+        button.click();
+      })()`);
+      await eventually(() => a.evaluate(`!!document.querySelector('[aria-label="Schedule details"] [role=alert]')`),
+        'Lost response did not leave an actionable error');
+      assert.equal(recurrenceRequests, 1);
+      await withButton(a, 'Record due occurrences');
+      await click(a, 'Record due occurrences');
+      await eventually(() => a.evaluate("document.body.innerText.includes('Recorded 1 occurrence.') && document.body.innerText.includes('INR 1.25')"),
+        'Recorded occurrence did not appear');
+      assert.equal(recurrenceRequests, 2);
+      assert.ok(recurrenceKeys[0]);
+      assert.equal(recurrenceKeys[0], recurrenceKeys[1]);
+      await a.evaluate("document.querySelector('.recurrence-page > details').open = false");
+      await open(a, 'Edit future schedule');
+      await set(a, 'amount', '2.50');
+      await click(a, 'Save schedule');
+      await eventually(() => a.evaluate(`document.body.innerText.includes('Future schedule updated.') &&
+        document.querySelector('[aria-label="Schedule details"]')?.innerText.includes('INR 2.50')`), 'Edited amount did not render');
+      await eventually(() => a.evaluate(`document.querySelector('[aria-label="Schedule details"] .ledger-list')?.innerText.includes('INR 1.25')`),
+        'Future edit altered the originally posted amount');
+      await open(a, 'End schedule');
+      await set(a, 'reason', 'Controlled cancellation');
+      await click(a, 'End schedule');
+      await eventually(() => a.evaluate("document.body.innerText.includes('Ended: Controlled cancellation')"), 'Ended state did not render');
+      console.log('PASS recurring duplicate-click suppression, manual idempotent retry, future edit and ending preserve posted history');
+      await setup('/subscriptions', 'Add subscription', 'Create schedule', 'Fixture subscription', '9.99');
+      await withButton(a, 'Record due occurrences');
+      await click(a, 'Record due occurrences');
+      await eventually(() => a.evaluate("document.body.innerText.includes('Recorded month-to-date INR 9.99') && document.body.innerText.includes('Monthly equivalent estimate INR 9.99')"),
+        'Actual and expected subscription amounts did not render separately');
+      console.log('PASS recurring creation, pause/resume, posting, occurrence history and currency-separated subscription figures');
 
-    await navigate(b, '/subscriptions');
-    await withButton(b, 'Fixture subscription');
-    await click(b, 'Fixture subscription');
-    await withButton(b, 'Pause schedule');
-    // Start a separate due schedule in tab A, then hold tab B at the authenticated CSRF boundary.
-    await setup('/subscriptions', 'Add subscription', 'Create schedule', 'Pending fixture subscription', '0.10');
-    await navigate(b, '/subscriptions');
-    await withButton(b, 'Pending fixture subscription');
-    await click(b, 'Pending fixture subscription');
-    await withButton(b, 'Record due occurrences');
-    const pending = delayReport('/api/auth/csrf', 'upstream-response');
-    const previousRequests = recurrenceRequests;
-    await click(b, 'Record due occurrences');
-    await eventually(() => pending.upstream === 200, 'Pending recurrence did not reach CSRF acquisition');
-    await navigate(a, '/signup');
-    await form(a, true, { name: 'New recurrence owner', email: 'recurrence-other-' + email, password });
-    pending.release.resolve();
-    await eventually(() => b.evaluate(`document.querySelector('.profile-name')?.textContent === 'New recurrence owner' &&
-      document.body.innerText.includes('No schedules yet.')`), 'Previous recurring data survived owner switch');
-    assert.equal(recurrenceRequests, previousRequests);
-    console.log('PASS cross-tab owner replacement withheld a pending recurrence request and cleared the old schedule');
+      await navigate(b, '/subscriptions');
+      await withButton(b, 'Fixture subscription');
+      await click(b, 'Fixture subscription');
+      await withButton(b, 'Pause schedule');
+      // Start a separate due schedule in tab A, then hold tab B at the authenticated CSRF boundary.
+      await setup('/subscriptions', 'Add subscription', 'Create schedule', 'Pending fixture subscription', '0.10');
+      await navigate(b, '/subscriptions');
+      await withButton(b, 'Pending fixture subscription');
+      await click(b, 'Pending fixture subscription');
+      await withButton(b, 'Record due occurrences');
+      const delayedError = scenario === 'recurrence-error';
+      const background = delayReport('/api/processing/jobs', delayedError ? 'network-error' : 'upstream-response');
+      await click(b, 'Refresh schedule and history');
+      await eventually(() => delayedError ? background.requested : background.upstream === 200,
+        'Pending job status did not reach the controlled proxy');
+      await a.evaluate(`fetch('/api/processing/jobs', { headers: { 'X-MoneyMind-Session-Context': 'invalid' } })
+        .then(response => response.status)`).then(status => assert.equal(status, 409));
+      const pending = delayReport('/api/auth/csrf', 'upstream-response');
+      const previousRequests = recurrenceRequests;
+      await click(b, 'Record due occurrences');
+      await eventually(() => pending.upstream === 200, 'Pending recurrence did not reach CSRF acquisition');
+      await navigate(a, '/signup');
+      await form(a, true, { name: 'New recurrence owner', email: 'recurrence-other-' + email, password });
+      pending.release.resolve();
+      background.release.resolve();
+      await eventually(() => b.evaluate(`document.querySelector('.profile-name')?.textContent === 'New recurrence owner' &&
+        document.body.innerText.includes('No schedules yet.') &&
+        !document.body.innerText.includes('Background processing')`), 'Previous recurring data survived owner switch');
+      console.log('PASS owner replacement discarded delayed processing status ' + (delayedError ? 'error' : 'success'));
+      assert.equal(recurrenceRequests, previousRequests);
+      console.log('PASS cross-tab owner replacement withheld a pending recurrence request and cleared the old schedule');
+    }
   }
   assert.deepEqual([...violations], []);
   console.log('PASS no CSP violations during tested SPA journeys');

@@ -32,6 +32,8 @@ model User {
   ledgerRequests        LedgerRequest[]
   recurringSchedules    RecurringSchedule[]
   importBatches         ImportBatch[]
+  outboxEvents          OutboxEvent[]
+  durableJobs           DurableJob[]
 }
 
 enum TransactionCurrency {
@@ -166,6 +168,9 @@ model WebhookSubscription {
   events    String[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  deliveryRevision Int      @default(1)
+  deliveryChangedAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
 
   @@index([userId])
 }
@@ -453,4 +458,66 @@ model ImportedRecord {
   @@id([batchId, userId, rowId])
   @@unique([transactionId, userId])
   @@unique([userId, accountId, sourceIdentity])
+}
+
+enum DurableJobKind {
+  WEBHOOK_FANOUT
+  WEBHOOK_DELIVERY
+  RECURRENCE
+  IMPORT_CLEANUP
+}
+
+enum DurableJobState {
+  PENDING
+  RUNNING
+  RETRY
+  SUCCEEDED
+  CANCELLED
+  DEAD
+}
+
+model OutboxEvent {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        Int
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dedupeKey     String      @db.VarChar(160)
+  eventType     String      @db.VarChar(30)
+  payloadVersion Int        @default(2)
+  transactionId Int?
+  occurredAt    DateTime    @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  jobs          DurableJob[]
+
+  @@unique([id, userId])
+  @@unique([userId, dedupeKey])
+}
+
+model DurableJob {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         Int?
+  user           User?           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventId        String?         @db.Uuid
+  event          OutboxEvent?    @relation(fields: [eventId, userId], references: [id, userId], onDelete: Cascade)
+  kind           DurableJobKind
+  payloadVersion Int             @default(1)
+  payload        Json
+  dedupeKey      String          @unique @db.VarChar(180)
+  state          DurableJobState @default(PENDING)
+  scheduledAt    DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  availableAt    DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  attempts       Int             @default(0)
+  maxAttempts    Int             @default(5)
+  generation     Int             @default(0)
+  leaseOwner     String?         @db.Uuid
+  leaseUntil     DateTime?       @db.Timestamptz(3)
+  createdAt      DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  updatedAt      DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  finishedAt     DateTime?       @db.Timestamptz(3)
+  failureCode    String?         @db.VarChar(48)
+  resultCount    Int?
+
+  @@index([userId, createdAt, id])
+  @@index([eventId, userId])
+  @@index([state, availableAt, id])
+  @@index([state, leaseUntil, id])
+  @@index([state, finishedAt])
 }

@@ -5,6 +5,7 @@
   "scripts": {
     "build": "npm run prisma:generate",
     "start": "node src/bootstrap.js",
+    "worker": "node src/worker.js",
     "dev": "nodemon --watch src --watch prisma src/bootstrap.js",
     "prisma:generate": "node scripts/prisma-offline.js generate",
     "prisma:validate": "node scripts/prisma-offline.js validate",

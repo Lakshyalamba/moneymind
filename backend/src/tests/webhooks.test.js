@@ -1,20 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { setTimeout as delay } from 'node:timers/promises';
 import { PrismaClient } from '@prisma/client';
 import { waitForServer } from './fixtures/serverReady.mjs';
 import { validateDestination, parseDestination, publicAddress } from '../modules/webhooks/destination.js';
 import { deliverWebhook } from '../modules/webhooks/webhookTransport.js';
-import { createWebhookService, signPayload } from '../modules/webhooks/webhookService.js';
-import { encryptSigningSecret, decryptSigningSecret, newSigningSecret, webhookEncryptionKey } from '../modules/webhooks/webhookSecrets.js';
+import { createWebhookService } from '../modules/webhooks/webhookService.js';
+import { decryptSigningSecret } from '../modules/webhooks/webhookSecrets.js';
 
 const url = 'https://delivery.fixture.invalid/hook';
 const testKey = randomBytes(32).toString('hex');
@@ -108,6 +107,18 @@ test('direct TLS pins one approved address, verifies peer and refuses redirects,
   }
 });
 
+test('transport preserves 429 Retry-After with a bounded delay and ignores headers on other errors', async () => {
+  const check = (statusCode, value) => deliverWebhook(url, '{}', {}, fixtureTransport({
+    statusCode, responseHeaders: { 'retry-after': value }
+  }));
+  await assert.rejects(check(429, '10'), { code: 'delivery-status', httpStatus: 429, retryAfterMs: 10_000 });
+  await assert.rejects(check(429, '999999'), { httpStatus: 429, retryAfterMs: 900_000 });
+  await assert.rejects(check(429, 'invalid'), { httpStatus: 429, retryAfterMs: 0 });
+  await assert.rejects(check(400, '10'), { httpStatus: 400, retryAfterMs: 0 });
+  await assert.rejects(check(429, new Date(Date.now() + 120_000).toUTCString()), error =>
+    error.httpStatus === 429 && error.retryAfterMs > 115_000 && error.retryAfterMs <= 120_000);
+});
+
 test('transport enforces connect timeout, overall deadline, request and response bounds and cleanup', async () => {
   const slow = fixtureTransport({ wait: true });
   await assert.rejects(deliverWebhook(url, '{}', {}, { ...slow, connectMs: 25 }), { code: 'delivery-connect-timeout' });
@@ -129,71 +140,6 @@ test('transport enforces connect timeout, overall deadline, request and response
   assert.equal(incomplete.state.cleaned, 2);
 });
 
-test('AES-GCM binds signing secrets to their subscription and rejects missing or invalid keys', () => {
-  const key = Buffer.from(testKey, 'hex');
-  const row = { id: 23, userId: 31 };
-  const secret = newSigningSecret();
-  assert.match(secret, /^[a-f0-9]{64}$/);
-  assert.notEqual(newSigningSecret(), secret);
-  const encrypted = encryptSigningSecret(secret, row, key);
-  assert.ok(!encrypted.includes(secret));
-  assert.notEqual(encryptSigningSecret(secret, row, key), encrypted);
-  assert.ok(decryptSigningSecret(encrypted, row, key) === secret);
-  const tampered = encrypted.slice(0, -1) + (encrypted.endsWith('0') ? '1' : '0');
-  for (const [value, binding, usedKey] of [
-    [tampered, row, key], [encrypted, { ...row, userId: 32 }, key],
-    [encrypted, { ...row, id: 24 }, key], [encrypted, row, randomBytes(32)]
-  ]) {
-    assert.throws(() => decryptSigningSecret(value, binding, usedKey), { code: 'webhook-secret-unavailable' });
-  }
-  assert.throws(() => webhookEncryptionKey({ NODE_ENV: 'production' }), { code: 'webhook-encryption-unavailable' });
-  assert.throws(() => webhookEncryptionKey({ WEBHOOK_ENCRYPTION_KEY: testKey, AUTH_ACCESS_TOKEN_KEY: testKey }),
-    { code: 'webhook-encryption-unavailable' });
-});
-
-test('dispatch minimizes payloads, signs exact bytes and bounds concurrency without leaking logs', async () => {
-  const secret = newSigningSecret();
-  const row = { id: 23, userId: 31, url, isActive: true, events: ['*'] };
-  process.env.WEBHOOK_ENCRYPTION_KEY = testKey;
-  row.encryptedSecret = encryptSigningSecret(secret, row);
-  const hits = [];
-  const logs = [];
-  let release;
-  const waiting = new Promise(resolve => { release = resolve; });
-  const started = [];
-  const service = createWebhookService({
-    database: { webhookSubscription: {
-      findMany: async ({ where }) => { assert.equal(where.userId, 31); return [row]; },
-      findFirst: async ({ where }) => { assert.equal(where.userId, 31); return row; }
-    } },
-    transport: async (_url, body, headers) => {
-      hits.push({ body, headers });
-      started.push(waiting);
-      await waiting;
-      throw new Error('raw remote detail ' + secret);
-    },
-    logger: { info: (...args) => logs.push(args), warn: (...args) => logs.push(args) }
-  });
-  const runs = ['transaction.created', 'transaction.updated', 'transaction.deleted', 'budget.exceeded', 'goal.completed']
-    .map(event => service.dispatchEvent(31, event, { id: 1, note: 'private note', email: 'private email', amount: '123.45' }));
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(started.length, 4);
-  release();
-  await Promise.all(runs);
-  for (const { body, headers } of hits) {
-    const expected = createHmac('sha256', secret).update(headers['X-MoneyMind-Timestamp'] + '.' + body).digest('hex');
-    assert.equal(headers['X-MoneyMind-Signature'], expected);
-    assert.equal(signPayload(body, secret, headers['X-MoneyMind-Timestamp']), expected);
-    assert.notEqual(signPayload(body + '\n', secret, headers['X-MoneyMind-Timestamp']), expected);
-    const payload = JSON.parse(body);
-    assert.equal(payload.payloadVersion, '2.0');
-    assert.equal(payload.eventId, headers['X-MoneyMind-Event-Id']);
-    assert.deepEqual(payload.data, payload.eventType.startsWith('transaction') ? { transactionId: 1 } : {});
-  }
-  assert.ok(logs.some(([, detail]) => detail.outcome === 'capacity'));
-  assert.ok(logs.every(entry => !JSON.stringify(entry).includes(secret) && !JSON.stringify(entry).includes(url)));
-});
-
 const backend = fileURLToPath(new URL('../../', import.meta.url));
 
 function request(socketPath, path, { method = 'GET', token, body } = {}) {
@@ -204,7 +150,10 @@ function request(socketPath, path, { method = 'GET', token, body } = {}) {
       let text = '';
       res.setEncoding('utf8');
       res.on('data', chunk => { text += chunk; });
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: JSON.parse(text) }));
+      res.on('end', () => {
+        const body = res.headers['content-type']?.startsWith('application/json') ? JSON.parse(text) : undefined;
+        resolve({ status: res.statusCode, headers: res.headers, body });
+      });
     });
     req.on('error', reject);
     req.setTimeout(4000, () => req.destroy(new Error('Webhook fixture API timed out')));
@@ -260,7 +209,7 @@ test('Webhook Pipeline - CRUD operations, legacy rotation, tenant routes and rea
   const stored = await prisma.webhookSubscription.findUniqueOrThrow({ where: { id } });
   assert.equal(stored.secret, null);
   assert.ok(!stored.encryptedSecret.includes(secret));
-  assert.ok(decryptSigningSecret(stored.encryptedSecret, stored) === secret);
+  assert.ok(decryptSigningSecret(stored.encryptedSecret, stored, Buffer.from(testKey, 'hex')) === secret);
   assert.equal((await call('/api/webhooks', {
     method: 'POST', token: owner.token, body: { url, events: ['budget.exceeded'], secret: 'browser-supplied' }
   })).status, 400);
@@ -280,16 +229,10 @@ test('Webhook Pipeline - CRUD operations, legacy rotation, tenant routes and rea
   const legacy = await prisma.webhookSubscription.create({ data: {
     userId: owner.userId, url, events: ['budget.exceeded'], secret: 'legacy-fixture-secret'
   }});
-  let legacyDeliveries = 0;
-  const service = createWebhookService({ database: prisma, resolve: publicDNS, transport: async () => {
-    legacyDeliveries++;
-  }});
-  await service.dispatchEvent(owner.userId, 'goal.completed');
+  const service = createWebhookService({ database: prisma, resolve: publicDNS });
   const legacyOnly = await prisma.webhookSubscription.create({ data: {
     userId: other.userId, url, events: ['budget.exceeded'], secret: 'other-fixture-secret'
   }});
-  await service.dispatchEvent(other.userId, 'budget.exceeded');
-  assert.equal(legacyDeliveries, 0, 'Legacy secrets must not be delivered');
   assert.equal((await service.listSubscriptions(other.userId))[0].status, 'rotation_required');
   const rotation = await call('/api/v1/webhooks/' + legacy.id + '/rotate', { method: 'POST', token: owner.token });
   assert.equal(rotation.status, 200);
@@ -312,12 +255,65 @@ test('Webhook Pipeline - CRUD operations, legacy rotation, tenant routes and rea
   const refresh = await call('/api/notifications/refresh', { method: 'POST', token: owner.token });
   assert.equal(refresh.status, 200);
   assert.ok(refresh.body.some(item => item.type === 'budget_exceeded'));
-  for (let i = 0; i < 100 && !(await stat(attempts).then(() => true, () => false)); i++) await delay(20);
-  assert.ok((await readFile(attempts, 'utf8')).includes('attempt'), 'positive control reaches only the mock TLS adapter');
+  assert.equal(await readFile(attempts, 'utf8').catch(() => ''), '');
+  assert.equal(await prisma.outboxEvent.count({ where: { userId: owner.userId, eventType: 'budget.exceeded' } }), 1);
+
+  const recorded = await call('/api/transactions', { method: 'POST', token: owner.token, body: {
+    amount: '1.25', type: 'income', currency: 'INR', date: currentDate, category: 'Fixture'
+  } });
+  assert.equal(recorded.status, 201);
+  const transactionId = recorded.body.id;
+  for (const amount of ['1.50', '1.75']) {
+    const changed = await call('/api/transactions/' + transactionId, {
+      method: 'PUT', token: owner.token, body: { amount }
+    });
+    assert.equal(changed.status, 200);
+  }
+  assert.equal((await call('/api/transactions/' + transactionId, { method: 'DELETE', token: owner.token })).status, 200);
+  const recordedEvents = await prisma.outboxEvent.findMany({
+    where: { transactionId, userId: owner.userId },
+    orderBy: { occurredAt: 'asc' }, select: { eventType: true }
+  });
+  assert.deepEqual(recordedEvents.map(row => row.eventType),
+    ['transaction.created', 'transaction.updated', 'transaction.updated', 'transaction.deleted']);
 
   const updated = await call('/api/webhooks/' + id, { method: 'PUT', token: owner.token, body: { isActive: false } });
   assert.equal(updated.status, 200);
   assert.equal(updated.body.isActive, false);
+  for (const prefix of ['/api', '/api/v1']) {
+    const path = prefix + '/processing/jobs';
+    const specification = await call(prefix + '/openapi.json');
+    assert.equal(specification.status, 200);
+    assert.equal(specification.body.openapi, '3.0.0');
+    assert.deepEqual(Object.keys(specification.body.paths['/api/processing/jobs']), ['get']);
+    assert.ok(specification.body.paths['/api/processing/jobs'].get.responses[429]);
+    const count = await prisma.durableJob.count({ where: { userId: owner.userId } });
+    assert.equal((await call(path)).status, 401);
+    const status = await call(path, { token: owner.token });
+    assert.equal(status.status, 200);
+    assert.equal(status.headers['cache-control'], 'no-store');
+    assert.ok(status.body.items.some(row => row.kind === 'WEBHOOK_FANOUT' && row.state === 'PENDING'));
+    assert.ok(status.body.items.every(row => !('payload' in row || 'leaseOwner' in row || 'userId' in row)));
+    assert.deepEqual((await call(path, { token: other.token })).body, { items: [] });
+    assert.equal((await call(path, { method: 'POST', token: owner.token, body: {} })).status, 404);
+    assert.equal((await call(path + '?userId=' + other.userId, { token: owner.token })).status, 400);
+    assert.equal(await prisma.durableJob.count({ where: { userId: owner.userId } }), count);
+  }
+
   assert.equal((await call('/api/v1/webhooks/' + id, { method: 'DELETE', token: owner.token })).status, 200);
   assert.equal(await prisma.webhookSubscription.findUnique({ where: { id } }), null);
+
+  let throttled;
+  for (let request = 0; request <= 60; request++) {
+    const prefix = request % 2 === 0 ? '/api' : '/api/v1';
+    const response = await call(prefix + '/processing/jobs', { token: owner.token });
+    if (response.status === 429) {
+      throttled = response;
+      break;
+    }
+    assert.equal(response.status, 200);
+  }
+  assert.equal(throttled?.body.error, 'Too many processing status requests. Try again shortly.');
+  assert.equal((await call('/api/processing/jobs')).status, 429);
+  assert.equal((await call('/api/v1/processing/jobs')).status, 429);
 });

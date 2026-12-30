@@ -13,6 +13,7 @@ import subscriptionsRoutes from './modules/subscriptions/subscriptionsRoutes.js'
 import notificationsRoutes from './modules/notifications/notificationsRoutes.js';
 import analyticsRoutes from './modules/analytics/analyticsRoutes.js';
 import aiRoutes from './modules/ai/aiRoutes.js';
+import processingRoutes from './modules/processing/statusRoutes.js';
 import webhookRoutes from './modules/webhooks/webhookRoutes.js';
 
 const router = express.Router();
@@ -29,6 +30,7 @@ router.use(notificationsRoutes);
 router.use(analyticsRoutes);
 router.use(aiRoutes);
 router.use(webhookRoutes);
+router.use(processingRoutes);
 
 // General/System Routes
 // GET /api/health - Health check status
@@ -66,6 +68,23 @@ router.get('/openapi.json', (req, res) => {
       ...ledgerOpenApiPaths,
       ...recurrencePaths,
       ...importPaths,
+      '/api/processing/jobs': {
+        get: {
+          summary: 'Read the latest owner-scoped background operations',
+          security: [{ browserSession: [] }, { bearerSession: [] }],
+          parameters: [
+            { name: 'scheduleId', in: 'query', schema: { type: 'string', format: 'uuid' } },
+            { name: 'X-MoneyMind-Session-Context', in: 'header', schema: { type: 'string' } }
+          ],
+          responses: {
+            200: { description: 'Up to 25 recent statuses' },
+            401: { description: 'Authentication required' },
+            404: { description: 'Schedule unavailable' },
+            409: { description: 'Browser session changed' },
+            429: { description: 'Too many status requests' }
+          }
+        }
+      },
       '/api/health': {
         get: {
           summary: 'Retrieve server status and database connectivity',

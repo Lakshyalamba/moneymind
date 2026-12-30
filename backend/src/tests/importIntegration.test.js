@@ -418,7 +418,7 @@ test('atomic statement import with PostgreSQL, restricted runtime and the real A
     assert.equal(await db.importedRecord.count({ where: { batchId: ready.id } }), 100);
   });
 
-  await t.test('only committed imports feed exact downstream actuals and post-commit events', async () => {
+  await t.test('only committed imports feed exact downstream actuals and atomic outbox events', async () => {
     const client = await owner();
     const owned = await account(client.userId);
     const today = new Date().toISOString().slice(0, 10);
@@ -444,20 +444,18 @@ test('atomic statement import with PostgreSQL, restricted runtime and the real A
     assert.equal(await db.notification.count({ where: { userId: client.userId } }), 0);
     assert.deepEqual((await subscriptionTotals(client.userId, {})).totals, []);
 
-    const events = [];
-    const dispatched = Promise.withResolvers();
-    const dispatch = async (owner, type, payload) => {
-      const count = await db.importReceipt.count({ where: { userId: owner, batchId: approved.id } });
-      events.push({ owner, type, ...payload, count });
-      if (events.length === 2) dispatched.resolve();
-    };
+    const events = () => db.outboxEvent.findMany({
+      where: { userId: client.userId, eventType: 'transaction.created' },
+      orderBy: { transactionId: 'asc' }, select: { transactionId: true }
+    });
+    assert.deepEqual(await events(), []);
     const key = randomUUID();
-    const result = await imports.confirmImport(client.userId, approved.id, bind(approved), key, db, dispatch);
-    await dispatched.promise;
-    assert.deepEqual(events, result.result.postings.map(({ transactionId }) =>
-      ({ owner: client.userId, type: 'transaction.created', id: transactionId, count: 1 })));
-    assert.equal((await imports.confirmImport(client.userId, approved.id, bind(approved), key, db, dispatch)).replayed, true);
-    assert.equal(events.length, 2);
+    const result = await imports.confirmImport(client.userId, approved.id, bind(approved), key, db);
+    assert.equal(await db.importReceipt.count({ where: { userId: client.userId, batchId: approved.id } }), 1);
+    assert.deepEqual(await events(), result.result.postings.map(({ transactionId }) => ({ transactionId }))
+      .sort((first, second) => first.transactionId - second.transactionId));
+    assert.equal((await imports.confirmImport(client.userId, approved.id, bind(approved), key, db)).replayed, true);
+    assert.equal((await events()).length, 2);
     assert.equal(await spend(), '0.29');
     const actual = await fetchAnalyticsData(client.userId, scope);
     assert.deepEqual([actual.summary.totalIncome, actual.summary.totalExpense, actual.summary.netSavings], ['0.35', '0.29', '0.06']);

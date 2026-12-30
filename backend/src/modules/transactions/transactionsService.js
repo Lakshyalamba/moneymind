@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { serializeAmount } from '../../shared/finance/money.js';
 import { Prisma, PrismaClient } from '@prisma/client';
 import categorizationEngine, { GLOBAL_CATEGORIES } from './categorization/CategorizationEngine.js';
 import adapterRegistry from './adapters/AdapterRegistry.js';
-import { dispatchEvent } from '../webhooks/webhookService.js';
+import { publishEvent } from '../processing/outbox.js';
 
 import { FinancialError } from '../../shared/finance/financialError.js';
 import { excludeVoidedTransactions, postingFields, serializeTransaction, transactionData, transactionId } from './transactionContract.js';
@@ -131,7 +132,6 @@ export const createTransaction = async (userId, input, requestKey) => {
     if (details.category && details.category !== 'Other' && data.note) {
       await learnPersonalizedRule(userId, data.note, data.category);
     }
-    void dispatchEvent(userId, 'transaction.created', { id: result.id });
   }
   return result;
 };
@@ -169,13 +169,13 @@ export const updateTransaction = async (id, userId, input) => {
     });
     if (!result.count) throw new FinancialError('The transaction changed; reload and retry',
       { code: 'TRANSACTION_CONFLICT', status: 409 });
+    await publishEvent(tx, { userId, eventType: 'transaction.updated', transactionId: where.id, reference: randomUUID() });
     return tx.transaction.findUnique({ where });
   });
   if (!row) return null;
   if (input.category && input.category !== 'Other' && data.note) {
     await learnPersonalizedRule(userId, data.note, data.category);
   }
-  void dispatchEvent(userId, 'transaction.updated', { id: row.id });
   return serializeTransaction(row);
 };
 
@@ -185,10 +185,9 @@ export const deleteTransaction = async (id, userId) => {
     const current = await editable(tx, where);
     if (!current) return null;
     await tx.transaction.delete({ where });
+    await publishEvent(tx, { userId, eventType: 'transaction.deleted', transactionId: where.id });
     return current;
   });
-  if (!row) return null;
-  void dispatchEvent(userId, 'transaction.deleted', { id: row.id });
   return row;
 };
 
