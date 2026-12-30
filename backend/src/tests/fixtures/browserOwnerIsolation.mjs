@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { renderPdf } from './statements/dataset.mjs';
 
 const scenario = process.argv[2];
-assert.ok(['google', 'transitions', 'oauth', 'accounts', 'recurrence', 'recurrence-error', 'recurrence-states', 'imports', 'copilot', 'predictive'].includes(scenario));
+assert.ok(['google', 'transitions', 'oauth', 'accounts', 'recurrence', 'recurrence-error', 'recurrence-states', 'imports', 'copilot', 'predictive', 'simulation'].includes(scenario));
 const scratch = await mkdtemp('/tmp/mm-browser-');
 const apiSocket = join(scratch, 'api.sock');
 const fixtureFile = join(scratch, 'google.json');
@@ -26,6 +26,7 @@ let rateLimited = 0;
 const gates = new Map();
 let transferRequests = 0;
 let copilotRequests = 0;
+let simulationRequests = 0;
 let discardCopilotResponse = false;
 let recurrenceRequests = 0;
 let importRequests = 0;
@@ -49,6 +50,7 @@ const web = http.createServer(async (req, res) => {
   if (url.pathname.startsWith('/api/')) {
     const copilotPost = url.pathname === '/api/ai/copilot' && req.method === 'POST';
     if (copilotPost) copilotRequests++;
+    if (url.pathname === '/api/simulations' && req.method === 'POST') simulationRequests++;
     const importPost = /^\/api\/transactions\/import\/batches\/[^/]+\/confirm$/.test(url.pathname) && req.method === 'POST';
     if (importPost) {
       importRequests++;
@@ -693,6 +695,183 @@ try {
         'A remote tab retained protected state after logout');
     }
     console.log('PASS logout removed other tabs\' protected state');
+  } else if (scenario === 'simulation') {
+    const ready = page => eventually(() => page.evaluate("!!document.querySelector('.simulation-form')"), 'Simulator did not render');
+    const find = (page, control, label, value) => page.evaluate(`(() => {
+      const field = [...document.querySelectorAll('.simulation-form label')].find(label =>
+        label.firstChild?.textContent.trim() === ${JSON.stringify(label)})?.querySelector(${JSON.stringify(control)});
+      if (!field) return false;
+      const proto = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(field, ${JSON.stringify(value)});
+      field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+      return true;
+    })()`);
+    const formButton = (page, label) => page.evaluate(`[...document.querySelectorAll('.simulation-workspace button')]
+      .find(button => button.textContent.trim() === ${JSON.stringify(label)})?.click()`);
+    const fillManual = async page => {
+      assert.equal(await find(page, 'select', 'Source', 'assumptions'), true);
+      assert.equal(await find(page, 'select', 'Currency', 'USD'), true);
+      assert.equal(await find(page, 'select', 'Horizon', '7d'), true);
+      for (const [label, value] of [['Opening tracked balance', '104.00'], ['Daily income', '0'],
+        ['Daily expenses', '2.00'], ['Starting spendable cash', '104.00'], ['Initial designated reserve', '0.00'],
+        ['Minimum reserve threshold', '72.00']]) {
+        assert.equal(await find(page, 'input', label, value), true);
+      }
+    };
+    const forecast = page => page.evaluate("document.querySelector('[data-testid=simulation-closing]')?.textContent");
+    await a.command('Page.bringToFront');
+    await a.command('Emulation.setDeviceMetricsOverride', { width: 1380, height: 1020, deviceScaleFactor: 1, mobile: false });
+    await navigate(a, '/simulator');
+    await ready(a);
+    assert.equal(simulationRequests, 0);
+    await formButton(a, 'Remove purchase');
+    await formButton(a, 'Run comparison');
+    await eventually(() => a.evaluate("document.querySelector('.simulation-notice')?.textContent.includes('no tracked account balance')"),
+      'Cold owner did not receive an explicit unavailable state');
+    await fillManual(a);
+    await formButton(a, 'Add assumption');
+    assert.equal(await find(a, 'input', 'Amount', '20.00'), true);
+    assert.equal(simulationRequests, 1);
+
+    delayReport('/api/simulations', 'predictive-rate').release.resolve();
+    await formButton(a, 'Run comparison');
+    await eventually(() => a.evaluate("document.querySelector('.simulation-notice')?.textContent.includes('request limit')"),
+      'Simulation throttling was not displayed');
+    await formButton(a, 'Retry');
+    await eventually(async () => await forecast(a) === '$70.00', 'Retry did not render the exact conditional close');
+    assert.equal(await a.evaluate("document.querySelector('[data-testid=simulation-baseline]').textContent"), '$90.00');
+    await eventually(() => a.evaluate("!!document.querySelector('.simulation-plot svg')"), 'Simulation comparison chart did not render');
+    assert.ok(await a.evaluate("document.querySelector('.simulation-results').innerText.includes('Assumption-only baseline')"));
+    const summary = (page, index, label) => page.evaluate(`(() => {
+      const term = [...document.querySelectorAll('.simulation-card')[${index}].querySelectorAll('dt')]
+        .find(row => row.textContent === ${JSON.stringify(label)});
+      return term?.nextElementSibling.textContent;
+    })()`);
+    assert.match(await summary(a, 1, 'First reserve threshold breach'), /\d/);
+    assert.equal(await summary(a, 1, 'First spendable shortfall'), 'None in horizon');
+    if (process.env.MONEYMIND_SIMULATION_PREVIEW) {
+      const clip = await a.evaluate(`(() => {
+        const { x, y, width, height } = document.querySelector('.simulation-results').getBoundingClientRect();
+        return { x: x + window.scrollX - 12, y: y + window.scrollY - 12, width: width + 24, height: height + 24, scale: 1 };
+      })()`);
+      const image = await a.command('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip });
+      await writeFile(process.env.MONEYMIND_SIMULATION_PREVIEW, Buffer.from(image.data, 'base64'));
+    }
+    await formButton(a, 'Reset');
+    assert.equal(await forecast(a), undefined);
+
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import { randomUUID } from 'node:crypto';
+      import { prisma } from './src/shared/database/client.js';
+      import { formatDate, shiftDays } from './src/shared/utils/date.js';
+      import { createAccount, postTransaction } from './src/modules/ledger/postingService.js';
+      import { transactionData } from './src/modules/transactions/transactionContract.js';
+      import { createSchedule } from './src/modules/recurrence/scheduleService.js';
+      try {
+        const owner = await prisma.user.findUniqueOrThrow({ where: { email: process.argv[1] } });
+        const date = offset => formatDate(shiftDays(new Date(), offset));
+        const account = await createAccount(owner.id, { name: 'Synthetic simulation bank', type: 'CHECKING',
+          currency: 'USD', openingBalance: '100.00', openingDate: date(-65) }, randomUUID(), prisma);
+        for (const [offset, amount, type] of [
+          [-56, '5', 'expense'], [-49, '50', 'income'], [-42, '5', 'expense'], [-35, '50', 'income'],
+          [-28, '5', 'expense'], [-21, '50', 'income'], [-14, '5', 'expense'], [-8, '5', 'expense'], [-3, '5', 'expense']
+        ]) {
+          await postTransaction(prisma, owner.id, account.id, randomUUID(), randomUUID(),
+            transactionData({ date: date(offset), amount, type, currency: 'USD', category: 'Synthetic history' }));
+        }
+        await createSchedule(owner.id, { name: 'Synthetic phone plan', accountId: account.id, currency: 'USD',
+          amount: '15.00', category: 'Synthetic subscription', kind: 'expense', frequency: 'MONTHLY', startDate: date(2) },
+          randomUUID(), prisma);
+      } finally { await prisma.$disconnect(); }
+    `, email], { env: { PATH: process.env.PATH, DATABASE_URL: process.env.E2E_DATABASE_URL }, stdio: 'ignore' });
+    assert.equal(await find(a, 'select', 'Currency', 'USD'), true);
+    assert.equal(await find(a, 'select', 'Horizon', '90d'), true);
+    assert.equal(await find(a, 'input', 'Daily income', '7.01'), true);
+    assert.equal(await find(a, 'input', 'Daily expenses', '2.03'), true);
+    await formButton(a, 'Remove purchase');
+    await formButton(a, 'Run comparison');
+    assert.equal(simulationRequests, 3, 'Unacknowledged continuation should block submission');
+    await a.evaluate("document.querySelector('.simulation-check input').click()");
+    assert.equal(await find(a, 'input', 'Initial designated reserve', '0.00'), true);
+    assert.equal(await find(a, 'input', 'Designated savings goal', '9.15'), true);
+    assert.equal(await find(a, 'select', 'Assumption template', 'allocation'), true);
+    await formButton(a, 'Add assumption');
+    assert.equal(await find(a, 'input', 'Amount', '9.15'), true);
+    await formButton(a, 'Add scenario');
+    const purchaseAmount = "document.querySelectorAll('.simulation-assumption input[inputmode=decimal]')[1]";
+    await eventually(() => a.evaluate(`(() => {
+      const input = ${purchaseAmount};
+      if (!input?.getClientRects().length) return false;
+      input.focus();
+      return document.activeElement === input;
+    })()`), 'Exact purchase input did not become visible and focusable');
+    await a.command('Input.insertText', { text: '219.99' });
+    assert.equal(await a.evaluate(purchaseAmount + '.value'), '219.99');
+    await a.command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await a.command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    assert.equal(await a.evaluate("document.activeElement.textContent"), 'Remove purchase');
+    const loading = delayReport('/api/simulations', 'upstream-response');
+    await formButton(a, 'Run comparison');
+    await eventually(() => {
+      if (loading.upstream !== undefined) assert.equal(loading.upstream, 200);
+      return loading.upstream === 200;
+    }, 'Account comparison did not reach the response gate');
+    assert.ok(await a.evaluate("document.querySelector('[role=status]')?.textContent.includes('Running the comparison')"));
+    loading.release.resolve();
+    await eventually(() => a.evaluate("document.querySelectorAll('.simulation-card').length === 3"),
+      'Account simulation did not show both scenarios');
+    const accountResult = await a.evaluate("document.querySelector('.simulation-results').textContent");
+    for (const expected of ['Opening tracked balance $220.00', 'Account snapshot', 'P4 forecast through',
+      'Synthetic phone plan', '$7.01 income', '$2.03 expenses', '-$219.99 versus baseline']) {
+      assert.ok(accountResult.includes(expected), 'Missing account output ' + expected);
+    }
+    assert.equal(await summary(a, 0, 'Savings goal'), 'Not reached in horizon');
+    assert.match(await summary(a, 1, 'Savings goal'), /\d/);
+    assert.equal(await summary(a, 1, 'Closing spendable cash'), 'Unavailable');
+    assert.equal(await find(a, 'select', 'Assumption template', 'incomeChange'), true);
+    assert.equal(await forecast(a), undefined);
+    await formButton(a, 'Add assumption');
+    assert.equal(await find(a, 'select', 'Assumption template', 'expenseChange'), true);
+    await formButton(a, 'Add assumption');
+    await a.evaluate(`(() => {
+      const change = [...document.querySelectorAll('.simulation-assumption')].find(field => field.textContent.includes('Change rent or expenses'));
+      const amount = change.querySelector('input[inputmode=decimal]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(amount, '1.25');
+      amount.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await formButton(a, 'Run comparison');
+    await eventually(() => a.evaluate("document.querySelector('.simulation-results')?.textContent.includes('Change rent or expenses')"),
+      'Combined income and expense adjustment evidence did not render');
+    await formButton(a, 'Reset');
+    console.log('PASS grounded continuation with confirmed bills, exact keyboard entry, explicit loading, multiple scenarios, income and expense changes, and result invalidation');
+
+    await b.command('Page.addScriptToEvaluateOnNewDocument', { source: `
+      const actualFetch = window.fetch.bind(window);
+      window.fetch = (url, init) => new URL(url, location.origin).pathname === '/api/simulations'
+        ? actualFetch(url, { ...init, signal: undefined }) : actualFetch(url, init);
+    ` });
+    await navigate(b, '/simulator');
+    await ready(b);
+    await fillManual(b);
+    assert.equal(await find(b, 'input', 'Scenario name', 'Previous owner synthetic plan'), true);
+    assert.equal(await find(b, 'input', 'Amount', '89.31'), true);
+    const oldRun = delayReport('/api/simulations', 'upstream-response');
+    await formButton(b, 'Run comparison');
+    await eventually(() => oldRun.upstream === 200, 'Previous simulation did not reach the response gate');
+    const other = { name: 'New simulation owner', email: 'simulator-' + email, password };
+    await navigate(a, '/signup');
+    await form(a, true, other);
+    oldRun.release.resolve();
+    await eventually(() => b.evaluate(`document.querySelector('.profile-name')?.textContent === '${other.name}' &&
+      !!document.querySelector('.simulation-form') &&
+      !document.querySelector('.simulation-results') &&
+      [...document.querySelectorAll('.simulation-form input')].every(input =>
+        !['Previous owner synthetic plan', '89.31'].includes(input.value))`),
+    'Delayed previous-owner result or assumptions survived the owner switch');
+    await logout();
+    await eventually(() => b.evaluate("location.pathname === '/login' && !document.querySelector('.simulation-form')"),
+      'Logout retained simulator state');
+    console.log('PASS simulation exact chart, no calls during edits, unavailable state, rate limit, explicit retry, reset, stale response and assumption cleanup');
   } else if (scenario === 'predictive') {
     execFileSync(process.execPath, ['--input-type=module', '-e', `
       import { randomUUID } from 'node:crypto';

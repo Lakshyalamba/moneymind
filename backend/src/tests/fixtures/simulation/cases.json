@@ -1,0 +1,27 @@
+{
+  "version": "simulation-fixtures-v1",
+  "origin": "2024-02-27",
+  "currency": "USD",
+  "start": "100.00",
+  "income": "10.00",
+  "expense": "5.00",
+  "baseline": "135.00",
+  "cases": [
+    {"name":"identity","assumptions":[],"closing":"135.00","difference":"0.00"},
+    {"name":"immediate purchase","assumptions":[{"id":"a","type":"purchase","date":"2024-02-27","amount":"30.00"}],"closing":"105.00","difference":"-30.00","purchase":["100.00","70.00"]},
+    {"name":"future purchase","assumptions":[{"id":"a","type":"purchase","date":"2024-02-29","amount":"30.00"}],"closing":"105.00","difference":"-30.00","purchase":["110.00","80.00"]},
+    {"name":"shortfall","assumptions":[{"id":"a","type":"purchase","date":"2024-02-29","amount":"200.00"}],"closing":"-65.00","difference":"-200.00","shortfall":"2024-02-29"},
+    {"name":"income reduction","assumptions":[{"id":"a","type":"incomeChange","scope":"estimated","operation":"decrease","amount":"3.00","start":"2024-02-28"}],"closing":"114.00","difference":"-21.00"},
+    {"name":"temporary interruption","assumptions":[{"id":"a","type":"incomeChange","scope":"estimated","operation":"pause","start":"2024-02-28","end":"2024-02-29"}],"closing":"115.00","difference":"-20.00"},
+    {"name":"percentage increase","assumptions":[{"id":"a","type":"incomeChange","scope":"estimated","operation":"percent","basisPoints":2500,"start":"2024-02-28"}],"closing":"152.50","difference":"17.50"},
+    {"name":"recurring overlay","assumptions":[{"id":"a","type":"recurringExpense","amount":"5.00","start":"2024-02-28","end":"2024-02-29","frequency":"DAILY"}],"closing":"125.00","difference":"-10.00"},
+    {"name":"combined case","assumptions":[{"id":"p","type":"purchase","date":"2024-02-29","amount":"10.00"},{"id":"q","type":"incomeChange","scope":"estimated","operation":"decrease","amount":"2.00","start":"2024-02-28"}],"closing":"111.00","difference":"-24.00"},
+    {"name":"savings goal crossing","reserves":{"initial":"5.00","initialSpendable":"80.00","goal":"20.00"},"assumptions":[{"id":"a","type":"allocation","direction":"deposit","amount":"15.00","start":"2024-02-29","frequency":"ONCE"}],"closing":"135.00","difference":"0.00","reserve":"20.00","spendable":"100.00","goal":"2024-02-29"},
+    {"name":"goal not reached","reserves":{"initial":"0.00","goal":"25.00"},"assumptions":[{"id":"a","type":"allocation","direction":"deposit","amount":"5.00","start":"2024-02-28","frequency":"ONCE"}],"closing":"135.00","difference":"0.00","reserve":"5.00","goalStatus":"not_reached"},
+    {"name":"reserve withdrawal","reserves":{"initial":"30.00","initialSpendable":"65.00"},"assumptions":[{"id":"a","type":"allocation","direction":"withdraw","amount":"8.00","start":"2024-02-28","frequency":"ONCE"}],"closing":"135.00","difference":"0.00","reserve":"22.00","spendable":"108.00"},
+    {"name":"liquid runway","reserves":{"initial":"30.00","initialSpendable":"35.00","threshold":"25.00"},"assumptions":[{"id":"a","type":"purchase","date":"2024-02-29","amount":"25.00"}],"closing":"110.00","difference":"-25.00","breach":"2024-02-29","reserveShortfall":"5.00"},
+    {"name":"unfunded allocation","reserves":{"initial":"0.00","initialSpendable":"10.00"},"assumptions":[{"id":"a","type":"allocation","direction":"deposit","amount":"100.00","start":"2024-02-29","frequency":"ONCE"}],"closing":"135.00","difference":"0.00","reserve":"0.00","skipped":1},
+    {"name":"zero income","manual":{"startingBalance":"22.00","dailyIncome":"0","dailyExpense":"5.00"},"assumptions":[{"id":"a","type":"incomeChange","scope":"estimated","operation":"percent","basisPoints":2500,"start":"2024-02-28"}],"closing":"-13.00","difference":"0.00","shortfall":"2024-03-03"},
+    {"name":"zero expense negative opening","manual":{"startingBalance":"-11.00","dailyIncome":"2","dailyExpense":"0"},"assumptions":[],"closing":"3.00","difference":"0.00","shortfall":"2024-02-27"}
+  ]
+}

@@ -745,7 +745,7 @@ class Rehearsal:
                  label="grant user cleanup only in disposable integration database")
         # HTTP suites use isolated fixtures so a legitimate shared quota never counts another suite's bootstrap.
         http_suites = ("accountLedger", "copilotIntegration", "googleOAuth", "importIntegration", "recurrenceIntegration",
-                       "scalability", "session", "webhooks")
+                       "scalability", "session", "simulationIntegration", "webhooks")
         isolated = {}
         self.sql("postgres", "ALTER DATABASE integration ALLOW_CONNECTIONS false;",
                  role="cluster_admin", label="protect synthetic integration template while cloning")
