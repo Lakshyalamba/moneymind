@@ -22,6 +22,7 @@ LEDGER_MIGRATION = BACKEND / "prisma/migrations/5_account_ledger/migration.sql"
 RECURRING_MIGRATION = BACKEND / "prisma/migrations/6_recurring_engine/migration.sql"
 IMPORT_MIGRATION = BACKEND / "prisma/migrations/7_atomic_import/migration.sql"
 PROCESSING_MIGRATION = BACKEND / "prisma/migrations/8_durable_processing/migration.sql"
+SCALABILITY_MIGRATION = BACKEND / "prisma/migrations/9_scalability/migration.sql"
 IMPORT_TABLES = ("ImportBatch", "ImportRow", "ImportRevision", "ImportReceipt", "ImportedRecord")
 PRIOR_DIGESTS = {
     BASELINE: "e9b1b1cd70f13c8435a76e59777f3d639d5a7f1135c7e5d732dd8db2620eb317",
@@ -31,6 +32,7 @@ PRIOR_DIGESTS = {
     FINANCIAL_MIGRATION: "075f97b86644d4164663efad893d9358205e17ba6f16ee23adb6c0f2938aa57c",
     LEDGER_MIGRATION: "bfef3dfbfa732f4a78aec04c0df1a2dea42b45e6afe1a9424853f293937a09e5",
     RECURRING_MIGRATION: "006dfa709adb3f9dd579522ab4c014f52b28a97c055e678b10de7184260b59be",
+    PROCESSING_MIGRATION: "302462e7a5ea02e13a53e00d85185c5c2ad051959e81d9a5d09af286616b9e70",
     IMPORT_MIGRATION: "b0faf86d81893a61e15e22e4000832c238b0e34232d04b8b25691401366753fe",
 }
 FIXTURE = BACKEND / "scripts/migration-rehearsal-fixture.sql"
@@ -116,7 +118,7 @@ class Rehearsal:
             raise RuntimeError(f"{label}: expected exit {expected}\n{message}")
         return result
 
-    def boot(self):
+    def boot(self, *, statement_stats=False):
         self.socket.mkdir(mode=0o700)
         password_file = self.root / "bootstrap-password"
         with password_file.open("x") as file:
@@ -129,9 +131,12 @@ class Rehearsal:
             ], label="initdb (isolated SCRAM cluster)")
         finally:
             password_file.unlink()
+        settings = f"-c listen_addresses='' -k {self.socket}"
+        if statement_stats:
+            settings += " -c shared_preload_libraries=pg_stat_statements"
         self.run([
             "pg_ctl", "-D", str(self.cluster), "-l", str(self.root / "server.log"),
-            "-o", f"-c listen_addresses='' -k {self.socket}", "-w", "start",
+            "-o", settings, "-w", "start",
         ], label="pg_ctl start (private Unix socket, no TCP)")
 
     def connection(self, database, role):
@@ -159,7 +164,7 @@ class Rehearsal:
             SCHEMA, "--exit-code",
         ], expected=expected)
 
-    def history(self, database, *, pre_webhooks=False, pre_financial=False, pre_ledger=False, pre_recurring=False, pre_import=False, pre_processing=False):
+    def history(self, database, *, pre_webhooks=False, pre_financial=False, pre_ledger=False, pre_recurring=False, pre_import=False, pre_processing=False, pre_scalability=False):
         result = self.sql(database, """
             SELECT migration_name || ':' || checksum
             FROM "_prisma_migrations"
@@ -179,6 +184,8 @@ class Rehearsal:
                             migrations += (IMPORT_MIGRATION,)
                             if not pre_processing:
                                 migrations += (PROCESSING_MIGRATION,)
+                                if not pre_scalability:
+                                    migrations += (SCALABILITY_MIGRATION,)
         expected = [f"{path.parent.name}:{hashlib.sha256(path.read_bytes()).hexdigest()}" for path in migrations]
         require(result.stdout.splitlines() == expected, "Unexpected migration history")
 
@@ -266,7 +273,7 @@ class Rehearsal:
         require(len(rows.stdout.splitlines()) == 8, "Import constraints or triggers are missing")
         return rows.stdout
 
-    def grant_runtime(self, database, *, pre_recurring=False, pre_import=False, pre_processing=False):
+    def grant_runtime(self, database, *, pre_recurring=False, pre_import=False, pre_processing=False, pre_scalability=False):
         tables = ", ".join(f'"{table}"' for table in MODELS)
         writable = ", ".join(f'"{table}"' for table in MODELS if table != "RecurringTransaction")
         deletable = ", ".join(f'"{table}"' for table in MODELS if table not in ("User", "CategoryRule", "RecurringTransaction"))
@@ -301,6 +308,11 @@ class Rehearsal:
             self.sql(database, '''
                 GRANT SELECT, INSERT ON "OutboxEvent", "DurableJob" TO app_runtime;
             ''', label="grant API event publication and status reads")
+
+        if not (pre_recurring or pre_import or pre_processing or pre_scalability):
+            self.sql(database, '''
+                GRANT SELECT, INSERT, UPDATE, DELETE ON "RateLimitCounter" TO app_runtime;
+            ''', label="grant application quota lifecycle")
 
     def grant_worker(self, database):
         self.sql(database, '''
@@ -441,8 +453,9 @@ class Rehearsal:
         for enum in ("TransactionCurrency", "TransactionKind"):
             p0_schema = re.sub(rf"enum {enum} \{{[^}}]*\}}\s*", "", p0_schema)
         p0_schema = "\n".join(line for line in p0_schema.splitlines() if not (
-            re.match(r"^  (currency|kind|financialDate|legacy|financialAccounts|ledgerRequests|accountPosting|recurringSchedules|recurringOccurrence|adoptedSchedule|importBatches|importedRecord|outboxEvents|durableJobs|deliveryChangedAt|deliveryRevision)\s", line) or
-            line.strip() in ("@@index([userId, financialDate])", "@@unique([id, userId])")
+            re.match(r"^  (currency|kind|financialDate|legacy|financialAccounts|ledgerRequests|accountPosting|recurringSchedules|recurringOccurrence|adoptedSchedule|importBatches|importedRecord|outboxEvents|durableJobs|quotaCounters|deliveryChangedAt|deliveryRevision)\s", line) or
+            line.strip() in ("@@index([userId, financialDate])", "@@index([userId, financialDate(sort: Desc), id(sort: Desc)])",
+                             "@@index([userId, createdAt(sort: Desc), id(sort: Desc)])", "@@unique([id, userId])")
         ))
         p0_path = self.root / "p0.prisma"
         p0_path.write_text(p0_schema)
@@ -527,7 +540,8 @@ class Rehearsal:
             return f'SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM "{table}" t;'
         before_processing = {table: self.sql("existing", inventory(table)).stdout for table in IMPORT_TABLES}
         self.history("existing", pre_processing=True)
-        self.prisma("existing", deploy)
+        self.sql("existing", PROCESSING_MIGRATION.read_text(), label="apply accepted P2.1 schema")
+        self.prisma("existing", ["migrate", "resolve", "--applied", PROCESSING_MIGRATION.parent.name, "--schema", SCHEMA])
         require(self.snapshot("existing") == checkpoint_15, "P2.1 migration changed accepted P1.5 records")
         for table, original in before_processing.items():
             require(self.sql("existing", inventory(table)).stdout == original, f"P2.1 migration changed {table}")
@@ -535,6 +549,24 @@ class Rehearsal:
                 == "0|0", "P2.1 migration unexpectedly enqueued historical activity")
         require(self.import_catalog("existing") == import_catalog, "Fresh and upgraded import catalogs differ")
         require(self.processing_catalog("existing") == processing_catalog, "Fresh and upgraded processing catalogs differ")
+        self.history("existing", pre_scalability=True)
+        self.grant_runtime("existing", pre_scalability=True)
+        self.run(["node", "--input-type=module", "-e", """
+            import { prisma } from './src/shared/database/client.js';
+            import { publishEvent } from './src/modules/processing/outbox.js';
+            try {
+                await prisma.$transaction(tx => publishEvent(tx, {
+                    userId: 1, eventType: 'goal.completed', reference: 'synthetic-pre-scalability'
+                }));
+            } finally { await prisma.$disconnect(); }
+        """], label="populate accepted P2.1 outbox and pending job",
+                 extra_env={"DATABASE_URL": self.url("existing", "app_runtime")})
+        processing_inventory = {table: self.sql("existing", inventory(table)).stdout
+                                for table in ("OutboxEvent", "DurableJob")}
+        self.prisma("existing", deploy)
+        for table, original in processing_inventory.items():
+            require(self.sql("existing", inventory(table)).stdout == original, f"P2.2 migration changed {table}")
+        require(self.snapshot("existing") == checkpoint_15, "Scalability migration changed prior financial records")
         self.history("existing")
         self.prisma("existing", status)
         self.compare("existing")
@@ -622,6 +654,9 @@ class Rehearsal:
                  extra_env={"DATABASE_URL": self.url("existing", "app_runtime"),
                             "MONEYMIND_TEST_WORKER_URL": self.url("existing", "job_runtime"),
                             "WEBHOOK_ENCRYPTION_KEY": webhook_key})
+        self.sql("existing", """INSERT INTO "RateLimitCounter" (policy, identity, "expiresAt", used)
+            VALUES ('restore-fixture', repeat('a', 64), statement_timestamp() + interval '5 minutes', 3);""",
+                 role="app_runtime", label="exercise approved quota persistence before backup")
         backup_snapshot = self.snapshot("existing")
         archive = self.root / "synthetic.dump"
         started = time.monotonic()
@@ -646,7 +681,7 @@ class Rehearsal:
             restored = self.sql("restored", query, label=f"read restored {table}").stdout
             original = self.sql("existing", query, label=f"read backed up {table}").stdout
             require(restored == original and restored.strip(), f"Restore changed {table}")
-        for table in (*IMPORT_TABLES, "OutboxEvent", "DurableJob"):
+        for table in (*IMPORT_TABLES, "OutboxEvent", "DurableJob", "RateLimitCounter"):
             query = f'SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)) FROM "{table}" t;'
             original = self.sql("existing", query, label=f"read backed up {table}").stdout
             require(original.strip() and self.sql("restored", query, label=f"read restored {table}").stdout == original,
@@ -699,10 +734,29 @@ class Rehearsal:
         self.grant_worker("processing")
         self.sql("integration", 'GRANT DELETE ON "User" TO app_runtime; GRANT INSERT, DELETE ON "RecurringTransaction" TO app_runtime;',
                  label="grant user cleanup only in disposable integration database")
+        # HTTP suites use isolated fixtures so a legitimate shared quota never counts another suite's bootstrap.
+        http_suites = ("accountLedger", "googleOAuth", "importIntegration", "recurrenceIntegration",
+                       "scalability", "session", "webhooks")
+        isolated = {}
+        self.sql("postgres", "ALTER DATABASE integration ALLOW_CONNECTIONS false;",
+                 role="cluster_admin", label="protect synthetic integration template while cloning")
+        for suite in http_suites:
+            database = "http_" + suite.lower()
+            self.sql("postgres", f"""
+                CREATE DATABASE {database} WITH TEMPLATE integration OWNER release_owner;
+                REVOKE CONNECT, TEMPORARY ON DATABASE {database} FROM PUBLIC;
+                GRANT CONNECT ON DATABASE {database} TO app_runtime, job_runtime;
+            """, role="cluster_admin", label=f"provision isolated HTTP fixture {suite}")
+            isolated[suite + ".test.js"] = self.url(database, "app_runtime")
+        self.sql("postgres", "ALTER DATABASE integration ALLOW_CONNECTIONS true;",
+                 role="cluster_admin", label="restore synthetic integration database access")
+        self.grant_worker("http_scalability")
         task = "test:coverage" if coverage else "test"
         results = self.run(["npm", "run", task], label=f"npm run {task} (disposable integration database)",
                            extra_env={"MONEYMIND_TEST_DATABASE_URL": self.url("integration", "app_runtime"),
                                       "MONEYMIND_TEST_WORKER_URL": self.url("processing", "job_runtime"),
+                                      "MONEYMIND_TEST_DATABASES": json.dumps(isolated),
+                                      "MONEYMIND_TEST_LIMITER_DENIED_URL": self.url("http_scalability", "job_runtime"),
                                       "MONEYMIND_TEST_PROCESSING_DATABASE_URL": self.url("processing", "app_runtime"),
                                       "MONEYMIND_STATEMENT_PYTHON": os.environ.get("MONEYMIND_STATEMENT_PYTHON", "")})
         output = results.stdout

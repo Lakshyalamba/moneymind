@@ -1,3 +1,4 @@
+import { rateLimit } from '../../shared/middleware/rateLimit.js';
 import express from 'express';
 import { issueCsrf } from '../../shared/middleware/browserSecurity.js';
 import { authenticateToken } from '../../shared/middleware/auth.js';
@@ -6,6 +7,7 @@ import * as authController from './authController.js';
 import { createGoogleOAuth } from './googleOAuthController.js';
 
 const router = express.Router();
+const ownerQuota = rateLimit('oauth-link-owner', 30, { owner: true });
 
 const signupSchema = {
   name: { required: true },
@@ -21,7 +23,7 @@ const loginSchema = {
 // Google OAuth
 const google = createGoogleOAuth();
 router.post('/auth/google', google.signIn);
-router.post('/auth/google/link', authenticateToken, google.link);
+router.post('/auth/google/link', authenticateToken, ownerQuota, google.link);
 router.get('/auth/google/callback', google.callback);
 
 // Token / Session management

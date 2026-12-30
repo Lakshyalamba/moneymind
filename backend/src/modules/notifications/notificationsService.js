@@ -1,25 +1,25 @@
+import { reportExpensesByCategory } from '../transactions/reportingQueries.js';
+import { prisma } from '../../shared/database/client.js';
 import { compare, percentage, serializeAmount } from '../../shared/finance/money.js';
 import { calendarDate } from '../../shared/finance/calendar.js';
 import { readLegacyINR } from '../../shared/finance/legacyReports.js';
-import { PrismaClient } from '@prisma/client';
 import { formatDate, monthToDate, shiftDays } from '../../shared/utils/date.js';
-import { budgetCategory, expenseTotals, reportingWhere } from '../transactions/transactionReports.js';
+import { budgetCategory, reportingWhere } from '../transactions/transactionReports.js';
 import notificationRegistry from './providers/Registry.js';
 
-const prisma = new PrismaClient();
 
 export const checkAndGenerateAlerts = async (userId) => {
   const today = new Date();
   const period = monthToDate(today);
-  const [transactions, anomalies, budgets] = await readLegacyINR(prisma, userId, db => Promise.all([
-    db.transaction.findMany({ where: { ...reportingWhere(userId, period, 'INR'), kind: 'expense' } }),
-    db.transaction.findMany({ where: { ...reportingWhere(userId, undefined, 'INR'), kind: 'expense', isAnomaly: true, legacy: false } }),
+  const [totals, anomalies, budgets] = await readLegacyINR(prisma, userId, db => Promise.all([
+    reportExpensesByCategory(db, userId, period),
+    db.transaction.findMany({ where: { ...reportingWhere(userId, undefined, 'INR'), kind: 'expense', isAnomaly: true, legacy: false },
+      orderBy: [{ financialDate: 'desc' }, { id: 'desc' }], take: 100 }),
     db.budget.findMany({ where: { userId } })
   ]));
   try {
 
     // 1. Budgets Alerts
-    const totals = expenseTotals(transactions, budgetCategory);
     for (const b of budgets) {
       const spent = totals.get(budgetCategory(b));
       if (!spent) continue;
@@ -151,7 +151,7 @@ export const checkAndGenerateAlerts = async (userId) => {
 export const fetchNotifications = async (userId) => {
   return readLegacyINR(prisma, userId, db => db.notification.findMany({
     where: { userId },
-    orderBy: { createdAt: 'desc' }
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 100
   }));
 };
 

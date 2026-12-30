@@ -136,6 +136,34 @@ test('ordinary authorization failures and unsafe requests are not replayed', asy
   assert.equal(refreshes, 1);
 });
 
+test('rate-limit replies show a bounded wait and never replay a financial mutation', async () => {
+  let writes = 0;
+  const auth = fixture({ fetch: async url => {
+    switch (new URL(url).pathname) {
+      case '/api/profile': return result(200);
+      case '/api/auth/csrf': return result(200, { csrfToken: 'csrf' });
+      case '/api/transactions':
+        writes++;
+        return Response.json({ code: 'RATE_LIMITED' }, { status: 429, headers: {
+          'Retry-After': writes === 1 ? '12' : '6000', ...(writes === 2 && { [header]: firstContext })
+        } });
+      default: assert.fail('Unexpected replay or refresh');
+    }
+  } });
+  await auth.verify();
+  const send = () => auth.request('/api/transactions', { method: 'POST', body: '{}' });
+  const first = await send();
+  assert.equal(first.status, 429);
+  assert.equal(first.headers.get('Retry-After'), '12');
+  assert.deepEqual(await first.json(), { error: 'Too many requests. Try again in 12 seconds.' });
+  assert.equal(writes, 1);
+  const second = await send();
+  assert.equal(second.status, 429);
+  assert.equal(second.headers.get('Retry-After'), null);
+  assert.deepEqual(await second.json(), { error: 'Too many requests. Try again shortly.' });
+  assert.equal(writes, 2);
+});
+
 test('an ambiguous refresh failure blocks a second attempt across tabs until sign-in', async () => {
   const storage = store();
   const shared = locks();

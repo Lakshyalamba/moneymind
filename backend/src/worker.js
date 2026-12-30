@@ -1,6 +1,5 @@
 import { isAbsolute } from 'node:path';
 import { PrismaClient } from '@prisma/client';
-import { runWorker } from './modules/processing/worker.js';
 import { webhookEncryptionKey } from './modules/webhooks/webhookSecrets.js';
 
 function localConfiguration(env) {
@@ -24,6 +23,7 @@ function localConfiguration(env) {
 
 async function main() {
   const { datasourceUrl, ...options } = localConfiguration(process.env);
+  const { runWorker } = await import('./modules/processing/worker.js');
   const db = new PrismaClient({ datasourceUrl });
   const stop = new AbortController();
   let deadline;

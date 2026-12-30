@@ -1,12 +1,12 @@
+import { reportCash, reportExpensesByCategory } from '../transactions/reportingQueries.js';
+import { prisma } from '../../shared/database/client.js';
 import { completeINRReport, readLegacyINR } from '../../shared/finance/legacyReports.js';
-import { PrismaClient } from '@prisma/client';
 import aiProviderFactory from './providers/ProviderFactory.js';
 import FallbackAIProvider, { buildLocalFinancialAdvice } from './providers/FallbackAIProvider.js';
 import { percentage, serializeAmount } from '../../shared/finance/money.js';
 import { getThreePeriods } from '../../shared/utils/date.js';
-import { budgetActual, budgetCategory, cashFlow, expenseTotals, reportingFields, reportingWhere } from '../transactions/transactionReports.js';
+import { budgetActual } from '../transactions/transactionReports.js';
 
-const prisma = new PrismaClient();
 
 /**
  * Strips PII (emails, phone numbers) from text strings.
@@ -89,21 +89,21 @@ INSTRUCTIONS & CONSTRAINTS:
 
 export const aggregateFinancialContext = async userId => {
   const periods = getThreePeriods('current-month');
-  const [current, previous, budgets, goals, recurring, unresolvedSubscriptions] = await readLegacyINR(prisma, userId, db => Promise.all([
-    db.transaction.findMany({ where: reportingWhere(userId, periods.current, 'INR'), select: reportingFields }),
-    db.transaction.findMany({ where: reportingWhere(userId, periods.previous, 'INR'), select: reportingFields }),
-    db.budget.findMany({ where: { userId } }),
-    db.goal.findMany({ where: { userId } }),
-    db.recurringSchedule.findMany({ where: { userId, status: 'ACTIVE' }, orderBy: { nextDue: 'asc' }, take: 50 }),
+  const [current, previous, byCategory, budgets, goals, recurring, unresolvedSubscriptions] = await readLegacyINR(prisma, userId, db => Promise.all([
+    reportCash(db, userId, periods.current),
+    reportCash(db, userId, periods.previous),
+    reportExpensesByCategory(db, userId, periods.current),
+    db.budget.findMany({ where: { userId }, orderBy: { id: 'asc' }, take: 25, select: { category: true, limit: true } }),
+    db.goal.findMany({ where: { userId }, orderBy: { id: 'asc' }, take: 25, select: { title: true, targetAmount: true, currentAmount: true, deadline: true } }),
+    db.recurringSchedule.findMany({ where: { userId, status: 'ACTIVE' }, orderBy: [{ nextDue: 'asc' }, { id: 'asc' }], take: 25,
+      select: { name: true, frequency: true, nextDue: true, amount: true, currency: true, subscription: true, provider: true } }),
     db.recurringTransaction.count({ where: { userId, isSubscription: true, adoptedSchedule: { is: null } } })
   ]));
   const money = amount => serializeAmount(amount, 'INR');
-  const summary = (rows, period) => {
-    const { income, expenses, netCashFlow } = cashFlow(rows);
+  const summary = ({ income, expenses, netCashFlow }, period) => {
     return { period, income: money(income), expenses: money(expenses), savings: money(netCashFlow),
       savingsRate: percentage(netCashFlow, income) ?? '0.0000' };
   };
-  const byCategory = expenseTotals(current, budgetCategory);
   const schedule = row => ({
     name: row.name, frequency: row.frequency, nextOccurrence: row.nextDue.toISOString().slice(0, 10),
     expectedAmount: serializeAmount(row.amount, row.currency), currency: row.currency

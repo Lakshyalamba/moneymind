@@ -602,7 +602,11 @@ test('atomic statement import with PostgreSQL, restricted runtime and the real A
     assert.equal((await first.send(root + '/' + preview.id + '/review', { ...bind(preview), changes: [] })).status, 409);
     assert.equal((await imports.purgeImports(first.userId, preview.id, db)).removed, 0);
     const stagedCount = await db.importBatch.count({ where: { userId: first.userId } });
-    for (let i = 0; i < 12; i++) {
+    const quota = await db.rateLimitCounter.findFirstOrThrow({
+      where: { policy: 'import-stage-ip', expiresAt: { gt: new Date() } }
+    });
+    assert.ok(quota.used >= 4 && quota.used < 12, 'Previous upload attempts must survive the API restart');
+    for (let i = 0; i < 12 - quota.used; i++) {
       const prefix = i % 2 ? '/api/v1' : '/api';
       assert.equal((await first.send(prefix + '/transactions/import/preview', { format: 'csv', file: '', config: {} })).status, 400);
     }

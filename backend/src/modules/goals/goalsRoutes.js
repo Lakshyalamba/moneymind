@@ -1,3 +1,4 @@
+import { financialMutationQuota } from '../../shared/middleware/rateLimit.js';
 import express from 'express';
 import { authenticateToken } from '../../shared/middleware/auth.js';
 import { validateBody } from '../../shared/middleware/validation.js';
@@ -17,8 +18,8 @@ const goalUpdateSchema = {
 };
 
 router.get('/goals', authenticateToken, goalsController.listGoals);
-router.post('/goals', authenticateToken, validateBody(goalSchema), goalsController.createGoal);
-router.put('/goals/:id', authenticateToken, validateBody(goalUpdateSchema), goalsController.updateGoal);
-router.delete('/goals/:id', authenticateToken, goalsController.deleteGoal);
+router.post('/goals', authenticateToken, financialMutationQuota, validateBody(goalSchema), goalsController.createGoal);
+router.put('/goals/:id', authenticateToken, financialMutationQuota, validateBody(goalUpdateSchema), goalsController.updateGoal);
+router.delete('/goals/:id', authenticateToken, financialMutationQuota, goalsController.deleteGoal);
 
 export default router;

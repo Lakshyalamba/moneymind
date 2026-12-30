@@ -1,6 +1,6 @@
+import { prisma } from './shared/database/client.js';
 import { randomBytes } from 'node:crypto';
 import express from 'express';
-import { PrismaClient } from '@prisma/client';
 import ledgerRoutes from './modules/ledger/ledgerRoutes.js';
 import { ledgerOpenApiPaths, ledgerSecuritySchemes } from './modules/ledger/ledgerOpenApi.js';
 import authRoutes from './modules/auth/authRoutes.js';
@@ -12,12 +12,10 @@ import { recurrencePaths } from './modules/recurrence/openApi.js';
 import subscriptionsRoutes from './modules/subscriptions/subscriptionsRoutes.js';
 import notificationsRoutes from './modules/notifications/notificationsRoutes.js';
 import analyticsRoutes from './modules/analytics/analyticsRoutes.js';
-import aiRoutes from './modules/ai/aiRoutes.js';
 import processingRoutes from './modules/processing/statusRoutes.js';
 import webhookRoutes from './modules/webhooks/webhookRoutes.js';
 
 const router = express.Router();
-const prisma = new PrismaClient();
 
 // Mount domain modules
 router.use(authRoutes);
@@ -28,7 +26,6 @@ router.use(goalsRoutes);
 router.use(subscriptionsRoutes);
 router.use(notificationsRoutes);
 router.use(analyticsRoutes);
-router.use(aiRoutes);
 router.use(webhookRoutes);
 router.use(processingRoutes);
 
@@ -96,6 +93,15 @@ router.get('/openapi.json', (req, res) => {
       '/api/transactions': {
         get: {
           summary: 'List user transactions with sorting and pagination',
+          parameters: [
+            { name: 'pagination', in: 'query', schema: { type: 'string', enum: ['cursor'] },
+              description: 'Optional canonical financial-date order. Omit page in cursor mode.' },
+            { name: 'cursor', in: 'query', schema: { type: 'string', maxLength: 180 } },
+            { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100 } },
+            ...['from', 'to'].map(name => ({ name, in: 'query', schema: { type: 'string', format: 'date' } })),
+            { name: 'accountId', in: 'query', schema: { type: 'string', format: 'uuid' } },
+            { name: 'currency', in: 'query', schema: { type: 'string', enum: ['INR', 'USD', 'EUR', 'JPY'] } }
+          ],
           responses: {
             200: { description: 'List of transactions' }
           }
@@ -127,6 +133,23 @@ router.get('/openapi.json', (req, res) => {
           },
           responses: {
             201: { description: 'Created successfully' }
+          }
+        }
+      },
+      '/api/transactions/export': {
+        get: {
+          summary: 'Export up to 10,000 transactions in one date range',
+          security: [{ browserSession: [] }, { bearerSession: [] }],
+          parameters: [
+            { name: 'format', in: 'query', schema: { type: 'string', enum: ['csv', 'json'] } },
+            ...['from', 'to'].map(name => ({
+              name, in: 'query', schema: { type: 'string', format: 'date' },
+              description: 'Inclusive canonical financial date bound'
+            }))
+          ],
+          responses: {
+            200: { description: 'Complete export for the selected range' },
+            422: { description: 'Range exceeds 10,000 transactions. Supply narrower date bounds.' }
           }
         }
       },

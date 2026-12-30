@@ -373,6 +373,15 @@ try {
       return ['₹100.00','₹40.00','₹60.00'].every(value => values.includes(value));
     })()`), 'Corrected exact dashboard labels did not render');
     console.log('PASS dashboard explains the unresolved record, then renders INR 100.00 / 40.00 / 60.00 after confirmation');
+    const cursorRead = await a.evaluate(`(async () => {
+      const path = '/api/transactions?pagination=cursor&limit=1';
+      const first = await fetch(path).then(response => response.json());
+      const second = await fetch(path + '&cursor=' + encodeURIComponent(first.nextCursor)).then(response => response.json());
+      return [first.transactions[0].id, second.transactions[0].id, Boolean(first.nextCursor)];
+    })()`);
+    assert.equal(cursorRead[2], true);
+    assert.notEqual(cursorRead[0], cursorRead[1]);
+    console.log('PASS browser session traversed the canonical transaction cursor without repeating an ID');
     const choosePeriod = value => a.evaluate(`(() => {
       const select = document.querySelector('.period-select');
       select.value = ${JSON.stringify(value)};
@@ -387,6 +396,30 @@ try {
       port1.onmessage = () => { port1.close(); port2.close(); resolve(); };
       port2.postMessage(null);
     })`);
+    const setFixtureQuota = used => execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import assert from 'node:assert/strict';
+      import { prisma } from './src/shared/database/client.js';
+      try {
+        const [{ remaining }] = await prisma.$queryRaw\`SELECT (60 - mod(floor(extract(epoch FROM statement_timestamp()))::int, 60)) AS remaining\`;
+        if (remaining < 4) await new Promise(resolve => setTimeout(resolve, (remaining + 1) * 1000));
+        const changed = await prisma.$executeRaw\`
+          UPDATE "RateLimitCounter" SET used = \${Number(process.argv[1])},
+            "expiresAt" = to_timestamp((floor(extract(epoch FROM statement_timestamp()) / 60) + 1) * 60)
+          WHERE policy = 'http-ip'
+        \`;
+        assert.equal(changed, 1);
+      } finally { await prisma.$disconnect(); }
+    `, String(used)], { encoding: 'utf8', env: { PATH: process.env.PATH, DATABASE_URL: process.env.E2E_DATABASE_URL } });
+    setFixtureQuota(200);
+    await choosePeriod('previous-month');
+    await eventually(() => a.evaluate("document.querySelector('.analytics-error-card')?.innerText.includes('Too many requests')"),
+      'A real HTTP quota rejection did not render bounded retry feedback');
+    setFixtureQuota(1);
+    await a.evaluate("document.querySelector('.analytics-error-card .retry-btn').click()");
+    await waitReport('previous-month', '₹700.00');
+    await choosePeriod('current-month');
+    await waitReport('current-month', '₹100.00');
+    console.log('PASS browser displayed throttling feedback and restored the exact report on manual retry');
     for (const scenario of ['forward', 'incomplete', 'network-error']) {
       const count = await a.evaluate('window.r2CompletedPrevious');
       const previous = delayReport('previous-month', scenario);

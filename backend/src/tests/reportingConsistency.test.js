@@ -208,11 +208,11 @@ test('an INR report keeps the guard and report rows in one snapshot during concu
 
     // The separately scoped writer commits after the first guard read, before the report continues.
     const guardWithConcurrentWrite = write => db.$extends({
-      query: { transaction: { async findFirst({ args, query }) {
+      query: { async $queryRaw({ args, query }) {
         const result = await query(args);
         await write();
         return result;
-      } } }
+      } }
     });
     const readRows = tx => tx.transaction.findMany({ where: reportingWhere(userId, period, 'INR') });
 

@@ -32,6 +32,7 @@ console.log(relativeTestFiles.map(f => `  - ${f}`).join('\n'));
 const result = spawnSync(process.execPath, [
   '--test-reporter=tap',
   '--test',
+  '--import', './src/tests/fixtures/integrationDatabase.mjs',
   ...relativeTestFiles
 ], {
   stdio: 'inherit',

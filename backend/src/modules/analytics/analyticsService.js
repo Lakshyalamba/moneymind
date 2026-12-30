@@ -1,14 +1,23 @@
+import { prisma } from '../../shared/database/client.js';
 import { completeINRReport, readLegacyINR } from '../../shared/finance/legacyReports.js';
-import { PrismaClient } from '@prisma/client';
 import { getThreePeriods, formatDate, monthStart, monthToDate, shiftDays } from '../../shared/utils/date.js';
-import { compare, percentage, serializeAmount, sum } from '../../shared/finance/money.js';
-import { budgetActual, budgetCategory, cashFlow, expenseTotals, reportingFields, reportingWhere } from '../transactions/transactionReports.js';
-
-const prisma = new PrismaClient();
+import { percentage, serializeAmount } from '../../shared/finance/money.js';
+import { budgetActual, budgetCategory, cashFlow, expenseTotals, reportingWhere } from '../transactions/transactionReports.js';
+import { reportCash, reportDailyExpenses, reportExpenseBreakdown, reportExpensesByCategory,
+  reportMonthly } from '../transactions/reportingQueries.js';
 
 export const calculateFinancialHealth = (current, previous, allTime, budgets, goals, period) => {
-  const { income: curIncome, expenses: curExpense, netCashFlow: savings } = cashFlow(current);
-  const { expenses: prevExpense } = cashFlow(previous);
+  const historical = cashFlow(allTime);
+  const expenseMonths = expenseTotals(allTime, row => formatDate(row.financialDate).slice(0, 7)).size;
+  return scoreFinancialHealth(
+    { ...cashFlow(current), count: current.length }, { ...cashFlow(previous), count: previous.length },
+    { ...historical, expenseMonths }, budgets.length ? expenseTotals(current, budgetCategory) : new Map(), budgets, goals, period
+  );
+};
+
+function scoreFinancialHealth(current, previous, historical, spending, budgets, goals, period) {
+  const { income: curIncome, expenses: curExpense, netCashFlow: savings } = current;
+  const { expenses: prevExpense } = previous;
 
   const components = [];
 
@@ -16,7 +25,7 @@ export const calculateFinancialHealth = (current, previous, allTime, budgets, go
   const savingsRate = Number(percentage(savings, curIncome) ?? 0);
   let savingsRateScore = 0;
   let savingsRateExplanation = '';
-  if (current.length === 0) {
+  if (current.count === 0) {
     savingsRateExplanation = 'No financial activity recorded in this period.';
   } else if (savings.isNegative()) {
     savingsRateExplanation = `Negative net cash flow. Recorded expenses exceeded income by ₹${serializeAmount(savings.abs(), 'INR')}.`;
@@ -51,7 +60,6 @@ export const calculateFinancialHealth = (current, previous, allTime, budgets, go
     budgetExplanation = 'Budget discipline compares spending from the start of one calendar month to monthly limits.';
   } else {
     let totalBudgetScore = 0;
-    const spending = expenseTotals(current, budgetCategory);
     budgets.forEach(budget => {
       const spent = spending.get(budgetCategory(budget));
       const overLimit = budget.limit.gt(0) && spent?.gt(budget.limit);
@@ -76,7 +84,7 @@ export const calculateFinancialHealth = (current, previous, allTime, budgets, go
   let stabilityExplanation = '';
   let stabilityStatus = 'active';
 
-  if (previous.length === 0) {
+  if (previous.count === 0) {
     stabilityStatus = 'unavailable';
     stabilityExplanation = 'Stability score requires transaction history from the previous period.';
   } else if (prevExpense.isZero() && curExpense.gt(0)) {
@@ -140,10 +148,9 @@ export const calculateFinancialHealth = (current, previous, allTime, budgets, go
   });
 
   // 5. Emergency Buffer (15 pts)
-  const { netCashFlow } = cashFlow(allTime);
-  const expenseMonths = expenseTotals(allTime, row => formatDate(row.financialDate).slice(0, 7));
-  if (expenseMonths.size > 0) {
-    const bufferMonths = netCashFlow.times(expenseMonths.size).div(sum([...expenseMonths.values()])).toNumber();
+  const { netCashFlow, expenses, expenseMonths } = historical;
+  if (expenseMonths > 0) {
+    const bufferMonths = netCashFlow.times(expenseMonths).div(expenses).toNumber();
 
     let bufferScore = 0;
     let bufferExplanation = '';
@@ -189,16 +196,6 @@ export const calculateFinancialHealth = (current, previous, allTime, budgets, go
     score,
     components
   };
-};
-
-function readAnalyticsData(userId, periods) {
-  return readLegacyINR(prisma, userId, db => Promise.all([
-    ...periods.map(period => db.transaction.findMany({
-      where: reportingWhere(userId, period, 'INR'), select: { ...reportingFields, recurringOccurrence: { select: { scheduleId: true } } }
-    })),
-    db.goal.findMany({ where: { userId } }),
-    db.budget.findMany({ where: { userId } })
-  ]));
 }
 
 const amountString = amount => serializeAmount(amount, 'INR');
@@ -210,27 +207,33 @@ export const fetchAnalyticsData = async (userId, queryParams) => {
   const { period = 'current-month', startDate, endDate } = queryParams;
   const today = new Date();
   const periods = getThreePeriods(period, startDate, endDate, today);
-  const [current, previous, allTime, goals, budgets] = await readAnalyticsData(
-    userId, [periods.current, periods.previous, undefined]
-  );
-  const selected = cashFlow(current);
-  const prior = cashFlow(previous);
-  const { netCashFlow } = cashFlow(allTime);
+  const budgetPeriod = monthToDate(today);
+  const { selected, prior, netCashFlow, byCategory, byDay, byMonth, breakdown, spending, goals, budgets } =
+    await readLegacyINR(prisma, userId, async db => {
+      const [selected, prior, allTime, byCategory, byDay, byMonth, breakdown, spending, goals, budgets] = await Promise.all([
+        reportCash(db, userId, periods.current), reportCash(db, userId, periods.previous),
+        reportCash(db, userId),
+        reportExpensesByCategory(db, userId, periods.current, 26), reportDailyExpenses(db, userId, periods.current),
+        reportMonthly(db, userId, { start: formatDate(monthStart(today, -5)), end: formatDate(today) }),
+        reportExpenseBreakdown(db, userId, periods.current), reportExpensesByCategory(db, userId, budgetPeriod),
+        db.goal.findMany({ where: { userId }, orderBy: { id: 'asc' }, take: 101 }),
+        db.budget.findMany({ where: { userId }, orderBy: { id: 'asc' }, take: 101 })
+      ]);
+      return { selected, prior, netCashFlow: allTime.netCashFlow, byCategory, byDay, byMonth, breakdown, spending, goals, budgets };
+    });
   const { start, end } = periods.current;
   const savingsRate = percentNumber(selected.netCashFlow, selected.income);
   const incomeChange = change(selected.income, prior.income);
   const expenseChange = change(selected.expenses, prior.expenses);
   const savingsChange = change(selected.netCashFlow, prior.netCashFlow);
 
-  const byCategory = expenseTotals(current, row => row.category);
-  const categoryBreakdown = [...byCategory].sort(([, a], [, b]) => compare(b, a))
+  const categoryBreakdown = [...byCategory].slice(0, 25)
     .map(([category, amount]) => ({
       category, amount: amountString(amount), percentage: percentNumber(amount, selected.expenses)
     }));
   const topCategories = categoryBreakdown.slice(0, 5);
 
   // Numeric series are projections for charts. Sum each bucket in Decimal first.
-  const byDay = expenseTotals(current, row => formatDate(row.financialDate));
   const dailyTrend = [];
   const lastDay = new Date(end);
   for (let day = new Date(start); day <= lastDay; day = shiftDays(day, 1)) {
@@ -238,14 +241,10 @@ export const fetchAnalyticsData = async (userId, queryParams) => {
     dailyTrend.push({ date, amount: Number(byDay.get(date) ?? 0) });
   }
   const monthlyTrend = [];
-  const byMonth = Map.groupBy(
-    allTime.filter(row => row.financialDate <= today),
-    row => formatDate(row.financialDate).slice(0, 7)
-  );
   for (let offset = -5; offset <= 0; offset++) {
     const first = monthStart(today, offset);
     const yearMonth = formatDate(first).slice(0, 7);
-    const totals = cashFlow(byMonth.get(yearMonth) ?? []);
+    const totals = byMonth.get(yearMonth) ?? cashFlow([]);
     monthlyTrend.push({
       yearMonth,
       month: first.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' }),
@@ -255,28 +254,17 @@ export const fetchAnalyticsData = async (userId, queryParams) => {
     });
   }
 
-  const expenses = current.filter(row => row.kind === 'expense');
-  const fixed = row => ['housing', 'utilities'].includes(budgetCategory(row));
-  const periodicNotes = /subscription|monthly|recurring/;
-  const fixedExpenses = sum(expenses.filter(fixed).map(row => row.amount));
-  const recurringExpenses = sum(expenses.filter(row => row.recurringOccurrence || fixed(row) || periodicNotes.test((row.note ?? '').toLowerCase()))
-    .map(row => row.amount));
+  const { fixed: fixedExpenses, recurring: recurringExpenses } = breakdown;
   const first = new Date(start);
   const last = new Date(end);
   const months = (last.getUTCFullYear() - first.getUTCFullYear()) * 12 + last.getUTCMonth() - first.getUTCMonth() + 1;
 
-  const budgetPeriod = monthToDate(today);
-  const budgetRows = allTime.filter(row => {
-    const date = formatDate(row.financialDate);
-    return date >= budgetPeriod.start && date <= budgetPeriod.end;
-  });
-  const spending = expenseTotals(budgetRows, budgetCategory);
-  const budgetUtilization = budgets.map(budget => {
+  const budgetUtilization = budgets.slice(0, 100).map(budget => {
     const actual = budgetActual(budget, spending);
     return { id: budget.id, category: budget.category, ...actual, period: budgetPeriod,
       percentage: actual.percentageUsed };
   });
-  const goalProgress = goals.map(goal => ({
+  const goalProgress = goals.slice(0, 100).map(goal => ({
     id: goal.id,
     title: goal.title,
     targetAmount: amountString(goal.targetAmount),
@@ -321,6 +309,7 @@ export const fetchAnalyticsData = async (userId, queryParams) => {
     },
     comparison: { incomeChange, expenseChange, savingsChange },
     categoryBreakdown, topCategories, dailyTrend, monthlyTrend,
+    detailLimits: { categoriesTruncated: byCategory.size > 25, budgetsTruncated: budgets.length > 100, goalsTruncated: goals.length > 100 },
     averages: {
       averageDailySpending: selected.expenses.div(dailyTrend.length).toFixed(2),
       averageMonthlySpending: selected.expenses.div(months).toFixed(2)
@@ -339,12 +328,16 @@ export const fetchFinancialHealthScore = async (userId, queryParams) => {
   const { period = 'current-month', startDate, endDate } = queryParams;
   const periods = getThreePeriods(period, startDate, endDate);
 
-  const [current, previous, prePrevious, allTime, goals, budgets] = await readAnalyticsData(
-    userId, [periods.current, periods.previous, periods.prePrevious, undefined]
-  );
-  const through = end => allTime.filter(row => formatDate(row.financialDate) <= end);
-  const currentResult = calculateFinancialHealth(current, previous, through(periods.current.end), budgets, goals, periods.current);
-  const previousResult = calculateFinancialHealth(previous, prePrevious, through(periods.previous.end), budgets, goals, periods.previous);
+  const [current, previous, prePrevious, throughCurrent, throughPrevious, currentCategories, previousCategories, goals, budgets] =
+    await readLegacyINR(prisma, userId, db => Promise.all([
+      reportCash(db, userId, periods.current), reportCash(db, userId, periods.previous), reportCash(db, userId, periods.prePrevious),
+      reportCash(db, userId, { end: periods.current.end }), reportCash(db, userId, { end: periods.previous.end }),
+      reportExpensesByCategory(db, userId, periods.current), reportExpensesByCategory(db, userId, periods.previous),
+      db.goal.findMany({ where: { userId }, select: { currentAmount: true, targetAmount: true } }),
+      db.budget.findMany({ where: { userId }, select: { limit: true, category: true } })
+    ]));
+  const currentResult = scoreFinancialHealth(current, previous, throughCurrent, currentCategories, budgets, goals, periods.current);
+  const previousResult = scoreFinancialHealth(previous, prePrevious, throughPrevious, previousCategories, budgets, goals, periods.previous);
 
   const currentScore = currentResult.score;
   const previousScore = previousResult.score;
@@ -398,7 +391,7 @@ export const fetchFinancialHealthScore = async (userId, queryParams) => {
 export const fetchAnomalies = async (userId) => {
   const anomalies = await readLegacyINR(prisma, userId, db => db.transaction.findMany({
     where: { ...reportingWhere(userId, undefined, 'INR'), kind: 'expense', isAnomaly: true, legacy: false },
-    orderBy: { financialDate: 'desc' }
+    orderBy: [{ financialDate: 'desc' }, { id: 'desc' }], take: 100
   }));
   return anomalies.map(t => ({
     ...t,

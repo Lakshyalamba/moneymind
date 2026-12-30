@@ -1,11 +1,11 @@
+import { prisma } from '../../shared/database/client.js';
 import { completeINRReport, readLegacyINR } from '../../shared/finance/legacyReports.js';
-import { PrismaClient } from '@prisma/client';
 
 import { monthStart, monthToDate, shiftDays } from '../../shared/utils/date.js';
-import { budgetActual, budgetCategory, expenseTotals, reportingFields, reportingWhere } from '../transactions/transactionReports.js';
+import { budgetActual, budgetCategory } from '../transactions/transactionReports.js';
+import { reportExpensesByCategory } from '../transactions/reportingQueries.js';
 import { compare, subtract } from '../../shared/finance/money.js';
 
-const prisma = new PrismaClient();
 
 export const fetchBudgetsWithForecast = async (userId) => {
   const today = new Date();
@@ -13,11 +13,10 @@ export const fetchBudgetsWithForecast = async (userId) => {
   const daysElapsed = today.getUTCDate();
   const totalDaysInMonth = shiftDays(monthStart(today, 1), -1).getUTCDate();
   const daysRemaining = totalDaysInMonth - daysElapsed;
-  const [budgets, transactions] = await readLegacyINR(prisma, userId, db => Promise.all([
+  const [budgets, spending] = await readLegacyINR(prisma, userId, db => Promise.all([
     db.budget.findMany({ where: { userId }, orderBy: { category: 'asc' } }),
-    db.transaction.findMany({ where: { ...reportingWhere(userId, period, 'INR'), kind: 'expense' }, select: reportingFields })
+    reportExpensesByCategory(db, userId, period)
   ]));
-  const spending = expenseTotals(transactions, budgetCategory);
   return budgets.map(budget => {
     const actual = budgetActual(budget, spending);
     const spent = spending.get(budgetCategory(budget));

@@ -32,6 +32,7 @@ model User {
   ledgerRequests        LedgerRequest[]
   recurringSchedules    RecurringSchedule[]
   importBatches         ImportBatch[]
+  quotaCounters         RateLimitCounter[]
   outboxEvents          OutboxEvent[]
   durableJobs           DurableJob[]
 }
@@ -73,6 +74,7 @@ model Transaction {
   @@unique([id, userId])
   @@index([userId, date])
   @@index([userId, financialDate])
+  @@index([userId, financialDate(sort: Desc), id(sort: Desc)])
 }
 
 model Goal {
@@ -155,6 +157,7 @@ model Notification {
 
   @@unique([userId, refId])
   @@index([userId, isRead])
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
 }
 
 model WebhookSubscription {
@@ -520,4 +523,17 @@ model DurableJob {
   @@index([state, availableAt, id])
   @@index([state, leaseUntil, id])
   @@index([state, finishedAt])
+}
+
+model RateLimitCounter {
+  policy    String   @db.VarChar(32)
+  identity  String   @db.Char(64)
+  expiresAt DateTime @db.Timestamptz(0)
+  used      Int
+  ownerId   Int?
+  owner     User?    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@id([policy, identity])
+  @@index([ownerId])
+  @@index([expiresAt, policy, identity])
 }

@@ -6,10 +6,14 @@ export const completeINRReport = Object.freeze({ currency: 'INR', complete: true
 
 export function readLegacyINR(prisma, userId, read) {
   return prisma.$transaction(async db => {
-    const incompatible = await db.transaction.findFirst({
-      where: { userId, ...excludeVoidedTransactions, OR: [{ currency: null }, { currency: { not: 'INR' } }] },
-      select: { id: true }
-    });
+    const [incompatible] = await db.$queryRaw`
+      SELECT 1 FROM "Transaction" t WHERE t."userId" = ${userId}
+        AND t.currency IS DISTINCT FROM 'INR'::"TransactionCurrency"
+        AND NOT EXISTS (SELECT 1 FROM "LedgerEvent" posting
+          JOIN "LedgerEvent" reversal ON reversal."reversesId" = posting.id
+          WHERE posting."transactionId" = t.id AND posting."userId" = t."userId")
+      LIMIT 1
+    `;
     if (incompatible) {
       const [unresolvedCount, otherCurrencyCount] = await Promise.all([
         db.transaction.count({ where: { userId, ...excludeVoidedTransactions, currency: null } }),

@@ -1,6 +1,5 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../shared/database/client.js';
 
-const prisma = new PrismaClient();
 
 export const fetchGoals = async (userId) => {
   const goals = await prisma.goal.findMany({

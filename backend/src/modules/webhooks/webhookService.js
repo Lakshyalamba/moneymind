@@ -1,11 +1,10 @@
+import { prisma } from '../../shared/database/client.js';
 import { createHmac } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
 import { validateDestination, WebhookError } from './destination.js';
 import { encryptSigningSecret, newSigningSecret, webhookEncryptionKey } from './webhookSecrets.js';
 
 import { transactionEvents, alertEvents } from '../processing/outbox.js';
 
-const prisma = new PrismaClient();
 const supportedEvents = new Set([...transactionEvents, ...alertEvents, '*']);
 const capacity = 4;
 

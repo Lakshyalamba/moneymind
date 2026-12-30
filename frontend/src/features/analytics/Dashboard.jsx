@@ -703,6 +703,7 @@ function Dashboard() {
             <div className="chart-card-wrapper">
               <h3>Spending by Category</h3>
               <div className="chart-container-inner">
+                {analyticsData.detailLimits?.categoriesTruncated && <p>Showing the 25 highest spending categories.</p>}
                 {analyticsData.categoryBreakdown.length === 0 ? (
                   <div className="chart-empty-state">No expenses to classify by category.</div>
                 ) : (

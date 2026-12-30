@@ -1,8 +1,7 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../../shared/database/client.js';
 import NotificationProvider from './NotificationProvider.js';
 import { publishEvent } from '../../processing/outbox.js';
 
-const prisma = new PrismaClient();
 
 function webhookType(type, refId) {
   if (type === 'budget_exceeded') return 'budget.exceeded';

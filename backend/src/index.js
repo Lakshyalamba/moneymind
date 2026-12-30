@@ -1,12 +1,15 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import routes from './routes.js';
+import aiRoutes from './modules/ai/aiRoutes.js';
+import { prisma } from './shared/database/client.js';
 import importRoutes from './modules/imports/importRoutes.js';
 import { handleRouteError } from './shared/errors/handler.js';
-import { createIpRateLimiter } from './shared/middleware/rateLimit.js';
+import { cleanupRateLimits, configureTrustedProxy, rateLimit } from './shared/middleware/rateLimit.js';
 import { createBrowserSecurity } from './shared/middleware/browserSecurity.js';
 
 const app = express();
+configureTrustedProxy(app);
 const PORT = process.env.PORT || 3333;
 
 const browserSecurity = createBrowserSecurity();
@@ -21,19 +24,24 @@ app.use((req, res, next) => {
   next();
 });
 
-const globalRateLimiter = createIpRateLimiter({
-  limit: 200, message: 'Too many requests. Please try again later.'
-});
-app.use((req, res, next) => req.path === '/api/health' ? next() : globalRateLimiter(req, res, next));
-
 app.use(browserSecurity.cors);
+
+const globalRateLimiter = rateLimit('http-ip', 200);
+app.use((req, res, next) => req.method === 'GET' && ['/api/health', '/api/v1/health'].includes(req.path)
+  ? next() : globalRateLimiter(req, res, next));
 
 app.use(cookieParser());
 app.use(['/api/v1/transactions/import', '/api/transactions/import'], browserSecurity.protect, importRoutes);
+app.use(['/api/v1/ai', '/api/ai'], browserSecurity.protect, aiRoutes);
 
-app.use(express.json());
-
-app.use(['/api/v1', '/api'], browserSecurity.protect, routes);
+const preliminary = express.Router();
+preliminary.post('/login', rateLimit('login-ip', 30));
+preliminary.post('/signup', rateLimit('signup-ip', 30));
+preliminary.post('/auth/refresh-token', rateLimit('refresh-ip', 45));
+preliminary.post('/auth/google', rateLimit('oauth-ip', 30));
+preliminary.post('/auth/google/link', rateLimit('oauth-link-ip', 30));
+preliminary.get('/auth/google/callback', rateLimit('oauth-callback-ip', 45));
+app.use(['/api/v1', '/api'], preliminary, express.json(), browserSecurity.protect, routes);
 
 // 3. Centralized Production Error Handler (Hides DB details, stack traces)
 app.use((err, _req, res, next) => {
@@ -54,3 +62,31 @@ server.on('error', (error) => {
   console.error('Server failed to start:', error);
   process.exit(1);
 });
+
+let cleaning;
+const timer = setInterval(() => {
+  if (cleaning) return;
+  cleaning = cleanupRateLimits().catch(() => {
+    console.error(JSON.stringify({ event: 'rate_limit_cleanup_failed' }));
+  }).finally(() => { cleaning = undefined; });
+}, 5000);
+timer.unref();
+
+function shutdown() {
+  clearInterval(timer);
+  const deadline = setTimeout(() => process.exit(1), 10_000);
+  deadline.unref();
+  server.close(async () => {
+    try {
+      await cleaning;
+      await prisma.$disconnect();
+    } catch {
+      console.error(JSON.stringify({ event: 'api_database_shutdown_failed' }));
+      process.exitCode = 1;
+    } finally {
+      clearTimeout(deadline);
+    }
+  });
+}
+process.once('SIGINT', shutdown);
+process.once('SIGTERM', shutdown);

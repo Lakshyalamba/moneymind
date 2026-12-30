@@ -1,11 +1,10 @@
+import { prisma } from '../../shared/database/client.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
 import { bearerRequest, browserCredentials, cookieNames, cookieOptions } from './browserPolicy.js';
 import { ACCESS_SECONDS, issueAccessToken, readAccessToken } from './accessToken.js';
 
 import { requireSessionContext, sessionContext, sessionContextCookie, sessionContextHeader } from './sessionContext.js';
 
-const prisma = new PrismaClient();
 const sessionLifetime = 30 * 24 * 60 * 60 * 1000;
 const refreshFormat = /^mmr_[A-Za-z0-9_-]{43}$/;
 const digestOf = token => createHash('sha256').update(token).digest('hex');

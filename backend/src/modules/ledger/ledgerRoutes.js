@@ -1,3 +1,4 @@
+import { financialMutationQuota } from '../../shared/middleware/rateLimit.js';
 import express from 'express';
 import { authenticateToken } from '../../shared/middleware/auth.js';
 import { requireLedgerContext } from './browserLedgerContext.js';
@@ -7,7 +8,8 @@ import { assignTransaction, correctOpening, createAccount, createTransfer, rever
 
 const router = express.Router();
 const endpoint = (handler, status = 200) => [
-  authenticateToken, requireLedgerContext, async (req, res) => {
+  authenticateToken, requireLedgerContext, (req, res, next) =>
+    req.method === 'GET' ? next() : financialMutationQuota(req, res, next), async (req, res) => {
     try {
       const result = await handler(req.user.userId, req, req.get('Idempotency-Key'));
       return res.status(status).json(result);

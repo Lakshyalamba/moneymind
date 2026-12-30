@@ -243,11 +243,19 @@ export function createBrowserAuth({
       invalidate('expired');
       return stoppedResponse(401);
     }
-    if (responseContext(response) !== expected) {
-      if (response.ok || responseContext(response) || response.status === 409) {
-        changed();
-        return stoppedResponse();
-      }
+    const tag = responseContext(response);
+    if (tag !== expected && (response.ok || tag || response.status === 409)) {
+      changed();
+      return stoppedResponse();
+    }
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get('Retry-After'));
+      const wait = Number.isInteger(seconds) && seconds >= 1 && seconds <= 60 ? seconds : null;
+      if (!await checkBodyContext(expected, requestedGeneration, signal)) return stoppedResponse();
+      return Response.json({ error: wait ? `Too many requests. Try again in ${wait} seconds.` : 'Too many requests. Try again shortly.' },
+        { status: 429, ...(wait && { headers: { 'Retry-After': String(wait) } }) });
+    }
+    if (tag !== expected) {
       // Pre-auth middleware can return a generic failure without a session context.
       return Response.json({ error: 'The request was rejected before session verification.' }, { status: response.status });
     }

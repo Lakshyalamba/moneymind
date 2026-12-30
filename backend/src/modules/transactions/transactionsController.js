@@ -46,7 +46,7 @@ export const deleteTransaction = async (req, res) => {
 export const exportTransactions = async (req, res) => {
   try {
     const format = req.query.format || 'csv';
-    const content = await transactionsService.exportTransactionsData(req.user.userId, format);
+    const content = await transactionsService.exportTransactionsData(req.user.userId, format, req.query);
     
     res.setHeader('Content-Type', format === 'csv' ? 'text/csv' : 'application/json');
     res.setHeader('Content-Disposition', `attachment; filename="transactions_${new Date().toISOString().slice(0,10)}.${format}"`);

@@ -1,11 +1,12 @@
+import { prisma as ledgerDb } from '../../shared/database/client.js';
+export { ledgerDb };
 import { publishEvent } from '../processing/outbox.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { compare, serializeAmount, subtract } from '../../shared/finance/money.js';
 import { serializeTransaction, transactionId } from '../transactions/transactionContract.js';
 import { conflict, date, day, denomination, exact, identifier, invalid, key, missing, object, text, today, type } from './ledgerContract.js';
 
-export const ledgerDb = new PrismaClient();
 
 export async function writeLedger(db, work, options) {
   for (let attempt = 0; attempt < 3; attempt++) {

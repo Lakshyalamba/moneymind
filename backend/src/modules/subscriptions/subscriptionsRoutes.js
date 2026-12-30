@@ -1,3 +1,4 @@
+import { financialMutationQuota } from '../../shared/middleware/rateLimit.js';
 import express from 'express';
 import { authenticateToken } from '../../shared/middleware/auth.js';
 import { requireLedgerContext } from '../ledger/browserLedgerContext.js';
@@ -7,7 +8,8 @@ import { processDue } from '../recurrence/processor.js';
 import { recurringEndpoint } from './subscriptionsController.js';
 
 const router = express.Router();
-const route = (action, status) => [authenticateToken, requireLedgerContext, recurringEndpoint(action, status)];
+const route = (action, status) => [authenticateToken, requireLedgerContext, (req, res, next) =>
+  req.method === 'GET' ? next() : financialMutationQuota(req, res, next), recurringEndpoint(action, status)];
 
 router.get('/recurring', ...route((user, req) => listSchedules(user, req.query)));
 router.get('/recurring/legacy', ...route((user, req) => listLegacy(user, req.query)));

@@ -1,17 +1,18 @@
 import express from 'express';
 import { authenticateToken } from '../../shared/middleware/auth.js';
-import { createIpRateLimiter } from '../../shared/middleware/rateLimit.js';
+import { rateLimit } from '../../shared/middleware/rateLimit.js';
 import { handleRouteError } from '../../shared/errors/handler.js';
 import { requireLedgerContext } from '../ledger/browserLedgerContext.js';
 import { identifier, missing, object } from '../ledger/ledgerContract.js';
 import { ledgerDb } from '../ledger/postingService.js';
 
 const router = express.Router();
-const processingStatusRateLimiter = createIpRateLimiter({
-  limit: 60, message: 'Too many processing status requests. Try again shortly.'
+const processingStatusRateLimiter = rateLimit('job-status-ip', 60, { message: 'Too many processing status requests. Try again shortly.'
 });
 
-router.get('/processing/jobs', processingStatusRateLimiter, authenticateToken, requireLedgerContext, async (req, res) => {
+const ownerStatusQuota = rateLimit('job-status-owner', 60, { owner: true });
+
+router.get('/processing/jobs', processingStatusRateLimiter, authenticateToken, requireLedgerContext, ownerStatusQuota, async (req, res) => {
   const userId = req.user.userId;
   res.set('Cache-Control', 'no-store');
   try {
