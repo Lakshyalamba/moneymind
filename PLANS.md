@@ -281,3 +281,8 @@ Use a PostgreSQL fixed window shared by API replicas and keep the worker separat
 3. **P2.5** Rehearse the documented migration, backup, restore and rollback sequence in one disposable environment with delivery disabled. Collect reusable evidence and preserve the production release gates. Begin P3 only after separate approval of the local foundation.
 
 The [local infrastructure contract](docs/engineering/INFRASTRUCTURE_READINESS.md) records the implementation and tests for this handoff. Independent local acceptance passed from the published P2.2 SHA. P3 can use the documented read-only financial tool inventory after explicit approval. Keep production release gates active.
+
+
+### P3.1–P3.3 implementation checkpoint
+
+The accepted infrastructure branch is the base for the local Copilot. The [Copilot architecture](docs/engineering/AI_COPILOT.md) covers ten authorized tools, bounded provider decisions, structured evidence and the controlled browser workflow. P3.1–P3.3 passed independent local review. Publication and P3.4–P3.5 require separate approval. Production Copilot enablement is deferred.

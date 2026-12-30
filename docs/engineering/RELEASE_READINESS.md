@@ -330,3 +330,43 @@ CodeQL reported 41 warnings and one error with no changes by rule, severity or p
 The npm and Python dependency audits found no advisories. Redacted Gitleaks examined the reviewed source tree. Runtime Bandit found zero issues and scanning the broader rehearsal tooling raised 13 low and 11 medium notices in controlled subprocess, temporary-directory and fixture SQL patterns. Historical credential containment remains owner-controlled. No live providers, financial data, or production infrastructure were used.
 
 P3 is ready for separately approved local development. The [tool handoff](INFRASTRUCTURE_READINESS.md#p3-planning-handoff) starts with typed owner-scoped summary and transaction search against deterministic exact calculations, followed by synthetic tests for grounding, cross-owner isolation, and adversarial untrusted text. Production is blocked by the security gate, hosted CI and network/filesystem verification, target database adoption and grants, worker and extraction isolation, credential containment, and backup and retention approvals.
+
+## P3.1–P3.3 Copilot local verification
+
+The accepted infrastructure checkpoint was published at `aabc23901781c287b5dcf1aa715bedf048da89d7`. The separate local Copilot branch implements authorized typed financial tools, bounded provider decisions and evidence-grounded responses. The tested scope is synthetic and controlled. No paid or live provider was called.
+
+| Gate | Verified result |
+| --- | --- |
+| PostgreSQL 16.15 and 18.6 | 204 tests passed on each with zero skips. Both reported 91.94% backend line coverage, 85.96% branch coverage and 92.19% function coverage. Existing worker, outbox, exact money and financial restore regressions passed. |
+| Database-free backend | 103 passing tests and 22 expected integration-only skips. Build, Prisma schema validation, lint and merchant-rule checks passed. |
+| Frontend | 36 tests passed at 80.45% line coverage. Four calculator checks also passed in their dedicated run. The production build and SPA checks passed. |
+| Browser and API | Six existing Chrome scenarios and one Copilot scenario passed. The new scenario verified exact evidence, controlled labeling, cancellation, unavailable feedback, manual retry and the shared rate response. The transition scenario verified owner replacement. Both OpenAPI prefixes expose the versioned contract. |
+| Statements and evaluation | 23 statement tests passed and the benchmark extracted 480 rows from 30 fixtures. The three development and 14 held-out Copilot questions passed with deterministic exact facts and expected abstentions. |
+| Security | npm and Python dependency audits and statement-runtime Bandit were clean. Redacted Gitleaks covered the source tree. Broader Bandit retained the 13 low and 11 medium harness notices. CodeQL reported 42 warnings and one error. The new `js/missing-rate-limiting` warning points to the Copilot route and is reviewed against the real shared 429 checks and the defensive owner-level tool quota. The existing `js/missing-token-validation` error still fails the release gate. |
+
+Production migration and worker commands refused an invalid test datasource before attempting a connection. All ten migrations are unchanged. Hosted CI, target adoption, credential containment, isolation, production model approval and CodeQL clearance remain open. P3.4–P3.5 require separate approval. [Copilot limits and privacy](AI_COPILOT.md) · [Evaluation evidence](AI_EVALUATION.md)
+
+## Independent P3.1–P3.3 acceptance
+
+The submitted tree matched 37 files, 15 new, with 1,843 insertions and 272 deletions against published infrastructure SHA `aabc23901781c287b5dcf1aa715bedf048da89d7`. Its index was empty. The ten migrations and both lockfiles were unchanged.
+
+| Gate | Independent verdict |
+| --- | --- |
+| P3.1 Authorized tools | **Local pass.** All ten read-only tools ran against owner-scoped financial services. Four-denomination totals, zero balances, negative and positive cash flow, reconciliation, account dates and ranked purchases were verified. Foreign account, transaction and statement references yielded no financial facts. |
+| P3.2 Orchestration | **Local pass with fake Gemini transport.** Checked structured JSON decisions, exact allowlist, invalid and duplicate calls, six sequential attempts, four rounds, real 5 s and 30 s deadlines, shared 36-tool quota across two processes, retry and response/context bounds. Cookie-session context and CSRF were enforced on both prefixes. Native Gemini function calling is outside this adapter protocol. No live inference was used. |
+| P3.3 Grounded answers | **Local pass.** Verified INR 90.30 expenses, INR 80.29 versus INR 40.00, and INR 9.71 after an INR 30.00 current-state comparison. A committed write between tools left distinct snapshots with an explicit disclosure. Strict evidence validation rejected malformed amounts and dates and previous-turn IDs. Chrome verified keyboard follow-up, preview labels, incomplete data, cancellation, manual retry, rate feedback, logout and delayed response rejection after owner switch. |
+
+The review corrected ignored historical balances and purchase ranks, added clarification for unsupported comparison requests and filtered recurring bills by requested currency. It also hardened evidence and provider envelope checks and removed the implication that every statement preview row had been reviewed. Captured fake transport requests preserved normalized intent, a fixed menu and minimal typed evidence. Provider instructions and strict server validation are independent. Caller prompts, labels and source records were absent from captured payloads and logs.
+
+| Check | Result |
+| --- | --- |
+| PostgreSQL 16.15 | 209 passed and zero skips. 92.14% lines, 86.78% branches, 92.22% functions. |
+| PostgreSQL 18.6 | 209 passed and zero skips. 92.14% lines, 86.82% branches, 92.22% functions. |
+| Database-free | 107 passed with 22 expected database-only skips. Ten focused Copilot unit cases passed, including the final argument checks. |
+| Frontend and Chrome | 36 passed, 80.45% lines, 78.29% branches, 66.67% functions. Four separately gated calculator cases passed. Seven controlled Chrome scenarios passed. |
+| Statement extraction | 23 tests and the 480-row benchmark passed. |
+| Build and guards | Backend and frontend builds, Prisma validation, both OpenAPI prefixes, SPA checks, lint, merchant rules and Git whitespace checks passed. Production migration and worker commands refused the invalid test datasource. |
+
+CodeQL returned 42 warnings and one error. The rule and path counts match the submitted Copilot baseline. Compared with accepted infrastructure, the added warning is `js/missing-rate-limiting` at the new route. Runtime tests verified shared IP/owner admission before dispatch and a shared tool counter returning 429 at 36. The existing `js/missing-token-validation` at `backend/src/index.js:40` remains an unsuppressed production blocker. Redacted Gitleaks scanned the review source tree. npm and Python audits and runtime Bandit found no issues; the broader Python scope retained 13 low and 11 medium harness findings.
+
+Production still requires hosted CI and isolation evidence, target database adoption, credential containment, release gate clearance, and approval for provider configuration, consent and data handling. Independently accepted P3.1–P3.3 are eligible for separate publication approval. P3.4 and P3.5 remain separate. [Evaluation and limits](AI_EVALUATION.md)

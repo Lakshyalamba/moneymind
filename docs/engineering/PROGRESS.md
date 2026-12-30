@@ -17,7 +17,7 @@
 | P1.2 Multi-account asset ledger | Independently accepted and published on the ledger feature branch |
 | P1.3 Reliable recurring transactions | Independent local acceptance passed. Push and P1.4 await approval |
 | P2 Production delivery and verification | P2.2 published. P2.3–P2.5 independently accepted locally. Publication and P3 await approval. Production release remains blocked. |
-| P3 Read-only financial copilot | Pending |
+| P3 Read-only financial copilot | P3.1–P3.3 independently accepted with a controlled provider. Publication and P3.4–P3.5 await approval. |
 | P4 Predictive financial intelligence | Pending |
 | P5 Financial digital twin | Pending |
 | P6 Premium frontend and product experience | Pending |
@@ -468,3 +468,11 @@ The independent review reproduced export stack exhaustion at 10,000 rows and exc
 ## Independent P2.3–P2.5 acceptance
 
 The local infrastructure review passed against published P2.2. The review fixed repeated scans in exact INR reporting, readiness classification after a dropped connection and artifact selection by reviewed revision. The independent matrix and operational limits are in [Release readiness](RELEASE_READINESS.md#independent-p23p25-acceptance) and [Infrastructure readiness](INFRASTRUCTURE_READINESS.md). Production and P3 require separate approvals.
+
+
+## P3.1–P3.3 Copilot
+
+Published the accepted infrastructure checkpoint `aabc23901781c287b5dcf1aa715bedf048da89d7`. The local branch `feat/moneymind-agentic-copilot` adds a versioned API, ten read-only tools, bounded model decisions and evidence cards without new migrations or dependencies. See [Copilot](AI_COPILOT.md), [evaluation](AI_EVALUATION.md) and [release readiness](RELEASE_READINESS.md) for local scope and the next approval gate.
+
+
+Independent P3.1–P3.3 review accepted the ten tools after correcting language scopes and strengthening evidence and provider validation. The controlled and fake transport checks are recorded in [release readiness](RELEASE_READINESS.md#independent-p31p33-acceptance). Live model performance and production release remain unverified.

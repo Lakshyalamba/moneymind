@@ -104,3 +104,8 @@ The worker's expired-lease reaper can resolve a final recurrence attempt from th
 ## P2.2 shared admission and bounded reporting
 
 API replicas share PostgreSQL request counters and each maintains one explicitly bounded Prisma pool. Financial reporting continues to use exact numeric aggregation, tenant predicates and repeatable-read completeness guards. The route exposes an optional canonical cursor while existing screens retain compatibility. See [scalability audit](SCALABILITY.md), [quota policies](RATE_LIMITING.md) and [query bounds](QUERY_OPTIMIZATION.md).
+
+
+## P3.1–P3.3 Copilot
+
+The Copilot binds the verified owner, interprets the question locally and offers a bounded read-only tool menu to a provider. Financial services produce strict evidence packets. The provider selects tools and fact references, and the server assembles the answer from verified facts. Browser conversation state belongs to the session generation and stays in memory. See [Copilot architecture](AI_COPILOT.md), [tool contracts](AI_TOOL_CONTRACTS.md) and [evidence grounding](AI_EVIDENCE_GROUNDING.md).
