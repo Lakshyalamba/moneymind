@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { renderPdf } from './statements/dataset.mjs';
 
 const scenario = process.argv[2];
-assert.ok(['google', 'transitions', 'oauth', 'accounts', 'recurrence', 'recurrence-error', 'recurrence-states', 'imports', 'copilot'].includes(scenario));
+assert.ok(['google', 'transitions', 'oauth', 'accounts', 'recurrence', 'recurrence-error', 'recurrence-states', 'imports', 'copilot', 'predictive'].includes(scenario));
 const scratch = await mkdtemp('/tmp/mm-browser-');
 const apiSocket = join(scratch, 'api.sock');
 const fixtureFile = join(scratch, 'google.json');
@@ -105,6 +105,13 @@ const web = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ error: 'Controlled response loss' }));
         return;
       }
+      if (gate?.result === 'predictive-rate') {
+        out.resume();
+        res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '10',
+          'X-MoneyMind-Session-Context': out.headers['x-moneymind-session-context'] });
+        res.end(JSON.stringify({ code: 'RATE_LIMITED' }));
+        return;
+      }
       if (gate?.result === 'upstream-response') {
         gate.upstream = out.statusCode;
         await gate.release.promise;
@@ -133,7 +140,11 @@ function child(command, args, env) {
 }
 async function eventually(attempt, label) {
   for (let i = 0; i < 160; i++) {
-    if (await attempt()) return;
+    try {
+      if (await attempt()) return;
+    } catch (error) {
+      if (error.name !== 'BrowserNavigationError') throw error;
+    }
     await delay(50);
   }
   throw new Error(label);
@@ -157,13 +168,19 @@ async function tab(port) {
       }
       return;
     }
-    const { resolve, reject } = pending.get(payload.id);
+    const { resolve, reject, method } = pending.get(payload.id);
     pending.delete(payload.id);
-    if (payload.error) reject(new Error('CDP command failed'));
-    else resolve(payload.result);
+    if (payload.error) {
+      const error = new Error('CDP command failed: ' + method + ' (' + payload.error.code + ')');
+      if (method === 'Runtime.evaluate' &&
+          /Cannot find context|Execution context was destroyed|Inspected target navigated/i.test(payload.error.message ?? '')) {
+        error.name = 'BrowserNavigationError';
+      }
+      reject(error);
+    } else resolve(payload.result);
   });
   const command = (method, params = {}) => new Promise((resolve, reject) => {
-    pending.set(++id, {resolve, reject});
+    pending.set(++id, {resolve, reject, method});
     socket.send(JSON.stringify({ id, method, params }));
   });
   const evaluate = async expression => {
@@ -676,6 +693,120 @@ try {
         'A remote tab retained protected state after logout');
     }
     console.log('PASS logout removed other tabs\' protected state');
+  } else if (scenario === 'predictive') {
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import { randomUUID } from 'node:crypto';
+      import { prisma } from './src/shared/database/client.js';
+      import { formatDate, shiftDays } from './src/shared/utils/date.js';
+      import { createAccount, postTransaction } from './src/modules/ledger/postingService.js';
+      import { transactionData } from './src/modules/transactions/transactionContract.js';
+      import { createSchedule } from './src/modules/recurrence/scheduleService.js';
+      try {
+        const owner = await prisma.user.findUniqueOrThrow({ where: { email: process.argv[1] } });
+        const now = new Date();
+        const date = offset => formatDate(shiftDays(now, offset));
+        const account = await createAccount(owner.id, {
+          name: 'Synthetic spending account', type: 'CHECKING', currency: 'INR',
+          openingDate: date(-128), openingBalance: '25000.00'
+        }, randomUUID(), prisma);
+        for (let index = 114; index >= 1; index--) {
+          const amount = index === 3 ? '920.00' : (130 + (index % 7) * 14).toFixed(2);
+          await postTransaction(prisma, owner.id, account.id, randomUUID(), randomUUID(),
+            transactionData({ date: date(-index), amount, type: 'expense', currency: 'INR', category: 'Daily spending' }));
+          if (index % 7 === 0) {
+            await postTransaction(prisma, owner.id, account.id, randomUUID(), randomUUID(), transactionData({
+              date: date(-index), amount: '5400.00', type: 'income', currency: 'INR', category: 'Fixture pay'
+            }));
+          }
+        }
+        await createSchedule(owner.id, { name: 'Home internet', accountId: account.id, currency: 'INR',
+          amount: '1199.00', category: 'Utilities', kind: 'expense', frequency: 'MONTHLY', startDate: date(4) }, randomUUID(), prisma);
+        await createSchedule(owner.id, { name: 'Overdue phone charge', accountId: account.id, currency: 'INR',
+          amount: '199.00', category: 'Utilities', kind: 'expense', frequency: 'MONTHLY',
+          startDate: date(-2), endDate: date(-2) }, randomUUID(), prisma);
+        await prisma.transaction.createMany({ data: Array.from({ length: 64 }, (_, index) => ({
+          userId: owner.id, amount: '44.03', date: date(-index - 1), financialDate: new Date(date(-index - 1)),
+          type: 'expense', kind: 'expense', category: 'Synthetic USD spending', currency: 'USD'
+        })) });
+      } finally { await prisma.$disconnect(); }
+    `, email], { env: { PATH: process.env.PATH, DATABASE_URL: process.env.E2E_DATABASE_URL }, stdio: 'ignore' });
+
+    const select = (page, label, value) => page.evaluate(`(() => {
+      const target = [...document.querySelectorAll('.predictive-filters label')]
+        .find(label => label.textContent.startsWith(${JSON.stringify(label)})).querySelector('select');
+      target.value = ${JSON.stringify(value)};
+      target.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    const amount = page => page.evaluate("document.querySelector('[data-testid=predictive-estimate]')?.textContent");
+    await a.command('Emulation.setDeviceMetricsOverride', { width: 1320, height: 980, deviceScaleFactor: 1, mobile: false });
+    await navigate(a, '/dashboard');
+    await eventually(() => amount(a), 'An INR forecast did not render');
+    await eventually(() => a.evaluate("!!document.querySelector('.predictive-plot svg') && !!document.querySelector('.predictive-insights')"),
+      'Spending chart or anomaly summary did not render');
+    await eventually(() => a.evaluate("document.querySelector('.predictive-chart')?.textContent.includes('Observed error range')"),
+      'Spending uncertainty range did not render');
+    assert.ok(await a.evaluate(`(() => {
+      const metrics = document.querySelector('.predictive-metrics').innerText;
+      const overdue = document.querySelector('.predictive-overdue')?.innerText ?? '';
+      return metrics.includes('1,199') && metrics.includes('Estimated tracked closing balance') &&
+        overdue.includes('Overdue phone charge') && overdue.includes('199') && overdue.includes('excluded');
+    })()`));
+    if (process.env.MONEYMIND_PREDICTIVE_PREVIEW) {
+      const clip = await a.evaluate(`(() => {
+        const { x, y, width, height } = document.querySelector('.predictive-panel').getBoundingClientRect();
+        return { x: x + window.scrollX - 12, y: y + window.scrollY - 12, width: width + 24, height: height + 24, scale: 1 };
+      })()`);
+      const image = await a.command('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip });
+      await writeFile(process.env.MONEYMIND_PREDICTIVE_PREVIEW, Buffer.from(image.data, 'base64'));
+    }
+    console.log('PASS predictive panel rendered exact schedule amounts and the spending chart');
+    delayReport('/api/predictive', 'predictive-rate').release.resolve();
+    await select(a, 'Currency', 'USD');
+    await eventually(() => a.evaluate("document.querySelector('.predictive-notice')?.textContent.includes('limit reached')"),
+      'Forecast rate feedback did not render');
+    await a.evaluate("document.querySelector('.predictive-notice button').click()");
+    await eventually(async () => (await amount(a))?.includes('$1,320.90'), 'USD forecast and manual retry did not work');
+    await select(a, 'Horizon', '7d');
+    await eventually(async () => (await amount(a))?.includes('$308.21'), 'Seven-day forecast did not follow the horizon control');
+
+    await b.command('Page.addScriptToEvaluateOnNewDocument', { source: `
+      const transport = window.fetch.bind(window);
+      window.predictiveResponseSettled = 0;
+      window.fetch = async (input, options) => {
+        if (new URL(input, location.origin).pathname !== '/api/predictive') return transport(input, options);
+        const result = await transport(input, { ...options, signal: undefined });
+        window.predictiveResponseSettled++;
+        return result;
+      };
+    ` });
+    await navigate(b, '/dashboard');
+    await eventually(() => amount(b), 'First owner forecast did not render in the second tab');
+    const previous = delayReport('/api/predictive', 'upstream-response');
+    await select(b, 'Currency', 'USD');
+    await eventually(() => previous.upstream === 200, 'First owner forecast did not reach the response gate');
+    const other = { name: 'Forecast successor', email: 'forecast-second-' + email, password };
+    await navigate(a, '/signup');
+    await form(a, true, other);
+    previous.release.resolve();
+    await eventually(() => b.evaluate(`document.querySelector('.profile-name')?.textContent === '${other.name}' &&
+      document.querySelector('.predictive-metrics')?.innerText.includes('No recorded transactions') &&
+      !document.querySelector('[data-testid=predictive-estimate]')`),
+    'A delayed previous-owner forecast reached the successor session');
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import { prisma } from './src/shared/database/client.js';
+      try {
+        const owner = await prisma.user.findUniqueOrThrow({ where: { email: process.argv[1] } });
+        await prisma.transaction.create({ data: { userId: owner.id, amount: '8.00', type: 'expense',
+          category: 'Unreconciled fixture', date: 'unresolved', legacy: true } });
+      } finally { await prisma.$disconnect(); }
+    `, other.email], { env: { PATH: process.env.PATH, DATABASE_URL: process.env.E2E_DATABASE_URL }, stdio: 'ignore' });
+    await navigate(a, '/dashboard');
+    await eventually(() => a.evaluate("document.querySelector('.predictive-metrics')?.innerText.includes('Resolve unreconciled records') && !document.querySelector('[data-testid=predictive-estimate]')"),
+      'Incomplete history did not produce the missing-evidence state');
+    await logout();
+    await eventually(() => b.evaluate("location.pathname === '/login' && !document.querySelector('.predictive-panel')"),
+      'Logout retained protected predictive results');
+    console.log('PASS predictive chart, currency, horizons, overdue obligations, missing history, throttling, safe retry, owner replacement, delayed response rejection and logout');
   } else if (scenario === 'copilot') {
     assert.equal(await a.evaluate(`(async () => {
       const { csrfToken } = await fetch('/api/auth/csrf').then(r => r.json());
