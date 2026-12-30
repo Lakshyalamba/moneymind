@@ -53,3 +53,9 @@ The database retains the source digest and allowlisted row evidence, with no ori
 [Statement extraction](STATEMENT_EXTRACTION.md) stages text-based PDFs and supported bank CSV variants through the same bounded JSON row handoff. The import owner reviews source page or CSV line, candidate fields and category suggestions alongside the existing duplicate evidence. The original source digest and allowlisted extraction provenance stay with the review revision. Financial posting still begins only at the existing atomic confirmation boundary.
 
 The independent review added pre-header rejection, full-page coverage checks, signed-direction consistency and statement currency conflict checks before candidate staging.
+
+## Durable cleanup and deferred extraction
+
+P2.1 schedules bounded cleanup of cancelled or expired staging. The accepted cleanup operation locks a small eligible batch and skips conflicting confirmation locks. Confirmed records, revision evidence, receipts and posting associations remain available.
+
+P1.5 extraction stays synchronous. A future version-1 extraction job would contain an owner-scoped opaque source ID, format and adapter version, queued request ID, expiration and bounded configuration reference. A separate protected ephemeral store would need encryption, owner authorization, maximum source size, cancellation tombstones, TTL and deletion verification, backup exclusion or equivalent retention controls, bounded worker resources, and isolation equivalent to the accepted subprocess. There is no approved durable source-retention contract in P2.1. Extraction itself writes no ledger entries.

@@ -1,0 +1,13 @@
+# Durable webhook delivery
+
+A domain event can fan out over multiple jobs without losing recipients at the page boundary. Logical event identity is independent of its per-subscription delivery ID. The persistent attempt counter identifies each attempt on that delivery.
+
+The worker resolves current subscription settings and the current encrypted signing credential at delivery time. A subscription must belong to the event owner, match the event, be enabled and have an encrypted credential. If destination, selection, enabled state or credential presence changes, the database changes its delivery revision and pending old work is cancelled. The worker excludes subscriptions enabled or changed after the event's recorded occurrence. A normal encrypted-secret rotation keeps the revision and subsequent attempts sign with the new key. An HTTP request already in flight can complete using the configuration selected at its start.
+
+The transport retains approved-address DNS checks, a direct pinned TLS connection, verified host and certificate, HTTPS-only destinations, redirect rejection and existing request-size, response-size and timeout bounds. The queue stores identifiers and version fields. It never stores receiver URLs, credentials, response bodies or raw errors.
+
+Receivers get `X-MoneyMind-Event-Id`, `X-MoneyMind-Delivery-Id`, `X-MoneyMind-Attempt` and the compatible v2 signing headers. Deduplicate by delivery ID and accept the attempt-specific timestamp and v2 HMAC over the exact body. HTTP 408, 429, 5xx and eligible network failures retry. HTTP 429 accepts seconds and HTTP dates with a 15-minute ceiling. Permanent client errors, destination rejections and unusable credentials become terminal. Disabled, removed or replaced subscriptions cancel outstanding work.
+
+External delivery permits duplicates and is at-least-once when the destination is reachable within the retry policy. For example, a receiver can accept a request before a worker crashes or loses the acknowledgement. Another attempt uses the same event, body and delivery ID. Attempts can also exhaust, and subscription changes can cancel work. Restored workers keep external delivery disabled by default and require an independently approved receiver reconciliation before outbound replay.
+
+The independent process test observed a controlled receiver acceptance followed by a worker kill before settlement. After lease recovery, the receiver received the same event and delivery IDs with an incremented attempt. A separate process test verified that a persisted retry respects its scheduled time and a completed delivery stays unclaimable after process termination.

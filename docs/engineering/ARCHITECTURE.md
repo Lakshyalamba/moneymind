@@ -91,3 +91,9 @@ The [statement import pipeline](IMPORT_PIPELINE.md) adds a bounded CSV and JSON 
 [Statement extraction](STATEMENT_EXTRACTION.md) adds deterministic bank CSV mapping and an isolated selectable-text PDF worker ahead of the existing financial ingestion boundary. The worker produces page-local text and cannot post. A strict bounded JSON handoff stages source candidates, evidence, reconciliation and merchant suggestions for the owner's existing review and confirmation workflow. No additional persistent model is required.
 
 Independent P1.5 acceptance verified the statement worker resource envelope, narrowed PDF completeness and reconfirmed ledger replay from restored extraction evidence.
+
+## P2.1 processing boundary
+
+The API commits domain changes, outbox events and initial fan-out work in PostgreSQL. An independently enabled local worker claims durable work, fans out eligible subscriptions, performs controlled HTTPS delivery, advances recurring schedules through the accepted ledger service and cleans abandoned import staging. Event and job history shares the database backup boundary. See [durable processing](DURABLE_PROCESSING.md) and [worker invariants](WORKER_INVARIANTS.md).
+
+The worker's expired-lease reaper can resolve a final recurrence attempt from the existing job-keyed ledger receipt. PostgreSQL keeps the receipt with the financial transaction and outbox. A receiver acknowledgement has no equivalent local transaction, so operators must reconcile any external replay with receiver-side deduplication.

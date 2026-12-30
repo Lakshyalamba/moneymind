@@ -448,3 +448,11 @@ The frozen challenges reproduced unsigned-positive signed mapping bypassing expl
 The initial challenge run failed six cases on the original implementation. An initial browser run did not observe completion in the new third tab. Installing the same pre-navigation transport harness on all monitored tabs corrected the fixture without weakening the session or rendering assertions. The [benchmark review](EXTRACTION_BENCHMARK.md#independent-p15-benchmark-review) preserves the original measurements and distinguishes repeated layouts, unique transactions, value-only holdout and regression cases.
 
 Local acceptance covers deterministic extraction, explicit review, the accepted journal and migration scope, and disposable recovery. No real statement, production database, credential, external categorization service or payment flow was used. Production OS-level worker isolation, packaging, egress and retention controls remain deployment work.
+
+## P2.1 durable processing
+
+The accepted P1.5 checkpoint is `57f51db8c261ce23362e48fc4b32755441b95439`. P2.1 uses a separate local branch and uncommitted changes for migration 8, PostgreSQL outbox and worker, billing recurrence, controlled webhook delivery, import cleanup and read-only owner visibility. See [durable processing](DURABLE_PROCESSING.md) and the verification record in [release readiness](RELEASE_READINESS.md).
+
+## Independent P2.1 checkpoint
+
+The review reproduced a failed status after two recurring postings had already committed on the final attempt. Recovery now reconciles that job with its committed receipt. Permanent regressions cover real competing worker processes, process termination at multiple acknowledgement boundaries, and the recurring status UI. Exact results and outstanding gates are in [release readiness](RELEASE_READINESS.md). P2.2 requires separate approval.

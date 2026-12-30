@@ -263,3 +263,9 @@ The R2 financial screens cancel superseded work. P6 can evaluate debounced list 
 5. Exercise exceeded, on-track, sparse-history, missing-budget, and unavailable-provider cases. A sparse or missing case explains the uncertainty. Verify the user can open source references, and publish evaluation results from synthetic data.
 
 MCP and approval-bound financial record changes are optional later milestones. Require demonstrated value, a fresh threat review, evaluated tenant and tool boundaries, and explicit scope approval.
+
+### P2.1 implementation
+
+The local PostgreSQL processing slice uses an atomic outbox, bounded lease claims, durable recurrence and webhook attempts, and existing import staging cleanup. Synchronous extraction stays in the request path until an encrypted source-retention contract is approved. Independent review, production retention and delivery approval remain release gates. See [P2.1 engineering decision](docs/engineering/DURABLE_PROCESSING.md).
+
+The independent local checkpoint adds final-lease reconciliation from the existing recurrence receipt and process-level crash and browser verification. P2.2 starts only with separate approval. The production worker and migration release gates stay closed.

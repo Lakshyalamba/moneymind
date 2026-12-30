@@ -190,3 +190,57 @@ The local checkpoint awaits push approval. The current processor remains owner-t
 **P1.5 and the tested P1 financial foundation passed local independent acceptance.** The review repaired incomplete extraction, unsafe interpretation, and source masking findings, and verified compatibility with the accepted posting transaction. See the [verification record](PROGRESS.md#independent-p15-acceptance) and [benchmark review](EXTRACTION_BENCHMARK.md#independent-p15-benchmark-review). P2 may enter isolated development after separate authorization.
 
 **Production release remains blocked.** Verify operating-system worker isolation, egress controls, package provisioning, target migration adoption and runtime grants, backup and retention evidence, hosted verification, historical credential containment and the existing CodeQL CSRF gate.
+
+## P2.1 production gate
+
+The supported worker entrypoint is restricted to explicitly enabled local databases. Migration deployment still exits before initializing a datasource. The initial local scope requires synthetic PostgreSQL 16.15 and 18.6, independent review and controlled receivers. A production release requires a target-schema comparison, a restore drill with egress disabled, retention and redrive policy, separate approved runtime credentials, queue capacity and operating limits, receiver reconciliation, incident and alert ownership, and explicit release approval. See [operating the local worker](DURABLE_PROCESSING.md).
+
+### Local P2.1 verification
+
+| Check | Observed result |
+|---|---|
+| PostgreSQL 16.15, pinned arm64 container | 169/169 passed, zero skipped. Coverage was 90.23% lines, 86.69% branches and 90.62% functions. |
+| PostgreSQL 18.6, private local socket | 169/169 passed, zero skipped. Coverage was 90.23% lines, 86.65% branches and 90.62% functions. |
+| Database-free backend with pinned extraction runtime | 97 passed, 15 database-backed skips. Coverage was 39.90% lines, 83.46% branches and 36.82% functions. |
+| Statement tests and benchmark | 23/23 targeted tests passed, including Python subprocess paths. The benchmark covered 30 synthetic fixtures and 480 rows. Held-out amount, date, kind and currency each scored 160/160, with zero incorrect-ready rows. Seven negative cases and two reconciliation challenges matched expectations. |
+| Frontend and browser | 35/35 frontend tests. Coverage was 80.21% lines, 77.21% branches and 66.67% functions. Six controlled Chrome scenarios passed. The final recurrence rerun discarded an in-flight job-status response after owner replacement. The production SPA build and artifact checks passed. |
+| Build, lint and schema | Backend build, Prisma validation, merchant rules, workflow validation, both OpenAPI prefixes and both linters passed. The backend retained 20 lint warnings and the frontend retained seven. |
+| Dependency and source checks | Both npm lockfile audits and the Python parser audit reported zero known vulnerabilities. Bandit on the Python worker and the redacted current-source Gitleaks scan reported zero findings. |
+| Production guards | The migration command refused with and without a configured datasource URL. The worker refused production startup in a process test. |
+| CodeQL | 40 warnings and one existing error. By rule and path, `js/missing-rate-limiting` appeared at `backend/src/modules/processing/statusRoutes.js` and `js/incomplete-url-substring-sanitization` disappeared from `backend/src/tests/webhooks.test.js`. The authenticated status route is covered by the existing global limiter and a 60-per-minute route limiter. The focused HTTP regression observed the route-specific 429. The existing `js/missing-token-validation` error at `backend/src/index.js:31` continues to fail the repository's CodeQL gate. |
+
+Both database rehearsals covered a fresh deploy, the eight previously approved migration digests, the original 19 fixture records, exact totals and compatibility records, a populated accepted P1.5 PostgreSQL upgrade, drift detection, restricted API and worker roles, and backup and restore. The restore matched sessions, OAuth records, encrypted webhook configuration, immutable journal history, recurring occurrences, extraction evidence, receipts, outbox events and job state. The recovery probe processed a previously committed recurrence with no second posting and left the backed-up external retry pending with egress disabled. A separate child-process test killed a worker after the recurrence committed and recovered its lease on restart. Controlled transports verified acknowledgement ambiguity, signing rotation, a bounded HTTP 429 retry, permanent subscription change and stable delivery identity. Staging cleanup preserved a confirmed receipt and skipped a locked row.
+
+During verification, the historic Prisma projection needed the new delivery fields excluded, the historical totals comparison needed the populated P1.5 checkpoint, and the restricted worker role needed the column-level lock grant required by the existing journal trigger. Queue checks were normalized to survive PostgreSQL's dump and restore rendering. The child process fixture and HTTP assertions were corrected to test actual process death and an API that enqueues delivery. An earlier PostgreSQL 16 run omitted the repository-relative merchant rules, then passed with the rules present. A broad CodeQL attempt exceeded its container memory allowance. The matching baseline suite completed with an explicit memory limit.
+
+The local engineering slice is ready for independent review. A production rollout still depends on the gates above. No production worker, live receiver, production database or deployment was used by this phase.
+
+### Independent P2.1 acceptance
+
+Local acceptance passed. P2.2 remains gated on separate approval. The independent review began on `feat/moneymind-durable-processing` at `57f51db8c261ce23362e48fc4b32755441b95439` with 39 changed files, 1,555 insertions, 258 deletions, and an empty index. GitHub contained the accepted P1.5 branch at that SHA and had no P2.1 ref.
+
+| Verification | Independent result |
+|---|---|
+| PostgreSQL 16.15 | 174 passed, zero skipped. 90.26% lines, 86.73% branches and 90.62% functions. |
+| PostgreSQL 18.6 | 174 passed, zero skipped. 90.26% lines, 86.71% branches and 90.62% functions. |
+| Database-free backend | 97 passed and 15 database-backed skips with the configured Python runtime. |
+| Independent focused tests | 13 durable processing tests and five HTTP webhook and job-status tests passed, including final constraint and two-prefix rate-limit assertions. |
+| Frontend and Chrome | 35 frontend tests passed. Instrumented JavaScript reached 80.21% lines, 77.21% branches and 66.67% functions. The six standard Chrome scenarios passed. Isolated status-state and delayed success/error cases passed under the unchanged HTTP limiter. The dashboard reproduced INR 100.00 income, INR 40.00 expenses and INR 60.00 net cash flow. |
+| Statement extraction | 23 targeted tests passed. The 30-fixture benchmark covered 480 rows and matched 160/160 held-out amounts, dates, kinds and currencies. These are synthetic samples of known layouts. Extraction still stages synchronously. |
+| Build and security checks | Backend and frontend builds, Prisma validation, OpenAPI, lint, merchant rules and SPA checks passed. npm and Python audits, Bandit and redacted Gitleaks returned zero findings. CodeQL reported the same rule/path inventory as the submitted P2.1 baseline. The repository gate remains red on `js/missing-token-validation` at `backend/src/index.js:31`. The status route warning `js/missing-rate-limiting` remains visible. The real server returned route-specific 429 responses under both prefixes, including unauthenticated requests after the shared budget was exhausted. |
+
+| Crash or stop boundary | Verified state |
+|---|---|
+| Before financial commit and after event insertion before commit | Transaction rollback left neither a transaction nor an event. Import fault-injection exercised transactional failure paths. |
+| After commit before API response | Original-key import replay recovered the committed receipt. The keyed transaction replay returned the original result and one event. These tests model response loss and rollback. They did not kill an HTTP API process at every transaction boundary. |
+| After claim before work | Two child processes claimed eight distinct jobs in batches of four. After termination, generation two recovered the jobs. A future job stayed unclaimable. |
+| During an in-flight batch | The shutdown race drained the accepted claim and made no subsequent claim. The actual worker process exited on SIGTERM after recovering a killed recurrence worker. Forced termination was verified separately. |
+| After a recurrence commit before acknowledgement | Real process loss and restore preserved one occurrence per due date and the outbox. The original final-attempt case showed `DEAD` despite two committed postings. After the fix, receipt reconciliation reported `SUCCEEDED` with count two and the original attempt. |
+| After synthetic receiver acceptance before acknowledgement | Actual process termination produced a second receiver attempt with the original event and delivery identifiers. Stale success and retry settlement both returned zero rows. |
+| After persisted retry or completion before exit | Real process termination preserved retry timing. Completed delivery could no longer be claimed. |
+
+Both PostgreSQL versions passed a fresh deployment, populated P1.5 upgrade, drift checks, restricted runtime grants, comparison of the original 19 records, and backup and restore with financial, auth, encrypted receiver, import and queue evidence. No prior migration changed. The production migration command still refused before datasource access and the worker refused production startup.
+
+An initial status-browser run combined repeated refreshes with owner switching and reached the existing shared HTTP budget. Isolated journeys preserved the same limits and verified the UI states and both delayed-response cases. The added browser status states use synthetic persisted rows. Existing lifecycle and session verification cover hidden tabs. The new status fixture does not manipulate the browser's freezer itself.
+
+Production still requires migration and role approval against the target, reviewed egress and receiver cutover, backup evidence, retention and redrive policy, shared throttling, and operational telemetry. Local tests used controlled receivers and disposable databases. The configured CodeQL gate remains in force.
