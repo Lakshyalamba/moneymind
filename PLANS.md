@@ -116,6 +116,8 @@ The local P1.4 branch implements the [statement pipeline](docs/engineering/IMPOR
 - **Tests and acceptance.** Use synthetic statements with repeated headers, split pages, ambiguous dates and malformed inputs. Each accepted row has evidence and an exact accounting effect, and ambiguous records remain in review.
 - **Migration, rollback and PRs.** Deliver extraction contracts and fixtures, then PDF processing, then review UI. Keep additive source metadata and disable individual adapters on rollback.
 
+P1.5 defines the [bounded extraction contract](docs/engineering/STATEMENT_EXTRACTION.md), the [tested statement variants](docs/engineering/STATEMENT_ADAPTERS.md) and the [synthetic benchmark](docs/engineering/EXTRACTION_BENCHMARK.md). It reuses P1.4 staging and keeps PDF work in a local bounded process. Independent P1.5 acceptance is recorded in the [release gate](docs/engineering/RELEASE_READINESS.md#independent-p15-acceptance). P2 requires separate authorization.
+
 ## P2 — Production delivery and verification
 
 ### P2.1 — Transactional outbox and worker

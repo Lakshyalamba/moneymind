@@ -85,3 +85,9 @@ The existing module boundaries already support independent testing and increment
 ## Atomic statement ingestion
 
 The [statement import pipeline](IMPORT_PIPELINE.md) adds a bounded CSV and JSON extraction adapter, owner-scoped evidence and immutable review, and a shared-ledger atomic confirmation operation. The five tables remain inside PostgreSQL. A dedicated API mount validates origin, CSRF, session and the route budgets before parsing import request bodies. The final ledger transaction checks expiry against a UTC PostgreSQL statement clock. External delivery still uses the existing best-effort path pending P2.
+
+## Statement extraction
+
+[Statement extraction](STATEMENT_EXTRACTION.md) adds deterministic bank CSV mapping and an isolated selectable-text PDF worker ahead of the existing financial ingestion boundary. The worker produces page-local text and cannot post. A strict bounded JSON handoff stages source candidates, evidence, reconciliation and merchant suggestions for the owner's existing review and confirmation workflow. No additional persistent model is required.
+
+Independent P1.5 acceptance verified the statement worker resource envelope, narrowed PDF completeness and reconfirmed ledger replay from restored extraction evidence.

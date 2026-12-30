@@ -45,3 +45,7 @@ P0.1B adds the Prisma baseline and a disposable rehearsal for fresh deployment, 
 Production approval requires verification of the actual schema, history, backups and release privileges. Keep runtime credentials separate from migration credentials. Roll back to an application artifact compatible with the deployed schema and safe startup contract. See the [backup and restore guide](../docs/engineering/DATABASE_BACKUP_RESTORE.md).
 
 See the [financial transaction API and currency contract](../docs/engineering/FINANCIAL_CORE.md) for accepted amount strings, date ranges, and unavailable legacy posting paths.
+
+## Optional statement PDF extraction
+
+Create a Python virtual environment outside the checkout and install `statement-worker/requirements.txt` with `python -m pip install --require-hashes --only-binary=:all: -r statement-worker/requirements.txt`. Set `MONEYMIND_STATEMENT_PYTHON` to the absolute path of that environment's interpreter before starting the backend or running the complete database and browser rehearsals. CSV and JSON review do not depend on Python. Run `npm run benchmark:statements` with the interpreter set to measure the version-controlled synthetic fixtures. See the [extraction contract](../docs/engineering/STATEMENT_EXTRACTION.md) and the [benchmark](../docs/engineering/EXTRACTION_BENCHMARK.md).

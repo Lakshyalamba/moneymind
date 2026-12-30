@@ -178,3 +178,15 @@ The local checkpoint awaits push approval. The current processor remains owner-t
 **P1.4 passed independent local acceptance on disposable PostgreSQL 16.15 and 18.6 and in controlled Chrome.** Review closed the expiry race and moved import throttling before body parsing. The permanent regressions also cover stale revision recovery, source and financial totals, and receipt recovery after restore. The [verification record](PROGRESS.md#independent-p14-acceptance) includes starting state, measured coverage and intermediate failures. P1.5 can enter isolated development after separate authorization.
 
 **Production release remains blocked.** Target migration history and grants, backup and retention evidence, hosted routing, historical credential containment and the configured CodeQL CSRF gate remain open. The production migration entry point still refuses before datasource access. External webhooks remain best effort.
+
+## P1.5 local implementation gate
+
+**P1.5 passed local implementation verification in the tested synthetic scope.** The bounded statement extractor feeds immutable P1.4 review and creates no financial effects before owner confirmation. See the [verification record](PROGRESS.md#p15-statement-intelligence-verification) and [held-out benchmark](EXTRACTION_BENCHMARK.md). Independent acceptance and separate authorization are required before committing this implementation or beginning P2.
+
+**Production remains blocked.** The existing CSRF CodeQL gate, historical credential containment, production migration adoption and grants, backup and retention evidence, and hosted validation remain open. The deployment must provision the pinned worker and verify its process isolation and egress controls. The existing production migration command still refuses before datasource access. The synthetic benchmark establishes tested layout contracts only.
+
+## Independent P1.5 acceptance
+
+**P1.5 and the tested P1 financial foundation passed local independent acceptance.** The review repaired incomplete extraction, unsafe interpretation, and source masking findings, and verified compatibility with the accepted posting transaction. See the [verification record](PROGRESS.md#independent-p15-acceptance) and [benchmark review](EXTRACTION_BENCHMARK.md#independent-p15-benchmark-review). P2 may enter isolated development after separate authorization.
+
+**Production release remains blocked.** Verify operating-system worker isolation, egress controls, package provisioning, target migration adoption and runtime grants, backup and retention evidence, hosted verification, historical credential containment and the existing CodeQL CSRF gate.
