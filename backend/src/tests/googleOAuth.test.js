@@ -131,7 +131,7 @@ test('Google flow uses actual routes, persistent state and a controlled provider
     t.diagnostic(`oauth fixture cleanup=complete users=${emails.size} elapsed_ms=${elapsed()}`);
     assert.ok(secrets.every(secret => !logs.join('').includes(secret)), 'Provider credentials must never enter logs');
   });
-  await waitForServer(server, socket, t.signal);
+  await waitForServer(server, t.signal);
 
   phase = 'running';
   t.diagnostic(`oauth fixture socket_ready_ms=${elapsed()}`);

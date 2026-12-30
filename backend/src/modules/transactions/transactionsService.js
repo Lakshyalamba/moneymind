@@ -45,8 +45,8 @@ export const learnPersonalizedRule = async (userId, note, category) => {
       update: { category },
       create: { userId, pattern: keyword, category }
     });
-  } catch (err) {
-    console.error('Error learning user rule:', err.message);
+  } catch {
+    console.error('categorization_rule_learning_failed');
   }
 };
 
@@ -79,8 +79,8 @@ export const detectSpendingAnomaly = async (userId, category, amount, currency, 
         anomalyReason: `Unusual spending compared with your historical spending. This transaction is approximately ${multiplier}x your usual spending for this category.`
       };
     }
-  } catch (err) {
-    console.error('Error calculating anomaly:', err.message);
+  } catch {
+    console.error('transaction_anomaly_calculation_failed');
   }
 
   return { isAnomaly: false, anomalyReason: null };

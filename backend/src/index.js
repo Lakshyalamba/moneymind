@@ -6,6 +6,8 @@ import { prisma } from './shared/database/client.js';
 import importRoutes from './modules/imports/importRoutes.js';
 import { handleRouteError } from './shared/errors/handler.js';
 import { cleanupRateLimits, configureTrustedProxy, rateLimit } from './shared/middleware/rateLimit.js';
+import { healthRoutes } from './shared/operations/health.js';
+import { observeRequest, operationLog } from './shared/operations/telemetry.js';
 import { createBrowserSecurity } from './shared/middleware/browserSecurity.js';
 
 const app = express();
@@ -13,6 +15,8 @@ configureTrustedProxy(app);
 const PORT = process.env.PORT || 3333;
 
 const browserSecurity = createBrowserSecurity();
+let draining = false;
+app.use(observeRequest);
 
 // 1. Secure HTTP Headers Middleware
 app.use((req, res, next) => {
@@ -26,9 +30,12 @@ app.use((req, res, next) => {
 
 app.use(browserSecurity.cors);
 
-const globalRateLimiter = rateLimit('http-ip', 200);
-app.use((req, res, next) => req.method === 'GET' && ['/api/health', '/api/v1/health'].includes(req.path)
-  ? next() : globalRateLimiter(req, res, next));
+app.use(['/api/v1/health', '/api/health'], healthRoutes(() => draining));
+app.use((_req, res, next) => {
+  if (draining) return res.status(503).json({ code: 'API_DRAINING' });
+  return next();
+});
+app.use(rateLimit('http-ip', 200));
 
 app.use(cookieParser());
 app.use(['/api/v1/transactions/import', '/api/transactions/import'], browserSecurity.protect, importRoutes);
@@ -55,11 +62,11 @@ app.use((err, _req, res, next) => {
 });
 
 const server = app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+  operationLog('api_started');
 });
 
-server.on('error', (error) => {
-  console.error('Server failed to start:', error);
+server.on('error', () => {
+  operationLog('api_startup_failed');
   process.exit(1);
 });
 
@@ -67,26 +74,33 @@ let cleaning;
 const timer = setInterval(() => {
   if (cleaning) return;
   cleaning = cleanupRateLimits().catch(() => {
-    console.error(JSON.stringify({ event: 'rate_limit_cleanup_failed' }));
+    operationLog('rate_limit_cleanup_failed');
   }).finally(() => { cleaning = undefined; });
 }, 5000);
 timer.unref();
 
 function shutdown() {
+  if (draining) return;
+  draining = true;
+  operationLog('api_draining');
   clearInterval(timer);
-  const deadline = setTimeout(() => process.exit(1), 10_000);
+  const deadline = setTimeout(() => {
+    operationLog('api_drain_timeout');
+    process.exit(1);
+  }, 10_000);
   deadline.unref();
   server.close(async () => {
     try {
       await cleaning;
       await prisma.$disconnect();
     } catch {
-      console.error(JSON.stringify({ event: 'api_database_shutdown_failed' }));
+      operationLog('api_database_shutdown_failed');
       process.exitCode = 1;
     } finally {
       clearTimeout(deadline);
+      operationLog('api_stopped');
     }
   });
 }
-process.once('SIGINT', shutdown);
-process.once('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

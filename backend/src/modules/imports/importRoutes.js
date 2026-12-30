@@ -1,6 +1,7 @@
 import express from 'express';
 import { authenticateToken } from '../../shared/middleware/auth.js';
 import { rateLimit } from '../../shared/middleware/rateLimit.js';
+import { operationLog } from '../../shared/operations/telemetry.js';
 import { handleRouteError } from '../../shared/errors/handler.js';
 import { requireLedgerContext } from '../ledger/browserLedgerContext.js';
 import * as imports from './importService.js';
@@ -42,7 +43,22 @@ router.post('/extract', extractionIpLimit, extractionLimit, extractionBody, hand
   const cancel = () => controller.abort();
   req.res.once('close', cancel);
   try { return await extractAndStage(owner, req.body, { signal: controller.signal }); }
-  finally { req.res.off('close', cancel); }
+  catch (error) {
+    const categories = {
+      PDF_ENGINE_UNAVAILABLE: 'unavailable', PDF_TIMEOUT: 'timeout', PDF_BUSY: 'capacity',
+      PDF_CANCELLED: 'cancelled', STATEMENT_CANCELLED: 'cancelled',
+      PDF_PAGE_LIMIT: 'limit', PDF_RESOURCE_LIMIT: 'limit', PDF_SIZE_LIMIT: 'limit',
+      STATEMENT_SIZE_OR_ENCODING: 'limit', STATEMENT_LIMIT: 'limit',
+      PDF_INVALID: 'invalid', STATEMENT_CSV_INVALID: 'invalid', STATEMENT_METADATA_CONFLICT: 'invalid',
+      PDF_ACTIVE_CONTENT: 'unsupported', PDF_PASSWORD_REQUIRED: 'unsupported',
+      PDF_LAYOUT_UNSUPPORTED: 'unsupported', PDF_SCANNED_UNSUPPORTED: 'unsupported',
+      STATEMENT_LAYOUT_UNSUPPORTED: 'unsupported', STATEMENT_ADAPTER_AMBIGUOUS: 'unsupported'
+    };
+    const category = Object.hasOwn(categories, error?.code) ? categories[error.code] :
+      Number.isInteger(error?.status) && error.status < 500 ? 'validation' : 'internal';
+    operationLog('statement_extraction_failed', { requestId: req.res.locals.requestId, category });
+    throw error;
+  } finally { req.res.off('close', cancel); }
 }, 201));
 router.post('/preview', stageIpLimit, stageLimit, uploadBody, handler((owner, req) => imports.stageImport(owner, req.body), 201));
 router.post('/batches', stageIpLimit, stageLimit, uploadBody, handler((owner, req) => imports.stageImport(owner, req.body), 201));

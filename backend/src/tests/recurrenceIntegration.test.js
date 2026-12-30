@@ -97,7 +97,7 @@ test('durable owner-scoped recurrence through PostgreSQL and the real API', {
         ...(process.env.NODE_V8_COVERAGE && { NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE }) },
       stdio: ['ignore','pipe','ignore']
     });
-    await readiness(server, socket, t.signal);
+    await readiness(server, t.signal);
   }
   t.after(async () => {
     await stop();

@@ -1,4 +1,3 @@
-import { prisma } from './shared/database/client.js';
 import { randomBytes } from 'node:crypto';
 import express from 'express';
 import ledgerRoutes from './modules/ledger/ledgerRoutes.js';
@@ -30,27 +29,6 @@ router.use(webhookRoutes);
 router.use(processingRoutes);
 
 // General/System Routes
-// GET /api/health - Health check status
-router.get('/health', async (req, res) => {
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-    res.json({
-      status: 'OK',
-      uptime: process.uptime(),
-      timestamp: new Date().toISOString(),
-      database: 'Connected'
-    });
-  } catch (error) {
-    console.error('Healthcheck database error:', error.message);
-    res.status(500).json({
-      status: 'ERROR',
-      uptime: process.uptime(),
-      timestamp: new Date().toISOString(),
-      database: 'Disconnected'
-    });
-  }
-});
-
 // GET /api/openapi.json - OpenAPI Spec
 router.get('/openapi.json', (req, res) => {
   res.json({
@@ -81,6 +59,14 @@ router.get('/openapi.json', (req, res) => {
             429: { description: 'Too many status requests' }
           }
         }
+      },
+      '/api/health/live': {
+        get: { summary: 'Probe API process liveness', responses: { 200: { description: 'Live' } } }
+      },
+      '/api/health/ready': {
+        get: { summary: 'Probe database and quota storage readiness', responses: {
+          200: { description: 'Ready' }, 503: { description: 'Dependency unavailable or process draining' }
+        } }
       },
       '/api/health': {
         get: {

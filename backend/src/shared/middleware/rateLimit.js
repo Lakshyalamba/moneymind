@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import ipaddr from 'ipaddr.js';
+import { operationLog } from '../operations/telemetry.js';
 import { prisma } from '../database/client.js';
 
 const windowSeconds = 60;
@@ -60,11 +61,15 @@ export function rateLimit(policy, limit, { owner = false, consume = consumeQuota
     let result;
     try {
       result = await consume(prisma, policy, subject, limit);
-    } catch {
+    } catch (error) {
+      const timeout = ['P1008', 'P2024', 'P2028', '55P03', '57014'].includes(error?.code) ||
+        ['55P03', '57014'].includes(error?.meta?.code);
+      operationLog('quota_decision', { requestId: res.locals?.requestId, policy, outcome: timeout ? 'timeout' : 'unavailable' });
       res.set('Retry-After', '5');
       return res.status(503).json(unavailable);
     }
     if (result.allowed) return next();
+    operationLog('quota_decision', { requestId: res.locals?.requestId, policy, outcome: 'rejected' });
     res.set('Retry-After', String(result.retryAfter));
     return res.status(429).json({ error: message, code: 'RATE_LIMITED' });
   };

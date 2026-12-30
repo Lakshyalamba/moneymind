@@ -1,9 +1,8 @@
 // The fixture's API bootstrap announces readiness from its actual listen callback.
 // The caller's existing test deadline bounds startup and all requests together.
-export function waitForServer(server, socket, signal) {
+export function waitForServer(server, signal) {
   return new Promise((resolve, reject) => {
     let partial = '';
-    const ready = `Server running on port ${socket}`;
     function finish(error) {
       server.stdout.off('data', read);
       server.off('error', failed);
@@ -21,7 +20,10 @@ export function waitForServer(server, socket, signal) {
     function read(chunk) {
       const lines = (partial + chunk.toString()).split('\n');
       partial = lines.pop();
-      if (lines.includes(ready)) finish();
+      if (lines.some(line => {
+        try { return JSON.parse(line)?.event === 'api_started'; }
+        catch { return false; }
+      })) finish();
     }
     server.stdout.on('data', read);
     server.once('error', failed);

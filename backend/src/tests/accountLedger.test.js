@@ -74,7 +74,7 @@ test('account ledger HTTP, allocation, exact balances and concurrent writes', {
         NODE_ENV: 'development', PORT: socket, AUTH_ACCESS_TOKEN_KEY: signingKey, MONEYMIND_SKIP_ENV_FILE: '1'
       }, stdio: ['ignore', 'pipe', 'ignore']
     });
-    await waitForServer(server, socket, t.signal);
+    await waitForServer(server, t.signal);
   }
   t.after(async () => {
     await stop();

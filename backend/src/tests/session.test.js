@@ -123,7 +123,7 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
     });
     server.stdout.on('data', chunk => output.push(chunk.toString()));
     server.stderr.on('data', chunk => output.push(chunk.toString()));
-    await waitForServer(server, socketPath, t.signal);
+    await waitForServer(server, t.signal);
   };
   const password = randomBytes(24).toString('hex');
   credentials.push(password);

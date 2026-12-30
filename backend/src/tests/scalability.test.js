@@ -57,7 +57,7 @@ test('shared quota enforces one policy across real API processes, both prefixes 
       stdio: ['ignore', 'pipe', 'ignore']
     });
     apps.push(child);
-    await waitForServer(child, socket, t.signal);
+    await waitForServer(child, t.signal);
     return { child, request: (path, opts) => request(socket, path, opts) };
   }
 

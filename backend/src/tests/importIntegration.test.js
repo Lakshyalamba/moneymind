@@ -111,7 +111,7 @@ test('atomic statement import with PostgreSQL, restricted runtime and the real A
         ...(process.env.NODE_V8_COVERAGE && { NODE_V8_COVERAGE: process.env.NODE_V8_COVERAGE }) },
       stdio: ['ignore', 'pipe', 'ignore']
     });
-    await waitForServer(server, socket, t.signal);
+    await waitForServer(server, t.signal);
   }
   t.after(async () => {
     await stop();

@@ -25,8 +25,8 @@ export class AICategorizer {
           reason: 'Categorized using active AI classification'
         };
       }
-    } catch (err) {
-      console.error('[ai-categorizer]: AI categorization failed:', err.message);
+    } catch {
+      console.error('ai_categorization_failed');
     }
 
     return null;

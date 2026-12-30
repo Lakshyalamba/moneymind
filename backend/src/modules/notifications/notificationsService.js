@@ -143,8 +143,8 @@ export const checkAndGenerateAlerts = async (userId) => {
       });
     }
 
-  } catch (err) {
-    console.error('Error generating alerts:', err.message);
+  } catch {
+    console.error('notification_alert_generation_failed');
   }
 };
 

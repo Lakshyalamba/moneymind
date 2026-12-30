@@ -25,8 +25,8 @@ export class NotificationRegistry {
   async dispatch(params) {
     const results = await Promise.all(
       this.providers.map(provider => 
-        provider.send(params).catch(err => {
-          console.error(`[notification-registry]: Provider '${provider.name}' failed delivery:`, err.message);
+        provider.send(params).catch(() => {
+          console.error('notification_delivery_failed');
           return false;
         })
       )

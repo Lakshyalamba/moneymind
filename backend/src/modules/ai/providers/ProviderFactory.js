@@ -38,14 +38,14 @@ export class ProviderFactory {
     const builder = this.providers.get(selected);
 
     if (!builder || !apiKey?.trim()) {
-      console.warn(`[ai-factory]: Configured provider '${selected}' is missing an API key or unregistered. Falling back to local/rule-based advisor.`);
+      console.warn('advisor_provider_unavailable');
       return new FallbackAIProvider();
     }
 
     try {
       return builder(apiKey);
-    } catch (err) {
-      console.error(`[ai-factory]: Failed to initialize provider '${selected}':`, err.message);
+    } catch {
+      console.error('advisor_provider_initialization_failed');
       return new FallbackAIProvider();
     }
   }

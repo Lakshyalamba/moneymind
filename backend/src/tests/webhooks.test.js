@@ -186,7 +186,7 @@ test('Webhook Pipeline - CRUD operations, legacy rotation, tenant routes and rea
     await prisma.$disconnect();
     await rm(temp, { recursive: true, force: true });
   });
-  await waitForServer(server, socket, t.signal);
+  await waitForServer(server, t.signal);
 
   const call = (path, opts) => request(socket, path, opts);
   async function signup() {

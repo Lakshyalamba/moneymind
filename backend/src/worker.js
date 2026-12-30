@@ -30,7 +30,11 @@ async function main() {
   const shutdown = () => {
     if (stop.signal.aborted) return;
     stop.abort();
-    deadline = setTimeout(() => process.exit(1), 25_000);
+    console.log(JSON.stringify({ event: 'worker_draining' }));
+    deadline = setTimeout(() => {
+      console.error(JSON.stringify({ event: 'worker_drain_timeout' }));
+      process.exit(1);
+    }, 25_000);
     deadline.unref();
   };
   process.once('SIGINT', shutdown);
