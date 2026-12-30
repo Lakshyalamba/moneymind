@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { extname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { renderPdf } from './statements/dataset.mjs';
 
 const scenario = process.argv[2];
 assert.ok(['google', 'transitions', 'oauth', 'accounts', 'recurrence', 'imports'].includes(scenario));
@@ -168,6 +169,7 @@ try {
     GOOGLE_CLIENT_ID: 'synthetic-browser-client', GOOGLE_CLIENT_SECRET: randomBytes(24).toString('hex'),
     MONEYMIND_GOOGLE_MOCK_FILE: fixtureFile,
     MONEYMIND_SKIP_ENV_FILE: '1', DATABASE_URL: process.env.E2E_DATABASE_URL,
+    MONEYMIND_STATEMENT_PYTHON: process.env.MONEYMIND_STATEMENT_PYTHON ?? '',
     AUTH_ACCESS_TOKEN_KEY: randomBytes(32).toString('hex'), PORT: apiSocket
   });
   await eventually(() => stat(apiSocket).then(() => true, () => false), 'Backend did not start');
@@ -187,15 +189,20 @@ try {
   const [port] = (await readFile(portFile, 'utf8')).split('\n');
   const a = await tab(port);
   const b = await tab(port);
-  await a.command('Page.addScriptToEvaluateOnNewDocument', {
+  const failedTab = scenario === 'imports' && process.env.MONEYMIND_STATEMENT_PYTHON ? await tab(port) : null;
+  const observedTabs = failedTab ? [a, b, failedTab] : [a, b];
+  for (const page of observedTabs) await page.command('Page.addScriptToEvaluateOnNewDocument', {
     source: `(() => {
       const fetch = window.fetch.bind(window);
       window.r2CompletedPrevious = 0;
       window.fetch = async (input, options) => {
         const url = new URL(input, location.origin);
         if (url.pathname === window.delayedImportPath) {
-          try { return await fetch(input, { ...options, signal: undefined }); }
-          finally { window.delayedImportResponses++; }
+          try {
+            const response = await fetch(input, { ...options, signal: undefined });
+            window.delayedImportStatus = response.status;
+            return response;
+          } finally { window.delayedImportResponses++; }
         }
         if (url.pathname !== '/api/analytics' || url.searchParams.get('period') !== 'previous-month') {
           return fetch(input, options);
@@ -211,7 +218,7 @@ try {
       };
     })()`
   });
-  for (const page of [a, b]) {
+  for (const page of observedTabs) {
     await page.command('Page.enable');
     await page.command('Log.enable');
     page.on('Log.entryAdded', ({ entry }) => {
@@ -730,6 +737,14 @@ try {
     assert.equal(await b.evaluate("document.querySelector('.ledger-page').innerText.includes('Everyday checking')"), false);
     console.log('PASS a pending ledger mutation was withheld and old account state cleared on owner switch');
   } else if (scenario === 'imports') {
+    const python = process.env.MONEYMIND_STATEMENT_PYTHON;
+    const sample = python ? renderPdf({ pages: [[
+      [25, 720, 'Statement Currency: INR'], [25, 705, 'Opening Balance: 10.00'],
+      [25, 690, 'Closing Balance: 9.63'], [25, 675, 'Account Number: 000000001234'],
+      [25, 660, 'Statement Period: 2024-02-01 to 2024-02-29'],
+      [25, 600, 'Date'], [145, 600, 'Description'], [365, 600, 'Debit'], [490, 600, 'Running Balance'],
+      [25, 570, '2024-02-29'], [145, 570, 'UPI Zomato <b>PDF Evidence</b>'], [365, 570, '0.37'], [490, 570, '9.63']
+    ]] }, python).toString('base64') : null;
     const click = (page, label) => page.evaluate(`[...document.querySelectorAll('button')]
       .find(button => button.textContent.trim() === ${JSON.stringify(label)}).click()`);
     const hasButton = (page, label) => eventually(() => page.evaluate(`[...document.querySelectorAll('button')]
@@ -776,8 +791,59 @@ try {
       await click(a, 'Save review changes');
       await hasButton(a, 'Review final confirmation');
     }
+    const scanned = python ? renderPdf({ pages: [[]], image: true }, python).toString('base64') : null;
+    async function submitPdf(page, documentBytes = sample) {
+      await page.evaluate(`(() => {
+        const field = document.querySelector('input[name=statement]');
+        const form = field.form;
+        const data = Uint8Array.from(atob(${JSON.stringify(documentBytes)}), character => character.charCodeAt(0));
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([data], 'synthetic.pdf', { type: 'application/pdf' }));
+        field.files = transfer.files;
+        form.querySelector('select[name=accountId]').value = form.querySelector('select[name=accountId]').options[1].value;
+        form.requestSubmit();
+      })()`);
+    }
     await navigate(a, '/imports');
     await eventually(() => a.evaluate("document.querySelector('select[name=accountId]')?.options.length === 2"), 'Import form did not load');
+    if (sample) {
+      await submitPdf(a);
+      await eventually(() => a.evaluate(`document.querySelector('[aria-label="Source extraction"]')?.textContent.includes('••••1234') &&
+        document.querySelector('[aria-label="Staged rows"]')?.textContent.includes('Source page 1') &&
+        document.querySelector('[aria-label="Staged rows"]')?.textContent.includes('Merchant Zomato')`),
+      'PDF extraction evidence did not render');
+      assert.equal(await a.evaluate(`[...document.querySelectorAll('[aria-label="Staged rows"] b')]
+        .some(node => node.textContent === 'PDF Evidence')`), false);
+      await click(a, 'Cancel staged batch');
+      await hasButton(a, 'Remove abandoned staging');
+      await click(a, 'Remove abandoned staging');
+      await eventually(() => a.evaluate(`!document.querySelector('[aria-label="Statement review"]')`), 'Abandoned PDF staging was not removed');
+      console.log('PASS selectable PDF extraction rendered masked account, source page and inert merchant evidence');
+    }
+    await eventually(() => a.evaluate("document.querySelector('select[name=adapter]')?.options.length === 6"), 'Format discovery did not render');
+    await a.evaluate(`(() => {
+      const field = document.querySelector('input[name=statement]');
+      const form = field.form;
+      const csv = 'Statement Currency: INR\\nDate,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance\\n2024-02-29,UPI Zomato,TEST-CASH,2024-02-29,0.12,,9.88';
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([csv], 'synthetic-bank.csv', { type: 'text/csv' }));
+      field.files = transfer.files;
+      form.elements.namedItem('bankCsv').checked = true;
+      form.elements.namedItem('accountId').value = form.elements.namedItem('accountId').options[1].value;
+      form.requestSubmit();
+    })()`);
+    await eventually(() => a.evaluate(`document.querySelector('[aria-label="Source extraction"]')?.textContent.includes('HDFC representative') &&
+       document.querySelector('[aria-label="Staged rows"]')?.textContent.includes('Source CSV line 3')`), 'Bank CSV did not reach import review');
+    await click(a, 'Cancel staged batch');
+    await hasButton(a, 'Remove abandoned staging');
+    await click(a, 'Remove abandoned staging');
+    await eventually(() => a.evaluate(`!document.querySelector('[aria-label="Statement review"]')`), 'Abandoned bank CSV was not removed');
+    if (scanned) {
+      await submitPdf(a, scanned);
+      await eventually(() => a.evaluate(`[...document.querySelectorAll('[role=alert]')].some(node =>
+        node.textContent.includes('Scanned statements are unsupported'))`), 'Unsupported scanned result did not render');
+    }
+    console.log('PASS format discovery, bank CSV evidence and unsupported scanned PDF error');
     await stage('0.29', true);
     const before = await a.evaluate("fetch('/api/transactions/summary').then(response => response.json()).then(body => body.totals)");
     assert.deepEqual(before, []);
@@ -896,6 +962,36 @@ try {
     await hasButton(b, 'Review final confirmation');
     await click(b, 'Review final confirmation');
     await hasButton(b, 'Confirm and post');
+    let extractionGate;
+    if (sample) {
+      const path = '/api/transactions/import/extract';
+      await eventually(() => b.evaluate("document.querySelector('input[name=statement]').form.elements.namedItem('accountId').options.length === 2"),
+        'Second tab statement account choices did not load');
+      await b.evaluate(`window.delayedImportResponses = 0; window.delayedImportPath = ${JSON.stringify(path)};`);
+      extractionGate = delayReport(path, 'upstream-response');
+      await submitPdf(b);
+      try {
+        await eventually(() => extractionGate.upstream !== undefined, 'PDF extraction did not reach the delayed response boundary');
+        assert.equal(extractionGate.upstream, 201);
+      } catch (error) {
+        const status = await b.evaluate(`({
+          alerts: [...document.querySelectorAll('.ledger-page [role=alert]')].map(node => node.textContent),
+          pending: [...document.querySelectorAll('.ledger-page [role=status]')].map(node => node.textContent)
+        })`);
+        throw new Error(error.message + ' ' + JSON.stringify({ requested: extractionGate.requested, upstream: extractionGate.upstream, status }));
+      }
+    }
+    let staleFailure;
+    if (scanned) {
+      await navigate(failedTab, '/imports');
+      await eventually(() => failedTab.evaluate("document.querySelector('select[name=accountId]')?.options.length === 2"),
+        'Error-test tab did not load the statement form');
+      const delayed = delayReport('/api/transactions/import/extract', 'upstream-response');
+      await failedTab.evaluate("window.delayedImportResponses = 0; window.delayedImportPath = '/api/transactions/import/extract';");
+      await submitPdf(failedTab, scanned);
+      await eventually(() => delayed.upstream === 422, 'Prior owner scanned PDF error was not held');
+      staleFailure = { failedTab, delayed };
+    }
     const gate = delayReport('/api/auth/csrf', 'upstream-response');
     await click(b, 'Confirm and post');
     await eventually(() => gate.upstream === 200, 'Pending import did not reach the CSRF boundary');
@@ -905,7 +1001,22 @@ try {
     await eventually(() => b.evaluate(`document.querySelector('.profile-name')?.textContent === 'Replacement statement owner'
       && !document.querySelector('[aria-label="Statement review"]')`), 'Prior owner import did not clear');
     assert.equal(importRequests, beforeSwitch);
-    console.log('PASS owner replacement cleared import evidence and withheld the pending financial mutation');
+    if (extractionGate) {
+      extractionGate.release.resolve();
+      await eventually(() => b.evaluate('window.delayedImportResponses === 1'), 'Previous owner extraction response did not reach Chrome');
+      assert.equal(await b.evaluate("document.body.innerText.includes('PDF Evidence')"), false);
+    }
+    if (staleFailure) {
+      const { failedTab, delayed } = staleFailure;
+      await eventually(() => failedTab.evaluate(`document.querySelector('.profile-name')?.textContent === 'Replacement statement owner'`),
+        'Failed extraction tab did not replace the previous owner');
+      delayed.release.resolve();
+      await eventually(() => failedTab.evaluate('window.delayedImportResponses === 1'), 'Previous owner extraction error did not reach Chrome');
+      assert.equal(await failedTab.evaluate('window.delayedImportStatus'), 422);
+      assert.equal(await failedTab.evaluate(`document.body.innerText.includes('Scanned statements are unsupported') ||
+        document.body.innerText.includes('Preparing the statement for review')`), false);
+    }
+    console.log('PASS owner replacement cleared previous extraction success, errors and loading and withheld confirmation');
   } else {
     const open = (page, label) => page.evaluate(`[...document.querySelectorAll('summary')]
       .find(row => row.textContent.trim() === ${JSON.stringify(label)}).click()`);

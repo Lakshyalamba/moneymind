@@ -32,6 +32,7 @@ for scenario in scenarios:
             process = subprocess.Popen(
                 ["node", "src/tests/fixtures/browserOwnerIsolation.mjs", scenario], cwd=Path.cwd(),
                 env={**rehearsal["ENV"], "E2E_DATABASE_URL": obj.url("browser", "app_runtime"),
+                     "MONEYMIND_STATEMENT_PYTHON": os.environ.get("MONEYMIND_STATEMENT_PYTHON", ""),
                      **({"MONEYMIND_TEST_CHROME": os.environ["MONEYMIND_TEST_CHROME"]}
                         if os.environ.get("MONEYMIND_TEST_CHROME") else {})},
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,

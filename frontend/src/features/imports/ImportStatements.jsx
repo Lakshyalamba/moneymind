@@ -3,7 +3,8 @@ import { useAccountChoices, useLedgerAction, useLedgerRead } from '../accounts/l
 import { useLatestRequest } from '../../utils/useLatestRequest';
 import '../accounts/accounts.css';
 
-const root = '/api/transactions/import/batches';
+const imports = '/api/transactions/import';
+const root = imports + '/batches';
 const currencies = ['INR', 'USD', 'EUR', 'JPY'];
 const binding = view => ({ revision: view.revision, digest: view.digest });
 const candidates = {
@@ -59,6 +60,7 @@ function Upload({ accounts, completed }) {
   const { start } = useLatestRequest();
   const [error, setError] = useState('');
   const [reading, setReading] = useState(false);
+  const formats = useLedgerRead(imports + '/formats');
 
   async function upload(event) {
     event.preventDefault();
@@ -67,8 +69,8 @@ function Upload({ accounts, completed }) {
     const form = new FormData(formElement);
     const file = form.get('statement');
     const format = file?.name?.split('.').at(-1).toLowerCase();
-    if (!file?.size || file.size > 48 * 1024 || !['csv', 'json'].includes(format)) {
-      setError('Choose a nonempty CSV or JSON file up to 48 KiB.');
+    if (!file?.size || file.size > (format === 'pdf' ? 768 : 48) * 1024 || !['pdf', 'csv', 'json'].includes(format)) {
+      setError('Choose a nonempty PDF up to 768 KiB, or CSV or JSON up to 48 KiB.');
       return;
     }
     const { isCurrent } = start();
@@ -76,7 +78,20 @@ function Upload({ accounts, completed }) {
     setReading(true);
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      if (isCurrent()) await action.submit(root, { format, file: btoa(String.fromCharCode(...bytes)), config: mapping(form) }, preview => {
+      if (!isCurrent()) return;
+      let binary = '';
+      for (let offset = 0; offset < bytes.length; offset += 8192) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+      }
+      const extracting = format === 'pdf' || (format === 'csv' && form.has('bankCsv'));
+      const payload = { format, file: btoa(binary), config: mapping(form) };
+      if (extracting) {
+        payload.mime = file.type || (format === 'pdf' ? 'application/pdf' : 'text/csv');
+        payload.extension = format;
+        if (form.get('adapter')) payload.adapter = form.get('adapter');
+        if (form.get('grouping')) payload.grouping = form.get('grouping');
+      }
+      await action.submit(extracting ? imports + '/extract' : root, payload, preview => {
         formElement.reset();
         completed(preview);
       });
@@ -88,12 +103,23 @@ function Upload({ accounts, completed }) {
   }
 
   return <section className="ledger-card"><h2>Stage a statement</h2>
-    <p>Upload up to 100 rows. Include date and amount, debit or credit. JSON row values must be text.</p>
+    <p>Stage up to 100 rows from a structured CSV or JSON file, a bank CSV, or a PDF with selectable text.</p>
     <form className="ledger-form" onSubmit={upload}>
-      <label>Statement file <input name="statement" type="file" accept=".csv,.json,text/csv,application/json"
+      <label>Statement file <input name="statement" type="file" accept=".pdf,.csv,.json,application/pdf,text/csv,application/json"
         onChange={event => { event.currentTarget.form.elements.namedItem('confirmed').checked = false; }} required /></label>
+      <label><input name="bankCsv" type="checkbox" /> Recognize bank CSV column names</label>
+      <label>Statement adapter <select name="adapter">
+        <option value="">Detect from table headings</option>
+        {formats.data?.adapters.map(adapter => <option key={adapter.id} value={adapter.id}>{adapter.name}</option>)}
+      </select></label>
+      <label>Statement amount grouping <select name="grouping">
+        <option value="">Use adapter convention</option><option value="plain">No grouping</option>
+        <option value="indian">Indian grouping with decimal point</option>
+        <option value="international">International grouping with decimal point</option>
+      </select></label>
       <MappingFields accounts={accounts} />
       <div className="ledger-actions"><button disabled={reading || action.pending}>Upload for review</button></div>
+      {(reading || action.pending) && <p role="status">Preparing the statement for review…</p>}
     </form>
     {(error || action.error) && <p role="alert">{error || action.error}</p>}
   </section>;
@@ -150,6 +176,14 @@ function Row({ row, accounts, editable, committed, onChange }) {
     <strong>Row {row.ordinal} · {state}</strong>
     {row.data && <p>{row.data.date} · {row.data.currency} {row.data.amount} {row.data.type} · {row.data.category}
       {row.data.note && <> · {row.data.note}</>}</p>}
+    {row.extraction && <div>
+      <p>Source {row.extraction.location.page ? 'page ' + row.extraction.location.page : 'CSV line ' + row.extraction.location.row}
+        {row.extraction.merchant && <> · Merchant {row.extraction.merchant}</>}
+        {row.extraction.channel && <> · Channel {row.extraction.channel}</>}</p>
+      {row.extraction.category.value && <p>Source suggestion: {row.extraction.category.value} · {row.extraction.category.reason}</p>}
+      {!!row.extraction.issues.length && <ul>{row.extraction.issues.map(issue =>
+        <li key={issue}>{issue.toLowerCase().replaceAll('_', ' ')}</li>)}</ul>}
+    </div>}
     {row.errors.map((error, index) => <p key={index}>{error.field}: {error.message}</p>)}
     {row.candidates.length > 0 && <ul>
       {row.candidates.map((item, index) => <li key={index}>
@@ -183,6 +217,22 @@ function Row({ row, accounts, editable, committed, onChange }) {
       </details>
     </>}
   </li>;
+}
+
+function ExtractionSummary({ extraction }) {
+  const { adapter, period, reconciliation, maskedAccount, sourceFormat } = extraction;
+  return <section aria-label="Source extraction">
+    <h3>Extracted {sourceFormat.toUpperCase()} statement</h3>
+    <p>{adapter.name}{maskedAccount && <> · Account {maskedAccount}</>}
+      {period && <> · {period.from} to {period.to}</>}</p>
+    <p>Source balance: {reconciliation.status.toLowerCase()} · Running balance: {reconciliation.running.toLowerCase()}</p>
+    {reconciliation.calculated !== undefined && <p>{reconciliation.currency} · Opening {reconciliation.opening}
+      {' · '}Stated closing {reconciliation.closing} · Calculated {reconciliation.calculated} · Difference {reconciliation.discrepancy}</p>}
+    <p>{extraction.unresolvedRows} extracted rows with unresolved fields. Verify the source evidence before approving.</p>
+    {extraction.warnings.includes('ROW_OUTSIDE_PERIOD') && <p>Some transaction dates fall outside the statement period.</p>}
+    {extraction.warnings.includes('PERIOD_UNAVAILABLE') && <p>The document does not declare a supported statement period.</p>}
+    {extraction.warnings.includes('REPEATED_SOURCE_REFERENCE') && <p>The statement repeats a source transaction reference.</p>}
+  </section>;
 }
 
 function Batch({ id, accounts, refreshed, removed }) {
@@ -221,6 +271,7 @@ function Batch({ id, accounts, refreshed, removed }) {
     <h2>Statement review</h2>
     <p>{view.state} · Revision {view.revision} · {view.summary.records} rows · {view.summary.invalid} invalid or unresolved · {view.summary.candidates} with matches · {view.summary.previouslyImported} previously imported · {view.summary.selected} selected · {view.summary.excluded} excluded</p>
     {view.repeatedFile && <p>The same source file is recorded in another batch. Review each candidate.</p>}
+    {view.extraction && <ExtractionSummary extraction={view.extraction} />}
     <Reconciliation value={view.reconciliation} />
     {view.state !== 'CONFIRMED' && <><h3>Selected totals before posting</h3>
       {view.selectedTotals.length ? <MonetaryTotals values={view.selectedTotals} /> : <p>No rows selected.</p>}</>}
