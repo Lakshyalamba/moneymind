@@ -710,7 +710,7 @@ class Rehearsal:
         self.run([*import_probe, "restore"], label="replay import after restore without additional financial postings",
                  extra_env={"DATABASE_URL": self.url("restored", "app_runtime")})
         self.grant_worker("restored")
-        self.run([*durable_probe, "restore"], label="replay unfinished recurrence after restore with egress disabled",
+        self.run([*durable_probe, "restore"], label="replay unfinished recurrence and webhook retry after restore with egress disabled",
                  extra_env={"DATABASE_URL": self.url("restored", "app_runtime"),
                             "MONEYMIND_TEST_WORKER_URL": self.url("restored", "job_runtime"),
                             "WEBHOOK_ENCRYPTION_KEY": webhook_key})

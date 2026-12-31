@@ -528,3 +528,11 @@ The accepted P6 checkpoint `d142f1055c477e688a6c6234c344599ce182db32` was publis
 ## Independent P7 local acceptance
 
 The read-only starting check matched the published P6 SHA and the submitted P7 working tree. The independent review reproduced disposable migration, security, financial, browser, evaluation and demo evidence. It added HTTP regressions for case, slash, encoded paths and stale or revoked sessions, fixed the Chromium fixture’s race with expired quota cleanup, and verified that a statement review leaves the balance unchanged and confirmation can recover one stable receipt. The unchanged CodeQL gate passed with 41 rate-limit warnings and zero errors. Independent local engineering and portfolio readiness passed. Production remains blocked and publication awaits explicit approval. [Verification matrix](FINAL_VALIDATION.md) · [Release gates](RELEASE_CHECKLIST.md)
+
+## P7 hosted recovery rehearsal correction
+
+Draft PR #2 checked the accepted P7 tree at `36720c00cc47b5b74fff16b5bb30520b502f244d` through GitHub’s synthetic merge commit `6e2598aa6ccedf14a7d3e32cf2950e19854df037`. The hosted recovery fixture assumed its four-job claim included the new delivery. On disposable PostgreSQL 16.15 and 18.6, that claim selected four older deliveries while the target stayed ready at attempt zero. [Failed CI job](https://github.com/Lakshyalamba/moneymind/actions/runs/52944403648/job/163918285689)
+
+The fixture now uses the real claim and settlement functions with unrelated rows locked by a separate fixture transaction. It verifies that the exact retry survives restore, stays unclaimable until due, then settles on attempt two with the same event and delivery IDs. Recurrence recovery rejects stale settlement and leaves one posting. A focused challenge preserved four older eligible deliveries. Both full disposable rehearsals passed 275 tests with no skips and 93.26% line coverage, including the original 19 seed records and exact totals. All ten migrations and both lockfiles match the accepted tree.
+
+This correction affects the rehearsal and its evidence. It can be reverted without database changes. A normal push and hosted rerun await approval. Production release remains blocked.
