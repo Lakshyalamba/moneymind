@@ -266,11 +266,7 @@ The R2 financial screens cancel superseded work. P6 can evaluate debounced list 
 
 ### P7.1 — Release evidence and demonstration
 
-- **Objective and files.** Prepare reviewer-ready evidence in README, CI, test suites and engineering documentation.
-- **Dependencies, scope and non-goals.** P0–P6 gates. Commission independent defensive security review, run invariants and benchmarks, publish AI evaluation report, threat model, architecture, deploy guide, real screenshots and verified resume bullets. Public release requires separate approval.
-- **Security and financial correctness.** Use synthetic screenshots and benchmark inputs. Resolve release-blocking findings and validate backup recovery and ledger invariants before external exposure.
-- **Tests and acceptance.** Clean checkout reproduces the demo. Report commands, environment, scales, measured results and limits. Independent findings are tracked with disposition. Every portfolio claim links to reproducible or directly observed evidence.
-- **Migration, rollback and PRs.** Separate verification fixes, release documentation and evidence packages. Record compatibility matrix and verified rollback rehearsal. Version reports with the exact candidate commit.
+The P7 candidate records controlled local verification and a clean-checkout synthetic demonstration. The P6 checkpoint is published on its own branch. P7 passed independent local acceptance. Publication requires separate approval. The [final validation](docs/engineering/FINAL_VALIDATION.md) records the current evidence, known gaps and unchanged release guards. Complete the [production release checklist](docs/engineering/RELEASE_CHECKLIST.md) through separate authorization before any hosted rollout.
 
 ## Flagship demonstration
 

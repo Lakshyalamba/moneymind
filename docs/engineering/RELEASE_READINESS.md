@@ -1,5 +1,7 @@
 # Independent P0 release-readiness review
 
+**Current P7 decision:** Independent local engineering and portfolio acceptance passed. Production remains blocked on external gate evidence. The local CodeQL error gate passes on P7. The entries below preserve the findings as recorded at each milestone. See the [current release checklist](RELEASE_CHECKLIST.md) and [final validation](FINAL_VALIDATION.md).
+
 Review date: 2026-12-28. Baseline: `c42f05daf8f20f2001d9039d3b5572babbc8b566`, plus the uncommitted P0.4 snapshot. The starting index contained 8,499 dependency-only deletions, with 25 modified tracked files and 14 untracked implementation files.
 
 | Decision | Verdict | Basis |

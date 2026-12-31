@@ -520,3 +520,11 @@ The accepted P5 tip `8e91b461cf933e82fe46f7699f129fff644ab66a` was published on 
 ## Independent P6 local acceptance
 
 The checked submission had 55 files and an empty index on the published P5 tip. The review corrected shared date and currency scope, separated summary and list request lifecycles, clarified forecast ranges, and corrected statement focus and narrow layout. Dashboard navigation retains clear anchors when data is unavailable. The accepted backend, all ten migrations and both lockfiles match P5. P6 is locally accepted. Publication and P7 await separate authorization. [Independent verification](UI_VISUAL_VERIFICATION.md) [P7 handoff](FRONTEND_EXPERIENCE.md#p7-final-validation-handoff)
+
+## P7 final local validation and portfolio completion
+
+The accepted P6 checkpoint `d142f1055c477e688a6c6234c344599ce182db32` was published to `feat/moneymind-premium-experience`. The P7 working tree is based on that commit on `feat/moneymind-final-release`. P7 consolidates the browser mutation boundary, records the local CodeQL clearance, adds the disposable synthetic demo and updates the portfolio evidence. Independent P7 review and separate publication authorization remain pending. Production gates remain closed. [Final validation](FINAL_VALIDATION.md) · [Release checklist](RELEASE_CHECKLIST.md)
+
+## Independent P7 local acceptance
+
+The read-only starting check matched the published P6 SHA and the submitted P7 working tree. The independent review reproduced disposable migration, security, financial, browser, evaluation and demo evidence. It added HTTP regressions for case, slash, encoded paths and stale or revoked sessions, fixed the Chromium fixture’s race with expired quota cleanup, and verified that a statement review leaves the balance unchanged and confirmation can recover one stable receipt. The unchanged CodeQL gate passed with 41 rate-limit warnings and zero errors. Independent local engineering and portfolio readiness passed. Production remains blocked and publication awaits explicit approval. [Verification matrix](FINAL_VALIDATION.md) · [Release gates](RELEASE_CHECKLIST.md)
