@@ -281,6 +281,12 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
       assert.equal((await request(socketPath, profileUrl, { cookie: firstCookies })).status, 200);
       const seed = await csrf(firstCookies, false, prefix);
       const nonce = seed.cookie.split('; ').at(-1);
+      const entry = await csrf(undefined, true, prefix);
+      const entryResponse = await request(socketPath, prefix + '/LoGiN/', {
+        ...entry, method: 'POST', body: { email, password }
+      });
+      assert.equal(entryResponse.status, 200);
+      readCredentials(entryResponse);
       const send = (url, options) => request(socketPath, url, { method: 'POST', ...options });
       const update = { method: 'PUT', cookie: seed.cookie, body: { bio: 'synthetic' } };
       const updateProfile = options => request(socketPath, profileUrl, { ...update, ...options });
@@ -292,6 +298,16 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
       assert.equal((await updateProfile({ cookie: otherCookies + '; ' + nonce, headers: seed.headers })).status, 403);
       assert.equal((await updateProfile({ bearer: independent.access, headers: seed.headers })).status, 400);
       assert.equal((await updateProfile({ headers: seed.headers })).status, 200);
+      const variant = await request(socketPath, prefix + '/PrOfIlE/', { ...update, headers: { Origin: trusted } });
+      assert.equal(variant.status, 403);
+      assert.equal(variant.body.code, 'CSRF_INVALID');
+      assert.equal((await request(socketPath, prefix + '/PrOfIlE/', { ...update, headers: seed.headers })).status, 200);
+      for (const unmatched of [prefix + '/pro%66ile', prefix + '/profile%2f', prefix + '/v2/profile']) {
+        const refused = await request(socketPath, unmatched, { ...update, headers: { Origin: trusted } });
+        assert.equal(refused.status, 403);
+        assert.equal(refused.body.code, 'CSRF_INVALID');
+        assert.equal((await request(socketPath, unmatched, { ...update, headers: seed.headers })).status, 404);
+      }
       for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
         assert.equal((await request(socketPath, prefix + '/unmatched', {
           method, cookie: seed.cookie, headers: { Origin: trusted }
@@ -313,6 +329,17 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
       }
       for (const action of ['/login', '/signup']) {
         assert.equal((await send(prefix + action, { headers: { Origin: trusted } })).status, 403);
+      }
+      for (const path of ['/transactions', '/accounts', '/transactions/import/batches', '/ai/copilot', '/simulations']) {
+        const destination = prefix + path;
+        const absent = await send(destination, { cookie: seed.cookie, body: {},
+          headers: { Origin: trusted } });
+        assert.equal(absent.status, 403);
+        assert.equal(absent.body.code, 'CSRF_INVALID');
+        const foreign = await send(destination, { body: {}, cookie: otherCookies + '; ' + nonce,
+          headers: seed.headers });
+        assert.equal(foreign.status, 403);
+        assert.equal(foreign.body.code, 'CSRF_INVALID');
       }
       const preflight = await request(socketPath, profileUrl, { method: 'OPTIONS', headers: {
         Origin: trusted, 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'x-csrf-token'
@@ -380,6 +407,7 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
   });
 
   await t.test('rotation stores only digests and replay revokes the family', async () => {
+    const original = await csrf(accessName + '=' + first.access + '; ' + refreshName + '=' + first.refreshToken);
     const result = await refresh(first.refreshToken, '/api/v1');
     assert.equal(result.status, 200);
     const rotated = readCredentials(result);
@@ -393,7 +421,22 @@ test('persistent sessions enforce rotation and revocation through both HTTP pref
       assert.ok(!JSON.stringify(stored).includes(value));
     }
     assert.equal(stored.filter(record => record.consumedAt).length, 1);
+    const nonce = original.cookie.split('; ').at(-1);
+    const rotatedCookies = accessName + '=' + rotated.access + '; ' + refreshName + '=' + rotated.refreshToken;
+    const proposedUpdate = { method: 'PUT', body: { bio: 'current session' } };
+    for (const prefix of ['/api', '/api/v1']) {
+      const denied = await request(socketPath, prefix + '/profile', {
+        ...proposedUpdate, cookie: rotatedCookies + '; ' + nonce, headers: original.headers
+      });
+      assert.equal(denied.status, 403);
+      assert.equal(denied.body.code, 'CSRF_INVALID');
+    }
+    const current = await csrf(rotatedCookies);
+    assert.equal((await request(socketPath, '/api/profile', { ...proposedUpdate, ...current })).status, 200);
     assert.equal((await refresh(first.refreshToken)).status, 401);
+    const revoked = await request(socketPath, '/api/v1/profile', { ...proposedUpdate, ...current });
+    assert.equal(revoked.status, 401);
+    assert.equal(revoked.body.code, 'SESSION_REQUIRED');
     assert.equal((await profile('/api', rotated.access)).status, 403);
     assert.equal((await refresh(rotated.refreshToken)).status, 401);
     assert.equal((await profile('/api', independent.access)).status, 200);

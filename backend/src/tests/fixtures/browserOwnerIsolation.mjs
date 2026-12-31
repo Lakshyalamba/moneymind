@@ -121,7 +121,8 @@ const web = http.createServer(async (req, res) => {
       res.writeHead(out.statusCode, out.headers);
       out.pipe(res);
     });
-    upstream.on('error', () => { res.writeHead(502); res.end(); });
+    res.once('close', () => { if (!res.writableEnded) upstream.destroy(); });
+    upstream.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end(); });
     req.pipe(upstream);
     return;
   }
@@ -431,9 +432,13 @@ try {
     const setFixtureQuota = used => execFileSync(process.execPath, ['--input-type=module', '-e', `
       import assert from 'node:assert/strict';
       import { prisma } from './src/shared/database/client.js';
+      import { consumeQuota, ipIdentity } from './src/shared/middleware/rateLimit.js';
       try {
         const [{ remaining }] = await prisma.$queryRaw\`SELECT (60 - mod(floor(extract(epoch FROM statement_timestamp()))::int, 60)) AS remaining\`;
         if (remaining < 4) await new Promise(resolve => setTimeout(resolve, (remaining + 1) * 1000));
+        // An expired slot may have been deleted during the wait. Recreate the current Unix-socket
+        // peer's slot through the actual admission logic before setting its browser-test budget.
+        await consumeQuota(prisma, 'http-ip', 'ip:' + ipIdentity(), 200);
         const changed = await prisma.$executeRaw\`
           UPDATE "RateLimitCounter" SET used = \${Number(process.argv[1])},
             "expiresAt" = to_timestamp((floor(extract(epoch FROM statement_timestamp()) / 60) + 1) * 60)
@@ -1642,12 +1647,18 @@ try {
 } finally {
   for (const gate of gates.values()) gate.release.resolve();
   for (const socket of tabs) socket.close();
-  for (const process of processes.reverse()) {
-    if (process.exitCode === null && process.signalCode === null) {
-      await new Promise(resolve => { process.once('exit', resolve); process.kill(); });
+  // Close the proxy first so disconnected tabs cannot keep responses active in the fixture API.
+  const closed = new Promise(resolve => web.close(resolve));
+  web.closeAllConnections();
+  for (const child of processes.reverse()) {
+    if (child.exitCode !== null || child.signalCode !== null) continue;
+    const exited = new Promise(resolve => child.once('exit', resolve));
+    child.kill();
+    if (!await Promise.race([exited.then(() => true), delay(3000, false, { ref: false })])) {
+      child.kill('SIGKILL');
+      await exited;
     }
   }
-  web.closeAllConnections();
-  await new Promise(resolve => web.close(resolve));
+  await closed;
   await rm(scratch, { recursive: true, force: true }).catch(() => {});
 }
