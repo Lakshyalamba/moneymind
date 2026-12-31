@@ -25,6 +25,7 @@ pids
 *.pid.lock
 
 # Local verification artifacts
+.venv/
 coverage/
 .gitleaks-report.*
 __pycache__/

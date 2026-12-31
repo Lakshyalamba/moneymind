@@ -1,7 +1,7 @@
 const uuid = { type: 'string', format: 'uuid' };
 const money = { type: 'string', description: 'Exact plain decimal text' };
 const currency = { type: 'string', enum: ['INR', 'USD', 'EUR', 'JPY'] };
-const object = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+const object = (properties, required = []) => ({ type: 'object', properties, ...(required.length ? { required } : {}), additionalProperties: false });
 const revision = {
   revision: { type: 'integer', minimum: 1, maximum: 40 },
   digest: { type: 'string', pattern: '^[a-f0-9]{64}$' }
@@ -11,7 +11,7 @@ const config = object({
   dateFormat: { type: 'string', enum: ['ISO', 'DMY', 'MDY'] },
   signed: { type: 'boolean', description: 'Positive credit and negative debit' },
   confirmed: { type: 'boolean', description: 'Required with batch currency, date format, signed convention, reference namespace or balances' },
-  referenceNamespace: { type: 'string', maxLength: 60, description: 'Owner attests references are stable and unique within the named account source' },
+  referenceNamespace: { type: 'string', nullable: true, maxLength: 60, description: 'Owner attests references are stable and unique within the named account source' },
   statement: object({ opening: money, closing: money }, ['opening', 'closing'])
 });
 const upload = object({

@@ -12,7 +12,8 @@ const header = (name, description, required = false) => ({ name, in: 'header', r
 const pathId = (schema = uuid) => ({ name: 'id', in: 'path', required: true, schema });
 
 const requestBody = (properties, required = Object.keys(properties)) => ({
-  required: true, content: { 'application/json': { schema: { type: 'object', additionalProperties: false, properties, required } } }
+  required: true, content: { 'application/json': { schema: { type: 'object', additionalProperties: false, properties,
+    ...(required.length ? { required } : { minProperties: 1 }) } } }
 });
 
 function operation(summary, options = {}) {

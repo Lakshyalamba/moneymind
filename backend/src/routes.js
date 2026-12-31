@@ -4,6 +4,7 @@ import { copilotOpenApi } from './modules/ai/copilot/openApi.js';
 import ledgerRoutes from './modules/ledger/ledgerRoutes.js';
 import { ledgerOpenApiPaths, ledgerSecuritySchemes } from './modules/ledger/ledgerOpenApi.js';
 import authRoutes from './modules/auth/authRoutes.js';
+import { authPaths } from './modules/auth/openApi.js';
 import { importPaths } from './modules/imports/openApi.js';
 import transactionsRoutes from './modules/transactions/transactionsRoutes.js';
 import budgetsRoutes from './modules/budgets/budgetsRoutes.js';
@@ -40,10 +41,11 @@ router.get('/openapi.json', (req, res) => {
     info: {
       title: 'MoneyMind API Documentation',
       version: '1.0.0',
-      description: 'Production-grade personal finance management API spec.'
+      description: 'Locally verified personal finance API. See the engineering release checklist for production gates.'
     },
     components: { securitySchemes: ledgerSecuritySchemes },
     paths: {
+      ...authPaths,
       ...copilotOpenApi,
       ...predictivePaths,
       ...simulationPaths,
