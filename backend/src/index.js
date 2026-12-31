@@ -11,6 +11,7 @@ import { healthRoutes } from './shared/operations/health.js';
 import { observeRequest, operationLog } from './shared/operations/telemetry.js';
 import { createBrowserSecurity } from './shared/middleware/browserSecurity.js';
 import { isHostedPortfolio, unavailableInPortfolio } from './shared/config/hostedPortfolio.js';
+import { requirePortfolioIngress } from './shared/middleware/portfolioIngress.js';
 
 const app = express();
 configureTrustedProxy(app);
@@ -30,6 +31,7 @@ app.use((req, res, next) => {
   next();
 });
 
+if (isHostedPortfolio()) app.use(requirePortfolioIngress(process.env.MONEYMIND_PORTFOLIO_INGRESS_KEY));
 app.use(browserSecurity.cors);
 
 app.use(['/api/v1/health', '/api/health'], healthRoutes(() => draining));

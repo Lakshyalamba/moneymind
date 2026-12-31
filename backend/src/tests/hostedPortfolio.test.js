@@ -10,7 +10,8 @@ import { extractStatement, formatInfo } from '../modules/statements/extractionSe
 const url = new URL('postgresql://app_runtime@ep-portfolio-pooler.fixture.neon.tech/moneymind_portfolio?sslmode=require&sslaccept=strict');
 url.password = randomBytes(24).toString('hex');
 const env = { NODE_ENV: 'production', MONEYMIND_SKIP_ENV_FILE: '1',
-  MONEYMIND_HOSTED_PORTFOLIO: '1', DATABASE_URL: url.toString() };
+  MONEYMIND_HOSTED_PORTFOLIO: '1', MONEYMIND_PORTFOLIO_INGRESS_KEY: randomBytes(32).toString('hex'),
+  DATABASE_URL: url.toString() };
 
 test('hosted portfolio requires production, verified TLS and the dedicated runtime identity', () => {
   assert.doesNotThrow(() => validateHostedPortfolio(env));
@@ -18,6 +19,11 @@ test('hosted portfolio requires production, verified TLS and the dedicated runti
     { NODE_ENV: 'development' },
     { MONEYMIND_SKIP_ENV_FILE: undefined },
     { MONEYMIND_HOSTED_PORTFOLIO: 'yes' },
+    { MONEYMIND_PORTFOLIO_INGRESS_KEY: undefined },
+    { MONEYMIND_PORTFOLIO_INGRESS_KEY: 'invalid' },
+    { AUTH_ACCESS_TOKEN_KEY: env.MONEYMIND_PORTFOLIO_INGRESS_KEY },
+    { WEBHOOK_ENCRYPTION_KEY: env.MONEYMIND_PORTFOLIO_INGRESS_KEY.toUpperCase() },
+    { MONEYMIND_TRUSTED_PROXY_CIDRS: '192.0.2.0/24' },
     { DATABASE_URL: env.DATABASE_URL.replace('moneymind_portfolio', 'existing_database') },
     { DATABASE_URL: env.DATABASE_URL.replace('app_runtime', 'release_owner') },
     { DATABASE_URL: env.DATABASE_URL.replace('sslmode=require', 'sslmode=prefer') },

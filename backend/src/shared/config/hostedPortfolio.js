@@ -1,3 +1,5 @@
+import { validIngressKey } from '../security/portfolioIngressProtocol.js';
+
 export const isNeonEndpoint = hostname =>
   /^ep-[a-z0-9-]+(?:\.[a-z0-9-]+)+\.neon\.tech$/.test(hostname ?? '');
 
@@ -14,6 +16,11 @@ export function validateHostedPortfolio(env = process.env) {
   if (env.MONEYMIND_HOSTED_PORTFOLIO === undefined) return;
   if (!isHostedPortfolio(env) || env.MONEYMIND_SKIP_ENV_FILE !== '1') {
     throw new Error('Hosted portfolio requires production mode and an explicit process environment.');
+  }
+  const key = env.MONEYMIND_PORTFOLIO_INGRESS_KEY;
+  if (!validIngressKey(key) || [env.AUTH_ACCESS_TOKEN_KEY, env.WEBHOOK_ENCRYPTION_KEY]
+    .some(other => other?.toLowerCase() === key.toLowerCase()) || env.MONEYMIND_TRUSTED_PROXY_CIDRS) {
+    throw new Error('Hosted portfolio requires a separate ingress signing key and no proxy CIDR overrides.');
   }
   const disabledCredentials = [
     'GEMINI_API_KEY', 'MONEYMIND_COPILOT_GEMINI_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'

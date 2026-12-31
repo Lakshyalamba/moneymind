@@ -57,7 +57,8 @@ export function cleanupRateLimits(db = prisma) {
 export function rateLimit(policy, limit, { owner = false, consume = consumeQuota,
   message = 'Too many requests. Try again shortly.' } = {}) {
   return async (req, res, next) => {
-    const subject = owner ? 'owner:' + req.user.userId : 'ip:' + ipIdentity(req.ip ?? req.socket?.remoteAddress);
+    const address = res.locals?.portfolioClientIp ?? req.ip ?? req.socket?.remoteAddress;
+    const subject = owner ? 'owner:' + req.user.userId : 'ip:' + ipIdentity(address);
     let result;
     try {
       result = await consume(prisma, policy, subject, limit);

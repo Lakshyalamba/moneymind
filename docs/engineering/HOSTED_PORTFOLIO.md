@@ -74,7 +74,7 @@ Use `shasum -a 256 -c` on macOS if `sha256sum` is unavailable. Run the restore o
 
 ## 4. Configure Render and preserve the Netlify URL
 
-In **Render → New → Web Service → Existing Image**, select the reviewed image digest and **Free** instance. If reusing an isolated image-backed service, use **Settings → Build → Source**. Use a region close to the Neon project. Keep the registry private if supported by the selected plan, and leave the deploy hook unused. Leave the Docker Command and pre-deploy fields empty. Set **Settings → Health Check Path** to `/api/health/live`. For each rehearsal, check `/api/health/ready` separately for the database and quota store. Both paths also exist below `/api/v1/health/`.
+In **Render → New → Web Service → Existing Image**, select the reviewed image digest and **Free** instance. If reusing an isolated image-backed service, use **Settings → Build → Source**. Use a region close to the Neon project. Keep the registry private if supported by the selected plan, and leave the deploy hook unused. Leave the Docker Command and pre-deploy fields empty. Set **Settings → Health Check Path** to `/api/health/live`. For each rehearsal, check `/api/health/ready` through the signed Netlify draft for the database and quota store. Both paths also exist below `/api/v1/health/`.
 
 | Render runtime setting | Value |
 |---|---|
@@ -83,27 +83,17 @@ In **Render → New → Web Service → Existing Image**, select the reviewed im
 | `DATABASE_URL` | Fresh pooled Neon DSN for `app_runtime` and `moneymind_portfolio`. Use port 5432 and exactly `sslmode=require&sslaccept=strict`, with the image’s system CA trust. Verify the pooled hostname belongs to the same branch as the approved direct endpoint. |
 | `AUTH_ACCESS_TOKEN_KEY`, `WEBHOOK_ENCRYPTION_KEY` | Two different generated 32-byte hex secrets stored in Render **Environment**. |
 | `MONEYMIND_STATEMENT_PYTHON` | `/opt/moneymind/statement-venv/bin/python` is baked in for later validation. PDF stays disabled in this profile. |
-| `MONEYMIND_TRUSTED_PROXY_CIDRS` | Leave unset until exact trusted ingress hops are verified. Never trust arbitrary forwarded IPs. Prove two distinct clients receive separate quotas and a spoofed header does not change attribution before public acceptance. |
+| `MONEYMIND_PORTFOLIO_INGRESS_KEY` | Required for this image. Generate a separate 32-byte hex key and set the same value in the Render and Netlify runtime secret stores. |
+| `MONEYMIND_TRUSTED_PROXY_CIDRS` | Leave unset. The portfolio profile rejects CIDR overrides. |
 | External provider and worker settings | Leave `GEMINI_API_KEY`, `MONEYMIND_COPILOT_GEMINI_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `MONEYMIND_COPILOT_PROVIDER`, `MONEYMIND_COPILOT_LIVE`, `MONEYMIND_EXTERNAL_CATEGORIZATION`, `MONEYMIND_WORKER_ENABLED` and `MONEYMIND_WORKER_WEBHOOKS` unset. The profile selects the controlled provider. |
 
-After approval and verified Render readiness, supply its actual HTTPS hostname to the artifact helper. Use a new destination each time. The helper accepts an exact `onrender.com` origin, preserves the SPA headers and inserts forced proxy rules for bare `/api` and `/api/*` before the SPA fallback. Keep Netlify builds stopped.
-
-```sh
-container_id="$(docker create moneymind-portfolio:reviewed)"
-docker cp "$container_id:/app/frontend/dist" /absolute/private/path/verified-dist
-docker rm "$container_id"
-node deploy/portfolio/netlify-bundle.mjs \
-  /absolute/private/path/verified-dist /absolute/private/path/netlify-publish \
-  "https://APPROVED-RENDER-SERVICE.onrender.com"
-```
-
-In **Netlify → Projects → moneymind-personalfinance → Project configuration → General**, copy the site ID for the existing project. After separate approval, use `netlify deploy --site APPROVED_SITE_ID --dir /absolute/private/path/netlify-publish` with an authenticated Netlify CLI to create a draft deploy. Add only its exact HTTPS origin to `FRONTEND_URL` for the rehearsal. Run the checks below on that origin. After acceptance and explicit cutover approval, publish the same prepared directory using `netlify deploy --prod --site APPROVED_SITE_ID --dir /absolute/private/path/netlify-publish`. Remove the temporary origin from Render and recheck the existing Netlify site. A fresh static build without the proxy still serves HTML for API paths. [Netlify manual deployments](https://docs.netlify.com/api-and-cli-guides/cli-guides/get-started-with-cli/#manual-deploys) · [Proxy rewrite behavior](https://docs.netlify.com/manage/routing/redirects/rewrites-proxies/)
+The same-origin API now uses an authenticated Netlify Edge Function. For the exact manual build-free draft, separate Render release, verification and rollback sequence, follow [Hosted ingress and client quotas](HOSTED_PORTFOLIO_INGRESS.md). Keep builds stopped. The verified SPA files are copied into the publish directory, and Netlify bundles the Edge Function separately.
 
 ## 5. Hosted acceptance and rollback
 
 - Verify the pinned image and release revision, both health aliases, deep links, HTTPS, CSP, and distinct REST versus SPA responses. Check that the proxy preserves cookie attributes, session context, request IDs, no-store headers and status. Verify entry CSRF, refresh and sign-out, rejected foreign origins, and stale or foreign session context denial.
 - Use a second separately provisioned synthetic owner to check account, transaction, import and Copilot isolation. Check controlled answer evidence, a ready forecast, and a simulation that produces no posting. Stage, review and confirm the sample CSV. Replay the confirmation and require one posting and the exact balance. Verify disabled signup, Google OAuth, legacy advisor, webhooks and PDF endpoints over both aliases. The second reviewer account needs separately approved provisioning. The export includes one account.
-- Record wake latency after 15 minutes idle and repeat a warm journey. Render Free provides 512 MB and shares 750 instance hours per workspace, with roughly a minute of possible wake time. Netlify proxies time out at 26 seconds, while browser session checks allow five seconds. A cold first attempt can fail. Test recovery without repeatedly sending mutations. Keep Copilot under the 20-second application budget and test response margins. Do not add keepalive traffic.
+- Record wake latency after 15 minutes idle and repeat a warm journey. Render Free provides 512 MB and shares 750 instance hours per workspace, with roughly a minute of possible wake time. The Edge Function sets a 38-second upstream deadline and Netlify imposes a 40-second response-header deadline. Browser session checks allow five seconds. A cold first attempt can fail. Test recovery without repeatedly sending mutations. Keep Copilot under the 20-second application budget and test response margins. Do not add keepalive traffic.
 - Check **Neon → project → Usage** and Render resource metrics against the $0 budget. Neon Free has 100 CU-hours per project monthly. Even 0.25 CU continuously for 30 days uses 180 CU-hours. The existing five-second quota cleanup can keep Neon awake while Render is running. Keep database readiness off frequent probe loops, let the app sleep naturally and stop the rehearsal if budgets cannot hold. Treat memory and cold-start performance as hosted verification items. [Render Free](https://render.com/docs/free) · [Neon plans](https://neon.com/docs/introduction/plans)
 - To roll back, republish the previous known Netlify deploy and redeploy the prior verified Render image digest only if it supports the current schema. Suspend admission and leave the dedicated database intact. Preserve evidence and investigate before attempting another rollout. Production migration and background-worker guards remain active.
 
