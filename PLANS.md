@@ -250,7 +250,7 @@ P5 passed independent local acceptance with one deterministic simulator service 
 
 ## P6 — Premium frontend and product experience
 
-The proposed consolidated milestone starts with reusable visual tokens, accessible financial components and a responsive shell, then applies them to navigation and the authenticated workflows. Its inventory and verification plan are documented for later approval. [Consolidated P6 handoff](docs/engineering/FINANCIAL_DIGITAL_TWIN.md#consolidated-p6-handoff)
+P6 implements reusable visual tokens, accessible financial components and a responsive shell across the existing workflows. Independent local acceptance is complete. Publication remains a separate approval. [P6 experience and P7 handoff](docs/engineering/FRONTEND_EXPERIENCE.md) [Consolidated P6 handoff](docs/engineering/FINANCIAL_DIGITAL_TWIN.md#consolidated-p6-handoff)
 
 ### P6.1 — Design system, dashboard and core flows
 

@@ -20,7 +20,7 @@
 | P3 Read-only financial copilot | P3.1–P3.3 published to the feature branch. P3.4–P3.5 independently accepted locally. Publication requires approval. |
 | P4 Predictive financial intelligence | Independently accepted locally. Publication requires approval. |
 | P5 Financial digital twin | Independently accepted on disposable PostgreSQL. Publication approval pending. |
-| P6 Premium frontend and product experience | Pending |
+| P6 Premium frontend and product experience | Independently accepted locally. Publication approval pending. |
 | P7 Production validation and portfolio release | Pending |
 
 ## Open findings and ownership
@@ -512,3 +512,11 @@ The Digital Twin uses one authorized P4 snapshot and a deterministic replay, or 
 ## Independent P5 local acceptance
 
 The independent challenge set corrected withdrawals against unfunded reserves, distinguishes historical savings-goal crossings from closing status, and requires explicit exclusion of confirmed flows from extended daily inputs. Query plans isolated repeated reversal scans, which the simulator and shared P4 feature acquisition now avoid using existing keyed relations. Both published finance contracts and hosted release gates remain governed by their existing approvals. P5 has a verified local checkpoint. Publication and P6 implementation await approval. [Evidence](SIMULATION_EVALUATION.md) [P6 redesign plan](FINANCIAL_DIGITAL_TWIN.md#consolidated-p6-handoff)
+
+## P6 local premium frontend implementation
+
+The accepted P5 tip `8e91b461cf933e82fe46f7699f129fff644ab66a` was published on `origin/feat/moneymind-financial-digital-twin` after checking that its remote branch was absent and verifying the resulting SHA. P6 is local on `feat/moneymind-premium-experience` at the same base and remains uncommitted. The redesign covers navigation, tracked balances, transaction and account workflows, statement review, planning, Copilot, predictions, simulation, auth and preferences. Backend financial calculations, API schema, dependency manifests and migrations remain at P5. Independent acceptance is next. [Visual verification](UI_VISUAL_VERIFICATION.md) [P7 handoff](FRONTEND_EXPERIENCE.md#p7-final-validation-handoff)
+
+## Independent P6 local acceptance
+
+The checked submission had 55 files and an empty index on the published P5 tip. The review corrected shared date and currency scope, separated summary and list request lifecycles, clarified forecast ranges, and corrected statement focus and narrow layout. Dashboard navigation retains clear anchors when data is unavailable. The accepted backend, all ten migrations and both lockfiles match P5. P6 is locally accepted. Publication and P7 await separate authorization. [Independent verification](UI_VISUAL_VERIFICATION.md) [P7 handoff](FRONTEND_EXPERIENCE.md#p7-final-validation-handoff)

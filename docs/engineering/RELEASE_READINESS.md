@@ -444,3 +444,26 @@ Release still requires CodeQL clearance, hosted verification, target database ad
 | Production gate | The unsuppressed `js/missing-token-validation` result at `backend/src/index.js:41` still fails the CodeQL gate. Production migration and worker entry points exited before accessing the sentinel database. |
 
 P5 passes independent local acceptance. Publishing remains a separate approval. Production requires CodeQL clearance, hosted verification, target schema adoption and runtime grants, worker and extractor isolation, historical credential containment, verified backup and retention, and separate approval for live providers. P6 is documented for review. [Financial evidence and measurements](SIMULATION_EVALUATION.md) [P6 handoff](FINANCIAL_DIGITAL_TWIN.md#consolidated-p6-handoff)
+
+## P6 local premium experience verification
+
+| Gate | Local evidence |
+| --- | --- |
+| Visual experience | 76 before-and-after captures per build at desktop and mobile sizes in both themes. 171 final screen, theme and width checks include all requested viewports and 320 CSS pixel reflow. Zero page-level overflow in those checks. Keyboard navigation, native focus return, system appearance, reduced motion and tested contrast pairs passed. |
+| Frontend | 38 tests passed, covering 80.63% of instrumented JS lines, 78.91% of branches and 67.47% of functions. Four separately gated calculator tests passed. All nine controlled Chromium workflow journeys passed with the owner, stale-response and retry protections intact. |
+| Backend and finance | PostgreSQL 16.15 and 18.6 each passed 275 tests with zero skips and 93.22% line coverage. Database-free passed 151 with 30 intentional skips. All 16 simulation fixtures, 32 focused tests, 128 generated paths, 23 statement tests and 480 statement extraction rows passed. Predictive metrics matched P4, with timing and memory measured separately. Both 116-case Copilot modes passed with no policy violations and no live-provider calls. |
+| Build and audits | Both builds, Prisma, OpenAPI, SPA, lint, merchant validation and Git diff checks passed. npm and Python dependency audits reported zero known vulnerabilities. Runtime Bandit and redacted Gitleaks were clean. The broader Bandit scope retained 15 low and 12 medium harness findings. |
+| Release blockers | CodeQL matched P5 by severity, rule and path at 45 warnings and one unsuppressed error. The `js/missing-token-validation` finding at `backend/src/index.js:41` remains blocking. Production migrations and worker startup refused. All ten migrations and both lockfiles match P5. |
+
+P6 passes local implementation verification within the documented browser and accessibility scope. Independent P6 acceptance precedes any local commit or publication. Hosted verification, target schema adoption and runtime privileges, worker and extractor isolation, historical credential containment, backup and retention, and live-provider approval remain open. [Visual evidence](UI_VISUAL_VERIFICATION.md) [P7 handoff](FRONTEND_EXPERIENCE.md#p7-final-validation-handoff)
+
+## Independent P6 local acceptance
+
+| Gate | Independent result |
+| --- | --- |
+| Financial presentation | Exact INR income, spending and net cash flows matched backend responses. Four-denomination tracked balances retained negative, zero and whole-unit amounts. Date, currency, search and paging shared server-side list scope. The independent account correction matched the expected exact balance. |
+| Frontend and visual | 39 frontend tests passed with 80.63% line, 78.91% branch and 67.47% function coverage. Four calculator tests and nine Chromium journeys passed. Scope included 171 viewport checks, keyboard, token contrast, controlled evidence, and stale owner responses. |
+| Backend | 275 integration tests passed with zero skips and 93.22% line coverage on PostgreSQL 16.15 and 18.6. The database-free suite recorded 151 passes and 30 expected skips. The 16 simulation fixtures, 32 focused tests, 128 generated paths, 23 extraction tests, 480 statement rows and both 116-case Copilot modes passed. P4 predictive metrics matched. |
+| Security and production | CodeQL matched 45 warnings and the existing missing-token-validation error by severity, rule and path. The error at backend/src/index.js:41 remains blocking. Production startup and migration gates refused execution. npm and Python audits, redacted Gitleaks and runtime Bandit were clean. |
+
+P6 passes independent local acceptance. Hosted verification, target database adoption and grants, worker and extractor isolation, historical credential containment, backup and retention, and approval for live providers remain open. Publication is separately authorized. [Verification](UI_VISUAL_VERIFICATION.md) [Portfolio and production validation plan](FRONTEND_EXPERIENCE.md#p7-final-validation-handoff)
