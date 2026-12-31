@@ -2,12 +2,12 @@ import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-route
 import LandingPage from './pages/LandingPage';
 import Login from './features/auth/Login';
 import Signup from './features/auth/Signup';
-import AIFloatingWidget from './features/ai/AIFloatingWidget';
 import AppLayout from './components/AppLayout';
 import { lazy, Suspense, useLayoutEffect, useSyncExternalStore } from 'react';
 import { browserAuth } from './utils/auth';
 import './App.css';
 
+const AIFloatingWidget = lazy(() => import('./features/ai/AIFloatingWidget'));
 const ImportStatements = lazy(() => import('./features/imports/ImportStatements'));
 const Accounts = lazy(() => import('./features/accounts/Accounts'));
 const FinancialDigitalTwin = lazy(() => import('./features/simulation/FinancialDigitalTwin'));
@@ -32,7 +32,7 @@ function AppContent() {
     }
   }, [session, sessionGeneration]);
 
-  const hideFloatingChat = ['/', '/login', '/signup', '/chat', '/dashboard', '/simulator'].includes(location.pathname);
+  const hideFloatingChat = ['/', '/login', '/signup', '/chat', '/dashboard', '/imports', '/simulator'].includes(location.pathname);
 
   return (
     <div className="App">
@@ -59,7 +59,7 @@ function AppContent() {
       </Suspense>
       {(session === 'authenticated' || session === 'checking') && !hideFloatingChat && (
         <div data-protected-session hidden={session === 'checking'}>
-          <AIFloatingWidget key={sessionGeneration} />
+          <Suspense fallback={null}><AIFloatingWidget key={sessionGeneration} /></Suspense>
         </div>
       )}
     </div>
