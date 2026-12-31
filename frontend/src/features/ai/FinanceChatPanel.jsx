@@ -137,7 +137,7 @@ function FinanceChatPanel({
           {!hasMessages && !isLoading && (
             <div className="finance-chat__empty">
               <BiBot className="finance-chat__empty-icon" />
-              <p>No messages yet. Ask your first finance question to begin.</p>
+              <p>Ask about a balance, spending category, budget, or upcoming bill.</p>
             </div>
           )}
 
@@ -161,11 +161,7 @@ function FinanceChatPanel({
               <div className="finance-chat__message-inner">
                 <BiBot className="finance-chat__message-icon" />
                 <div className="finance-chat__message-bubble finance-chat__message-bubble--loading">
-                  <div className="finance-chat__typing" aria-label="Reading financial evidence">
-                    <span></span>
-                    <span></span>
-                    <span></span>
-                  </div>
+                  <p role="status">Reading financial evidence…</p>
                   <button type="button" onClick={onCancel}>Cancel request</button>
                 </div>
               </div>

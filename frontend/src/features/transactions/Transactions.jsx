@@ -1,3 +1,4 @@
+import { Badge, Dialog, PageHeading } from '../../components/ui/Elements';
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FaEdit, FaTrash, FaSearch, FaTimes, FaChevronLeft, FaChevronRight, FaExclamationTriangle } from 'react-icons/fa';
@@ -35,11 +36,14 @@ function Transactions() {
   const [searchParams] = useSearchParams();
   const [unassigned, setUnassigned] = useState(() => searchParams.get('unassigned') === 'true');
   const [assignmentId, setAssignmentId] = useState(null);
-  const [report, setReport] = useState(null);
+  const [listResult, setListResult] = useState(null);
+  const [summaryResult, setSummaryResult] = useState(null);
   const [revision, setRevision] = useState(0);
-  const { start, cancel } = useLatestRequest();
+  const { start: startList, cancel: cancelList } = useLatestRequest();
+  const { start: startSummary, cancel: cancelSummary } = useLatestRequest();
   const [dates, setDates] = useState({ from: '', to: '' });
   const [range, setRange] = useState(null);
+  const [currency, setCurrency] = useState('');
   const [error, setError] = useState('');
   const [review, setReview] = useState(false);
   const [confirmedCurrency, setConfirmedCurrency] = useState('');
@@ -62,57 +66,63 @@ function Transactions() {
     limit: 8,
     search,
     filter,
+    ...range,
+    ...(currency && { currency }),
     ...(review && { review: 'true' }),
     ...(unassigned && { unassigned: 'true' }),
     sortBy,
     sortOrder
   }).toString();
   const rangeQuery = range ? '?' + new URLSearchParams(range) : '';
-  const active = report?.listQuery === listQuery && report.rangeQuery === rangeQuery &&
-    report.revision === revision ? report : null;
+  const active = listResult?.query === listQuery && listResult.revision === revision ? listResult : null;
+  const currentSummary = summaryResult?.query === rangeQuery && summaryResult.revision === revision ? summaryResult : null;
   const transactions = active?.transactions ?? [];
-  const summary = active?.summary;
-  const summaryError = active?.summaryError;
+  const summary = currentSummary?.data;
+  const totals = summary?.totals.filter(row => !currency || row.currency === currency);
   const totalPages = active?.totalPages ?? 1;
   const refresh = () => setRevision(value => value + 1);
 
   useEffect(() => {
-    const { signal, isCurrent } = start();
+    const { signal, isCurrent } = startList();
+    const publish = result => {
+      if (isCurrent()) setListResult({ query: listQuery, revision, ...result });
+    };
     async function load() {
       try {
-        const [response, totals] = await Promise.all([
-          apiRequest(`${API_BASE_URL}/api/transactions?${listQuery}`, { signal }),
-          apiRequest(`${API_BASE_URL}/api/transactions/summary${rangeQuery}`, { signal })
-        ]);
-        const [summaryBody, list] = await Promise.all([
-          totals.json().catch(() => null),
-          response.ok ? response.json() : null
-        ]);
+        const response = await apiRequest(`${API_BASE_URL}/api/transactions?${listQuery}`, { signal });
         if (!isCurrent()) return;
-        if (response.status === 401) {
-          navigate('/login');
-          return;
-        }
-        setReport({
-          listQuery, rangeQuery, revision,
-          summary: totals.ok ? summaryBody : null,
-          summaryError: totals.ok && summaryBody ? '' : summaryBody?.error || 'Transaction totals unavailable.',
-          transactions: list?.transactions ?? [],
-          totalPages: list?.totalPages ?? 1,
-          listError: response.ok ? '' : 'Unable to load transactions.'
-        });
-      } catch (error) {
-        if (!isCurrent() || error.name === 'AbortError') return;
-        setReport({
-          listQuery, rangeQuery, revision,
-          summaryError: 'Transaction totals unavailable.',
-          listError: 'Unable to load transactions.'
-        });
+        if (response.status === 401) { navigate('/login'); return; }
+        if (!response.ok) { publish({ error: 'Unable to load transactions.' }); return; }
+        const data = await response.json();
+        if (!isCurrent()) return;
+        const pages = Math.max(1, data.totalPages);
+        if (Number.isFinite(pages)) setCurrentPage(page => Math.min(page, pages));
+        publish(data);
+      } catch {
+        publish({ error: 'Unable to load transactions.' });
       }
     }
     void load();
-    return cancel;
-  }, [listQuery, rangeQuery, revision, navigate, start, cancel]);
+    return cancelList;
+  }, [listQuery, revision, navigate, startList, cancelList]);
+
+  useEffect(() => {
+    const { signal, isCurrent } = startSummary();
+    const publish = result => {
+      if (isCurrent()) setSummaryResult({ query: rangeQuery, revision, ...result });
+    };
+    async function load() {
+      try {
+        const response = await apiRequest(`${API_BASE_URL}/api/transactions/summary${rangeQuery}`, { signal });
+        const data = await response.json().catch(() => null);
+        publish(response.ok && data ? { data } : { error: data?.error || 'Transaction totals unavailable.' });
+      } catch {
+        publish({ error: 'Transaction totals unavailable.' });
+      }
+    }
+    void load();
+    return cancelSummary;
+  }, [rangeQuery, revision, startSummary, cancelSummary]);
 
   const handleEdit = (transaction) => {
     setError('');
@@ -180,34 +190,42 @@ function Transactions() {
   };
 
   const assignment = transactions.find(row => row.id === assignmentId);
-  const hasActiveFilters = unassigned || search || filter !== 'all' || review || sortBy !== 'date' || sortOrder !== 'desc';
+  const hasActiveFilters = search || unassigned || filter !== 'all' || review || sortBy !== 'date' || sortOrder !== 'desc';
 
   return (
     <>
-      <div className="page-header">
-        <h1>Transactions</h1>
-        <p>View and manage your financial records</p>
-      </div>
-
+      <PageHeading title="Transactions" subtitle="Find, review, and reconcile your financial records." />
       <div className="transactions-container">
-
-        <h2>Cash flow by currency</h2>
-        <form onSubmit={event => { event.preventDefault(); setRange(dates); }}>
-          <label>From <input type="date" required value={dates.from} onChange={event => setDates({ ...dates, from: event.target.value })} /></label>
-          <label>To <input type="date" required value={dates.to} onChange={event => setDates({ ...dates, to: event.target.value })} /></label>
-          <button type="submit">Apply dates</button>
-          <button type="button" onClick={() => { setDates({ from: '', to: '' }); setRange(null); }}>All time</button>
-        </form>
-        {summary ? <>
-          {range && <p>Showing {range.from} to {range.to}</p>}
-          {!summary.complete && <p role="status">{summary.excludedCount} transactions need review. Totals include confirmed amounts only.</p>}
-          {summary.totals.map(row => (
-            <p key={row.currency}>Income {formatTransactionMoney(row.income, row.currency)} · Expenses {formatTransactionMoney(row.expenses, row.currency)} · Net cash flow {formatTransactionMoney(row.netCashFlow, row.currency)}</p>
-          ))}
-          {summary.totals.length === 0 && <p>No confirmed totals available.</p>}
-        </> : <p>{summaryError || 'Loading transaction totals…'}</p>}
+        <section className="mm-card tx-report" aria-labelledby="tx-report-title">
+          <h2 id="tx-report-title">Cash flow by currency</h2>
+          <p>Totals include confirmed activity for the selected dates and currency. Search and review filters apply to the list.</p>
+          <form className="tx-date-form" onSubmit={event => { event.preventDefault(); setRange(dates); setCurrentPage(1); }}>
+            <label>From <input className="mm-field" type="date" required value={dates.from} onChange={event => setDates({ ...dates, from: event.target.value })} /></label>
+            <label>To <input className="mm-field" type="date" required value={dates.to} onChange={event => setDates({ ...dates, to: event.target.value })} /></label>
+            <label>Currency
+              <select className="mm-field" disabled={review} value={currency} onChange={event => {
+                setCurrency(event.target.value);
+                setCurrentPage(1);
+              }}>
+                <option value="">All currencies</option>
+                {transactionCurrencies.map(code => <option key={code}>{code}</option>)}
+              </select>
+            </label>
+            <button className="mm-button" type="submit">Apply dates</button>
+            <button className="mm-button mm-button--quiet" type="button" onClick={() => { setDates({ from: '', to: '' }); setRange(null); setCurrentPage(1); }}>All time</button>
+          </form>
+          {summary ? <>
+            {range && <p>Showing {range.from} to {range.to}</p>}
+            {!summary.complete && <p className="mm-notice mm-notice--warning" role="status">{summary.excludedCount} transactions need review. Totals include confirmed amounts only.</p>}
+            {totals.map(row => (
+              <p className="tx-total-line mm-money" key={row.currency}>Income {formatTransactionMoney(row.income, row.currency)} · Expenses {formatTransactionMoney(row.expenses, row.currency)} · Net cash flow {formatTransactionMoney(row.netCashFlow, row.currency)}</p>
+            ))}
+            {totals.length === 0 && <p>No confirmed totals available.</p>}
+          </> : <p role="status">{currentSummary?.error || 'Loading transaction totals…'}</p>}
+        </section>
+        <div className="tx-review-controls">
         <label>
-          <input type="checkbox" checked={review} onChange={e => { setReview(e.target.checked); setFilter('all'); setCurrentPage(1); }} />
+          <input type="checkbox" checked={review} onChange={e => { setReview(e.target.checked); setFilter('all'); setCurrency(''); setCurrentPage(1); }} />
           Show only transactions that need review
         </label>
 
@@ -215,6 +233,8 @@ function Transactions() {
           <input type="checkbox" checked={unassigned} onChange={event => { setUnassigned(event.target.checked); setCurrentPage(1); }} />
           Show only unassigned transactions
         </label>
+        </div>
+        {review && range && <p role="status">Choose All time to also review records without a confirmed date.</p>}
         {assignment && <Assignment key={assignment.id} transaction={assignment} cancel={() => setAssignmentId(null)}
           completed={() => { setAssignmentId(null); refresh(); }} />}
 
@@ -222,13 +242,14 @@ function Transactions() {
           <div className="tx-search-wrap">
             <FaSearch className="tx-search-icon" />
             <input
-              type="text"
-              placeholder="Search transactions..."
+              type="search"
+              aria-label="Search transactions"
+              placeholder="Search transactions…"
               value={search}
               onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}
               className="tx-search-input"
             />
-            {search && <FaTimes className="tx-search-clear" onClick={() => setSearch('')} />}
+            {search && <button type="button" className="mm-icon-button tx-search-clear" aria-label="Clear transaction search" onClick={() => { setSearch(''); setCurrentPage(1); }}><FaTimes aria-hidden="true" /></button>}
           </div>
 
           <div className="tx-filters-row">
@@ -236,6 +257,7 @@ function Transactions() {
               {['all', 'income', 'expense'].map(t => (
                 <button
                   key={t}
+                  type="button" aria-pressed={filter === t}
                   onClick={() => { setFilter(t); setCurrentPage(1); }}
                   className={`tx-chip ${filter === t ? 'active' : ''} ${t !== 'all' ? t : ''}`}
                 >
@@ -245,11 +267,11 @@ function Transactions() {
             </div>
 
             <div className="tx-sort-group">
-              <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="tx-select">
+              <select aria-label="Sort transactions by" value={sortBy} onChange={(e) => { setSortBy(e.target.value); setCurrentPage(1); }} className="tx-select">
                 <option value="date">Date</option>
                 <option value="amount">Amount</option>
               </select>
-              <button onClick={() => setSortOrder(o => o === 'desc' ? 'asc' : 'desc')} className="tx-order-btn" title={sortOrder === 'desc' ? 'Newest first' : 'Oldest first'}>
+              <button onClick={() => { setSortOrder(o => o === 'desc' ? 'asc' : 'desc'); setCurrentPage(1); }} className="tx-order-btn" aria-label={sortOrder === 'desc' ? 'Current order descending. Switch to ascending' : 'Current order ascending. Switch to descending'}>
                 {sortOrder === 'desc' ? <FaChevronRight /> : <FaChevronLeft />}
               </button>
             </div>
@@ -263,59 +285,55 @@ function Transactions() {
         </div>
 
         <div className="tx-table-wrap">
-          <div className="tx-table">
-            <div className="tx-table-head">
-              <div className="tx-th">Type</div>
-              <div className="tx-th">Category</div>
-              <div className="tx-th">Amount</div>
-              <div className="tx-th">Date</div>
-              <div className="tx-th tx-th--note">Note</div>
-              <div className="tx-th tx-th--actions">Actions</div>
-            </div>
-
-            <div className="tx-table-body">
-              {transactions.map((t, i) => (
-                <div key={t.id} className={`tx-row ${t.type}`} style={{ animationDelay: `${i * 0.04}s` }}>
-                  <div className="tx-cell tx-cell-type">
+          <table className="tx-table" role="table" aria-label="Transactions">
+            <thead className="tx-table-head"><tr>
+              <th scope="col" className="tx-th">Type</th>
+              <th scope="col" className="tx-th">Category</th>
+              <th scope="col" className="tx-th">Amount</th>
+              <th scope="col" className="tx-th">Date</th>
+              <th scope="col" className="tx-th tx-th--note">Note</th>
+              <th scope="col" className="tx-th tx-th--actions">Actions</th>
+            </tr></thead>
+            <tbody className="tx-table-body">
+              {transactions.map(t => (
+                <tr key={t.id} className={`tx-row ${t.type}`}>
+                  <td className="tx-cell tx-cell-type">
                     <span className={`tx-type-badge ${t.type}`}>{t.type}</span>
-                  </div>
-                  <div className="tx-cell tx-cell-cat" style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', alignItems: 'flex-start' }}>
+                  </td>
+                  <td className="tx-cell tx-cell-cat">
                     <span className="tx-cat-badge">{t.category}</span>
                     {t.isAnomaly && (
-                      <span className="anomaly-warning-badge" title={t.anomalyReason} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.68rem', background: '#fffbeb', border: '1px solid #fde68a', color: '#b45309', padding: '0.1rem 0.35rem', borderRadius: '4px', fontWeight: 600 }}>
-                        <FaExclamationTriangle style={{ fontSize: '0.62rem' }} /> Unusual
-                      </span>
+                      <Badge tone="warning"><FaExclamationTriangle aria-hidden="true" /> Unusual</Badge>
                     )}
-                  </div>
-                  <div className={`tx-cell tx-cell-amount ${t.type}`}>
+                  </td>
+                  <td className={`tx-cell tx-cell-amount ${t.type}`}>
                     {t.currency && <span className="tx-amount-sign">{t.type === 'income' ? '+' : '-'}</span>}
                     <span>{formatTransactionMoney(t.amount, t.currency)}</span>
-                  </div>
-                  <div className="tx-cell tx-cell-date">{t.date}</div>
-                  <div className="tx-cell tx-cell-note">{t.note || <span className="tx-no-note">—</span>}</div>
-                  <div className="tx-cell tx-cell-actions">
+                  </td>
+                  <td className="tx-cell tx-cell-date">{t.date}</td>
+                  <td className="tx-cell tx-cell-note">{t.note || <span className="tx-no-note">—</span>}</td>
+                  <td className="tx-cell tx-cell-actions">
                     {t.legacy && !t.currency && <button onClick={() => handleEdit(t)}>Review currency</button>}
                     {t.currency && !t.postingId && <button onClick={() => setAssignmentId(t.id)}>Assign account</button>}
                     {t.postingId && <span>{t.postingStatus === 'reversed' ? 'Reversed' : 'Posted'}</span>}
                     {!t.legacy && !t.postingId && <>
-                    <button onClick={() => handleEdit(t)} className="tx-action-btn edit" title="Edit"><FaEdit /></button>
-                    <button onClick={() => handleDelete(t.id)} className="tx-action-btn delete" title="Delete"><FaTrash /></button>
+                    <button onClick={() => handleEdit(t)} className="tx-action-btn edit" aria-label={'Edit ' + t.category + ' transaction'}><FaEdit /></button>
+                    <button onClick={() => handleDelete(t.id)} className="tx-action-btn delete" aria-label={'Delete ' + t.category + ' transaction'}><FaTrash /></button>
                     </>}
-                  </div>
-                </div>
+                  </td>
+                </tr>
               ))}
-              {transactions.length === 0 && (
-                <div className="tx-empty">
-                  <p>{active ? active.listError || 'No transactions found' : 'Loading transactions…'}</p>
-                  {hasActiveFilters && <button onClick={clearFilters} className="tx-clear-btn">Clear filters</button>}
-                </div>
-              )}
-            </div>
-          </div>
+            </tbody>
+          </table>
+          {transactions.length === 0 && <div className="tx-empty" role="status">
+            <p>{active ? active.error || 'No transactions found' : 'Loading transactions…'}</p>
+            {hasActiveFilters && <button onClick={clearFilters} className="tx-clear-btn">Clear filters</button>}
+          </div>}
         </div>
 
+        {active && !active.error && <p className="tx-list-count" role="status">{active.totalCount ?? transactions.length} matching transactions</p>}
         {totalPages > 1 && (
-          <div className="tx-pagination">
+          <nav className="tx-pagination" aria-label="Transaction pages">
             <button disabled={currentPage === 1} onClick={() => setCurrentPage(1)} className="tx-page-btn">First</button>
             <button disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)} className="tx-page-btn">
               <FaChevronLeft /> Prev
@@ -334,6 +352,7 @@ function Transactions() {
               return (
                 <button
                   key={page}
+                  aria-current={currentPage === page ? 'page' : undefined}
                   onClick={() => setCurrentPage(page)}
                   className={`tx-page-btn ${currentPage === page ? 'active' : ''}`}
                 >
@@ -345,15 +364,14 @@ function Transactions() {
               Next <FaChevronRight />
             </button>
             <button disabled={currentPage === totalPages} onClick={() => setCurrentPage(totalPages)} className="tx-page-btn">Last</button>
-          </div>
+          </nav>
         )}
       </div>
 
       {showEditModal && (
-        <div className="tx-modal-overlay" onClick={() => setShowEditModal(false)}>
-          <div className="tx-modal" onClick={e => e.stopPropagation()}>
-            <button className="tx-modal-close" onClick={() => setShowEditModal(false)}><FaTimes /></button>
-            <h2>{editingTransaction.legacy ? 'Confirm original currency' : 'Edit Transaction'}</h2>
+        <Dialog titleId="edit-transaction-title" onDismiss={() => setShowEditModal(false)} className="tx-modal">
+            <button className="tx-modal-close mm-icon-button" aria-label="Close edit transaction" onClick={() => setShowEditModal(false)}><FaTimes /></button>
+            <h2 id="edit-transaction-title">{editingTransaction.legacy ? 'Confirm original currency' : 'Edit Transaction'}</h2>
             {error && <p role="alert">{error}</p>}
             <form onSubmit={handleUpdate}>
               {editingTransaction.legacy ? <>
@@ -369,28 +387,28 @@ function Transactions() {
               </> : <>
               <div className="tx-form-row">
                 <div className="tx-form-group">
-                  <label>Amount ({editingTransaction.currency})</label>
-                  <input type="text" inputMode="decimal" name="amount" value={formData.amount} onChange={handleInputChange} required />
+                  <label htmlFor="edit-amount">Amount ({editingTransaction.currency})</label>
+                  <input type="text" inputMode="decimal" id="edit-amount" name="amount" value={formData.amount} onChange={handleInputChange} required />
                 </div>
                 <div className="tx-form-group">
-                  <label>Type</label>
-                  <select name="type" value={formData.type} onChange={handleInputChange} required>
+                  <label htmlFor="edit-type">Type</label>
+                  <select id="edit-type" name="type" value={formData.type} onChange={handleInputChange} required>
                     <option value="expense">Expense</option>
                     <option value="income">Income</option>
                   </select>
                 </div>
               </div>
               <div className="tx-form-group">
-                <label>Category</label>
-                <input type="text" name="category" value={formData.category} onChange={handleInputChange} required />
+                <label htmlFor="edit-category">Category</label>
+                <input type="text" id="edit-category" name="category" value={formData.category} onChange={handleInputChange} required />
               </div>
               <div className="tx-form-group">
-                <label>Date</label>
-                <input type="date" name="date" value={formData.date} onChange={handleInputChange} required />
+                <label htmlFor="edit-date">Date</label>
+                <input type="date" id="edit-date" name="date" value={formData.date} onChange={handleInputChange} required />
               </div>
               <div className="tx-form-group">
-                <label>Note</label>
-                <textarea name="note" value={formData.note} onChange={handleInputChange} rows="3" />
+                <label htmlFor="edit-note">Note</label>
+                <textarea id="edit-note" name="note" value={formData.note} onChange={handleInputChange} rows="3" />
               </div>
               <div className="tx-form-actions">
                 <button type="submit" className="tx-save-btn">Update Transaction</button>
@@ -398,8 +416,7 @@ function Transactions() {
               </div>
               </>}
             </form>
-          </div>
-        </div>
+        </Dialog>
       )}
     </>
   );

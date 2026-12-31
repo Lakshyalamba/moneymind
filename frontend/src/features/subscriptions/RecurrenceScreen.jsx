@@ -1,3 +1,4 @@
+import { Badge, PageHeading } from '../../components/ui/Elements';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccountChoices, useLedgerAction, useLedgerRead, utcToday } from '../accounts/ledgerClient';
@@ -211,10 +212,9 @@ export default function RecurrenceScreen({ subscription }) {
     reset(value => value + 1);
     changed('Schedule saved.');
   }
-  return <main className="ledger-page recurrence-page">
-    <header className="page-header"><h1>{subscription ? 'Subscriptions' : 'Recurring transactions'}</h1>
-      <p>{subscription ? 'Track expected renewals and recorded expenses by currency.' : 'Schedule account-linked income and expenses.'}</p>
-    </header>
+  return <div className="ledger-page recurrence-page">
+    <PageHeading title={subscription ? 'Subscriptions' : 'Recurring bills'}
+      subtitle={subscription ? 'Review renewals and recorded subscription costs by currency.' : 'Review upcoming and overdue account-linked income and expenses.'} />
     {message && <p role="status">{message}</p>}
     <ReadState result={choices.accounts ? { data: choices.accounts } : choices} name="accounts" />
     {choices.accounts?.length === 0 && <p><Link to="/accounts">Create or reactivate an account</Link> before scheduling activity.</p>}
@@ -238,7 +238,7 @@ export default function RecurrenceScreen({ subscription }) {
       <ul className="ledger-list">{list.data?.items.map(schedule => <li key={schedule.id}>
         <button type="button" aria-pressed={selected === schedule.id} onClick={() => select(schedule.id)}>{schedule.name}</button>
         <span>{exact(schedule.currency, schedule.amount)} · {frequencies[schedule.frequency]}</span>
-        <span>{statusText[schedule.status]}{schedule.nextDue && ' · ' + schedule.nextDue}</span>
+        <span><Badge>{statusText[schedule.status]}</Badge> {schedule.nextDue && ' · ' + schedule.nextDue}</span>
       </li>)}</ul>
       <Pages page={page} choose={choose} data={list.data} label="Schedule pages" />
     </section>
@@ -251,7 +251,7 @@ export default function RecurrenceScreen({ subscription }) {
         <strong>{item.name}</strong><span>{exact(item.currency, item.amount)}</span>
         <span>{item.dates.map(row => row.scheduledDate + (row.due ? ' (due)' : '')).join(' · ')}</span>
         {item.accountUnavailable && <span>Account unavailable</span>}
-        {item.status === 'PAUSED' && <span>Paused</span>}
+        {item.status === 'PAUSED' && <Badge>Paused</Badge>}
       </li>)}</ul>
       <Pages page={previewPage} choose={choosePreview} data={upcoming.data} label="Preview pages" />
     </section>
@@ -265,5 +265,5 @@ export default function RecurrenceScreen({ subscription }) {
       </details>)}
       <Pages page={legacyPage} choose={chooseLegacy} data={legacy.data} label="Legacy schedule pages" />
     </section>
-  </main>;
+  </div>;
 }

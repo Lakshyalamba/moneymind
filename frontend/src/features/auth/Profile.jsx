@@ -1,10 +1,12 @@
+import ThemeSelect from '../../components/ui/ThemeSelect';
+import { PageHeading } from '../../components/ui/Elements';
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FaCamera, FaUser, FaEnvelope, FaPhone, FaInfoCircle, FaCheckCircle, FaExclamationCircle, FaChartLine, FaCalendarAlt, FaExchangeAlt, FaSave, FaTimes, FaEdit } from 'react-icons/fa';
 import { apiRequest, API_BASE_URL } from '../../utils/auth';
 import { startGoogleAuthorization } from './googleAuthorization';
 import { useTranslation } from '../../utils/LanguageContext';
-import { useTheme } from '../../utils/ThemeContext';
+
 import '../../styles/profile.css';
 
 function Profile() {
@@ -29,7 +31,7 @@ function Profile() {
     }
   };
   const { language, setLanguage, currency, setCurrency } = useTranslation();
-  const { theme, setTheme } = useTheme();
+
   const [user, setUser] = useState(null);
   const [formData, setFormData] = useState({ name: '', phone: '', bio: '', profilePhoto: '' });
   const [photoPreview, setPhotoPreview] = useState('');
@@ -193,6 +195,7 @@ function Profile() {
 
   return (
     <div className="profile-page-wrapper">
+      <PageHeading title="Settings" subtitle="Manage your profile, sign-in options, and display preferences." />
       {toast && (
         <div className={`profile-toast profile-toast--${toast.type}`}>
           {toast.type === 'success' ? <FaCheckCircle /> : <FaExclamationCircle />}
@@ -212,13 +215,13 @@ function Profile() {
             </div>
             {isEditing && (
               <label className="profile-avatar-upload">
-                <input type="file" accept="image/*" onChange={handlePhotoChange} hidden />
-                <FaCamera />
+                <input className="mm-sr-only" type="file" accept="image/*" onChange={handlePhotoChange} />
+                <FaCamera aria-hidden="true" /><span>Change photo</span>
               </label>
             )}
           </div>
           <div className="profile-header-info">
-            <h1>{user?.name || 'User'}</h1>
+            <h2>{user?.name || 'User'}</h2>
             <p className="profile-header-email"><FaEnvelope /> {user?.email}</p>
             {memberSince && (
               <p className="profile-header-since"><FaCalendarAlt /> Member since {memberSince}</p>
@@ -259,7 +262,7 @@ function Profile() {
           <FaUser className="profile-stat-icon" />
           <div>
             <span className="profile-stat-value">{user?.name ? user.name.split(' ')[0] : '—'}</span>
-            <span className="profile-stat-label">Display Name</span>
+            <span className="profile-stat-label">Display name</span>
           </div>
         </div>
         <div className="profile-stat-card">
@@ -371,11 +374,11 @@ function Profile() {
           <h2>Preferences</h2>
           <p>Customize your localized dashboard formats</p>
         </div>
-        <div className="profile-form-fields" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1.5rem' }}>
+        <div className="profile-form-fields profile-preferences">
           <div className="profile-field">
-            <label>Language</label>
+            <label htmlFor="profile-language">Language</label>
             <select
-              value={language}
+              id="profile-language" value={language}
               onChange={(e) => setLanguage(e.target.value)}
               className="profile-input"
               style={{ width: '100%', height: '42px', borderRadius: '6px' }}
@@ -385,9 +388,9 @@ function Profile() {
             </select>
           </div>
           <div className="profile-field">
-            <label>Currency</label>
+            <label htmlFor="profile-currency">Display currency</label>
             <select
-              value={currency}
+              id="profile-currency" value={currency}
               onChange={(e) => setCurrency(e.target.value)}
               className="profile-input"
               style={{ width: '100%', height: '42px', borderRadius: '6px' }}
@@ -398,18 +401,7 @@ function Profile() {
               <option value="GBP">GBP (£)</option>
             </select>
           </div>
-          <div className="profile-field">
-            <label>Theme</label>
-            <select
-              value={theme}
-              onChange={(e) => setTheme(e.target.value)}
-              className="profile-input"
-              style={{ width: '100%', height: '42px', borderRadius: '6px' }}
-            >
-              <option value="light">Light Mode</option>
-              <option value="dark">Dark Mode</option>
-            </select>
-          </div>
+          <ThemeSelect />
         </div>
       </div>
     </div>

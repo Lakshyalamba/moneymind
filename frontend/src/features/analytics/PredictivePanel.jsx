@@ -3,6 +3,7 @@ import { Area, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, 
 import { apiRequest, browserAuth } from '../../utils/auth';
 import { useLatestRequest } from '../../utils/useLatestRequest';
 import { formatCurrency, formatDate } from '../../utils/formatters';
+import { Badge } from '../../components/ui/Elements';
 import '../../styles/predictive.css';
 
 const reasonLabels = {
@@ -33,21 +34,22 @@ function SpendingChart({ data, currency }) {
   }));
   if (!recorded.some(row => row.recorded !== null)) return null;
   return (
-    <figure className="predictive-chart">
+    <figure className="predictive-chart mm-chart">
       <figcaption>Daily spending in {currency}</figcaption>
+      <p className="chart-description">Solid line shows recorded activity. Dashed line shows estimated spending.</p>
       <div className="predictive-plot" role="img" aria-label={'Daily recorded spending and forecast ranges in ' + currency}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={[...recorded, ...forecast]} margin={{ top: 8, right: 12, bottom: 0, left: 5 }}>
-            <CartesianGrid stroke="#dbe7e5" vertical={false} />
+            <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
             <XAxis dataKey="day" type="number" domain={['dataMin', 'dataMax']} tickFormatter={dateLabel} tickMargin={7} />
             <YAxis width={70} tickFormatter={value => Intl.NumberFormat('en', { notation: 'compact' }).format(value)} />
             <Tooltip labelFormatter={dateLabel} formatter={value => Array.isArray(value)
               ? value.map(amount => formatCurrency(amount, currency)).join(' – ') : formatCurrency(value, currency)} />
             <Legend />
             {forecast.some(row => row.band) && <Area dataKey="band" name="Observed error range"
-              fill="#a1e4d9" stroke="#318879" strokeWidth={1} isAnimationActive={false} />}
-            <Line dataKey="recorded" name="Recorded" stroke="#164e63" strokeWidth={2} dot={false} isAnimationActive={false} />
-            <Line dataKey="forecast" name="Estimated" stroke="#087e72" strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
+              fill="var(--chart-band)" stroke="var(--chart-estimate)" strokeWidth={1} isAnimationActive={false} />}
+            <Line dataKey="recorded" name="Recorded" stroke="var(--chart-actual)" strokeWidth={2} dot={false} isAnimationActive={false} />
+            <Line dataKey="forecast" name="Estimated" stroke="var(--chart-estimate)" strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
           </ComposedChart>
         </ResponsiveContainer>
       </div>
@@ -84,9 +86,10 @@ export default function PredictivePanel() {
   const data = current?.data;
   const amounts = amount => formatCurrency(amount, currency);
   return (
-    <section className="predictive-panel" aria-labelledby="predictive-title" aria-busy={!current}>
+    <section className="predictive-panel" id="predictive" tabIndex={-1} aria-labelledby="predictive-title" aria-busy={!current}>
       <header className="predictive-heading">
         <div><h2 id="predictive-title">Predictive intelligence</h2>
+          <Badge tone="intelligence">Forecast</Badge>
           {data?.source && <p>As of {formatDate(data.asOf)} · {data.source.observations} observed days</p>}
         </div>
         <div className="predictive-filters">
@@ -112,7 +115,7 @@ export default function PredictivePanel() {
             <div><h3>Estimated spending</h3>
               {data.expense.status === 'ready' ? <>
                 <strong data-testid="predictive-estimate">{amounts(data.expense.estimate)}</strong>
-                <p>{methods[data.expense.method]} · {data.expense.lower === null ? 'Range unavailable'
+                <p>{methods[data.expense.method]} · {data.expense.lower === null ? 'Full-horizon range unavailable'
                   : amounts(data.expense.lower) + ' – ' + amounts(data.expense.upper)}</p>
               </> : <p>{reasonLabels[data.expense.reason]}</p>}
             </div>

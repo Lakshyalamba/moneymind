@@ -21,37 +21,32 @@ export function RecentTransactionsWidget({ transactions, loading, error }) {
   }
 
   return (
-    <div className="dashboard-subpanel-card" style={{ gridColumn: 'span 2' }}>
+    <div className="dashboard-subpanel-card recent-activity">
       <h3>{t('widgets.transactionsTitle')}</h3>
-      <div className="panel-content-list" style={{ overflowX: 'auto' }}>
+      <div className="panel-content-list mm-table-region" tabIndex={0} role="region" aria-label="Recent transaction table">
         {!transactions || transactions.length === 0 ? (
           <div className="panel-empty-state">{t('widgets.noTransactions')}</div>
         ) : (
-          <table className="recent-tx-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.9rem' }}>
+          <table className="recent-tx-table mm-table">
             <thead>
-              <tr style={{ borderBottom: '1px solid #e2e8f0', textAlign: 'left', color: '#64748b' }}>
-                <th style={{ padding: '0.75rem 0.5rem' }}>Date</th>
-                <th style={{ padding: '0.75rem 0.5rem' }}>Category</th>
-                <th style={{ padding: '0.75rem 0.5rem' }}>Note</th>
-                <th style={{ padding: '0.75rem 0.5rem', textAlign: 'right' }}>Amount</th>
+              <tr>
+                <th scope="col">Date</th>
+                <th scope="col">Category</th>
+                <th scope="col">Note</th>
+                <th scope="col">Amount</th>
               </tr>
             </thead>
             <tbody>
               {transactions.map((tx) => (
-                <tr key={tx.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                  <td style={{ padding: '0.75rem 0.5rem', color: '#64748b' }}>{tx.date}</td>
-                  <td style={{ padding: '0.75rem 0.5rem' }}>
-                    <span className="tx-cat-badge" style={{ background: '#f1f5f9', padding: '0.2rem 0.5rem', borderRadius: '4px', fontSize: '0.8rem' }}>
+                <tr key={tx.id}>
+                  <td>{tx.date}</td>
+                  <td>
+                    <span className="tx-cat-badge">
                       {tx.category}
                     </span>
                   </td>
-                  <td style={{ padding: '0.75rem 0.5rem', color: '#334155' }}>{tx.note || '-'}</td>
-                  <td style={{ 
-                    padding: '0.75rem 0.5rem', 
-                    textAlign: 'right', 
-                    fontWeight: '600',
-                    color: tx.type === 'income' ? '#10b981' : '#ef4444' 
-                  }}>
+                  <td>{tx.note || '-'}</td>
+                  <td>
                     {tx.currency && (tx.type === 'income' ? '+ ' : '- ')}{formatTransactionMoney(tx.amount, tx.currency)}
                   </td>
                 </tr>

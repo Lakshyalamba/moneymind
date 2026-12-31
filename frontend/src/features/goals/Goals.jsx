@@ -1,13 +1,22 @@
+import { Dialog, Notice, PageHeading } from '../../components/ui/Elements';
+import { formatCurrency, formatDate } from '../../utils/formatters';
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaBullseye, FaEdit, FaTrash, FaTimes, FaCheckCircle, FaCalendarAlt, FaPlus, FaTrophy, FaRocket, FaHourglassHalf } from 'react-icons/fa';
+import { FaBullseye, FaEdit, FaTrash, FaTimes, FaCheckCircle, FaCalendarAlt, FaPlus, FaRocket } from 'react-icons/fa';
 import { apiRequest, API_BASE_URL } from '../../utils/auth';
 import '../../styles/goals.css';
+
+// Goal amounts are stored to two decimal places. Display aggregates sum minor units.
+const toPaise = amount => Math.round(Number(amount) * 100) || 0;
+const showPaise = value => formatCurrency((value / 100).toFixed(2));
 
 function Goals() {
   const navigate = useNavigate();
   const [goals, setGoals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingGoal, setEditingGoal] = useState(null);
   const [formData, setFormData] = useState({
@@ -22,6 +31,7 @@ function Goals() {
   }, []);
 
   const fetchGoals = async () => {
+    setLoadError('');
     try {
       const response = await apiRequest(`${API_BASE_URL}/api/goals`);
       if (response.ok) {
@@ -29,18 +39,19 @@ function Goals() {
         setGoals(Array.isArray(data) ? data : []);
       } else if (response.status === 401) {
         navigate('/login');
+      } else {
+        setLoadError('Goals are temporarily unavailable.');
       }
-    } catch (error) {
-      console.error('Error fetching goals:', error);
-      navigate('/login');
+    } catch {
+      setLoadError('Goals could not be loaded.');
     } finally {
       setLoading(false);
     }
   };
 
   const summary = useMemo(() => {
-    const totalTarget = goals.reduce((s, g) => s + (parseFloat(g.targetAmount) || 0), 0);
-    const totalSaved = goals.reduce((s, g) => s + (parseFloat(g.currentAmount) || 0), 0);
+    const totalTarget = goals.reduce((total, goal) => total + toPaise(goal.targetAmount), 0);
+    const totalSaved = goals.reduce((total, goal) => total + toPaise(goal.currentAmount), 0);
     const completed = goals.filter(g => calculateProgress(g.currentAmount, g.targetAmount) >= 100).length;
     return { totalTarget, totalSaved, completed, total: goals.length };
   }, [goals]);
@@ -54,27 +65,15 @@ function Goals() {
     return Math.ceil(diff / (1000 * 60 * 60 * 24));
   }
 
-  function getProgressColor(pct) {
-    if (pct >= 100) return '#10b981';
-    if (pct >= 75) return '#14b8a6';
-    if (pct >= 50) return '#f59e0b';
-    if (pct >= 25) return '#f97316';
-    return '#ef4444';
-  }
-
-  function getProgressEmoji(pct) {
-    if (pct >= 100) return <FaTrophy />;
-    if (pct >= 75) return <FaRocket />;
-    if (pct >= 50) return <FaHourglassHalf />;
-    return <FaBullseye />;
-  }
-
   const handleInputChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setFormError('');
     try {
       let response;
       if (editingGoal) {
@@ -94,9 +93,13 @@ function Goals() {
         resetForm();
       } else if (response.status === 401) {
         navigate('/login');
+      } else {
+        setFormError('The goal could not be saved. Check the amounts and deadline.');
       }
-    } catch (error) {
-      console.error('Error saving goal:', error);
+    } catch {
+      setFormError('The goal could not be saved. Try again.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -130,14 +133,13 @@ function Goals() {
     setFormData({ title: '', targetAmount: '', currentAmount: '', deadline: '' });
     setShowForm(false);
     setEditingGoal(null);
+    setFormError('');
   };
 
   return (
     <>
-      <div className="page-header">
-        <h1>Savings Goals</h1>
-        <p>Track and achieve your financial objectives</p>
-      </div>
+      <PageHeading title="Savings goals" subtitle="Track saved amounts, targets, and deadlines in INR." />
+      {loadError && <Notice tone="error">{loadError} <button className="mm-button" onClick={fetchGoals}>Retry</button></Notice>}
 
       {!loading && goals.length > 0 && (
         <div className="gl-summary-bar">
@@ -145,7 +147,7 @@ function Goals() {
             <div className="gl-summary-icon target"><FaBullseye /></div>
             <div>
               <div className="gl-summary-label">Total Target</div>
-              <div className="gl-summary-value">₹{summary.totalTarget.toLocaleString('en-IN')}</div>
+              <div className="gl-summary-value">{showPaise(summary.totalTarget)}</div>
             </div>
           </div>
           <div className="gl-summary-divider"></div>
@@ -153,7 +155,7 @@ function Goals() {
             <div className="gl-summary-icon saved"><FaRocket /></div>
             <div>
               <div className="gl-summary-label">Total Saved</div>
-              <div className="gl-summary-value">₹{summary.totalSaved.toLocaleString('en-IN')}</div>
+              <div className="gl-summary-value">{showPaise(summary.totalSaved)}</div>
             </div>
           </div>
           <div className="gl-summary-divider"></div>
@@ -181,41 +183,32 @@ function Goals() {
       ) : (
         <>
           <div className="gl-grid">
-            {goals.map((goal, i) => {
+            {goals.map(goal => {
               const pct = calculateProgress(goal.currentAmount, goal.targetAmount);
               const days = daysRemaining(goal.deadline);
-              const color = getProgressColor(pct);
-              const remaining = (parseFloat(goal.targetAmount) - parseFloat(goal.currentAmount)).toFixed(2);
+              const remaining = Math.max(0, toPaise(goal.targetAmount) - toPaise(goal.currentAmount));
 
               return (
-                <div key={goal.id} className="gl-card" style={{ animationDelay: `${0.1 + i * 0.08}s` }}>
-                  <div className="gl-card-accent" style={{ background: `linear-gradient(90deg, ${color}, ${color}dd)` }}></div>
+                <div key={goal.id} className="gl-card">
                   <div className="gl-card-body">
                     <div className="gl-card-top">
-                      <div className="gl-card-icon-wrap" style={{ background: `${color}18`, color }}>
-                        {getProgressEmoji(pct)}
-                      </div>
+                      <div className="gl-card-icon-wrap"><FaBullseye aria-hidden="true" /></div>
                       <div className="gl-card-actions">
-                        <button onClick={() => handleEdit(goal)} className="gl-action-btn edit" title="Edit"><FaEdit /></button>
-                        <button onClick={() => handleDelete(goal.id)} className="gl-action-btn delete" title="Delete"><FaTrash /></button>
+                        <button onClick={() => handleEdit(goal)} className="gl-action-btn edit" aria-label={'Update saved amount or details for ' + goal.title}><FaEdit aria-hidden="true" /> Update savings</button>
+                        <button onClick={() => handleDelete(goal.id)} className="gl-action-btn delete" aria-label={'Delete goal ' + goal.title}><FaTrash /></button>
                       </div>
                     </div>
 
                     <h3 className="gl-card-title">{goal.title}</h3>
 
                     <div className="gl-progress-section">
-                      <div className="gl-progress-bar" style={{ background: `${color}18` }}>
-                        <div
-                          className="gl-progress-fill"
-                          style={{ width: `${pct}%`, background: `linear-gradient(90deg, ${color}, ${color}dd)` }}
-                        ></div>
-                      </div>
+                      <progress className="budget-meter" value={Math.max(0, pct)} max="100" aria-label={goal.title + ' goal progress'} />
                       <div className="gl-progress-info">
-                        <span className="gl-progress-pct" style={{ color }}>{pct.toFixed(1)}%</span>
+                        <span className="gl-progress-pct">{pct.toFixed(1)}%</span>
                         {pct >= 100 ? (
                           <span className="gl-progress-done">Goal achieved!</span>
                         ) : (
-                          <span className="gl-progress-left">₹{parseFloat(remaining).toLocaleString('en-IN')} left</span>
+                          <span className="gl-progress-left">{showPaise(remaining)} left</span>
                         )}
                       </div>
                     </div>
@@ -223,12 +216,12 @@ function Goals() {
                     <div className="gl-amounts">
                       <div className="gl-amount-item">
                         <span className="gl-amount-label">Target</span>
-                        <span className="gl-amount-value">₹{parseFloat(goal.targetAmount).toLocaleString('en-IN')}</span>
+                        <span className="gl-amount-value">{formatCurrency(String(goal.targetAmount))}</span>
                       </div>
                       <div className="gl-amount-divider"></div>
                       <div className="gl-amount-item">
                         <span className="gl-amount-label">Saved</span>
-                        <span className="gl-amount-value">₹{parseFloat(goal.currentAmount).toLocaleString('en-IN')}</span>
+                        <span className="gl-amount-value">{formatCurrency(String(goal.currentAmount))}</span>
                       </div>
                     </div>
 
@@ -237,7 +230,7 @@ function Goals() {
                       <span>
                         {days > 0 ? `${days} days remaining` : days === 0 ? 'Due today' : 'Overdue'}
                       </span>
-                      <span className="gl-deadline-date">{new Date(goal.deadline).toLocaleDateString()}</span>
+                      <span className="gl-deadline-date">{formatDate(goal.deadline)}</span>
                     </div>
                   </div>
                 </div>
@@ -245,7 +238,7 @@ function Goals() {
             })}
           </div>
 
-          {goals.length === 0 && (
+          {!loadError && goals.length === 0 && (
             <div className="gl-empty">
               <div className="gl-empty-icon"><FaBullseye /></div>
               <h3>No goals yet</h3>
@@ -259,38 +252,37 @@ function Goals() {
       )}
 
       {showForm && (
-        <div className="gl-modal-overlay" onClick={resetForm}>
-          <div className="gl-modal" onClick={e => e.stopPropagation()}>
-            <button className="gl-modal-close" onClick={resetForm}><FaTimes /></button>
-            <h2>{editingGoal ? 'Edit Goal' : 'Add New Goal'}</h2>
+        <Dialog titleId="goal-dialog-title" className="gl-modal" onDismiss={resetForm}>
+            <button className="gl-modal-close mm-icon-button" aria-label="Close goal editor" onClick={resetForm}><FaTimes /></button>
+            <h2 id="goal-dialog-title">{editingGoal ? 'Update goal' : 'New savings goal'}</h2>
+            {formError && <Notice tone="error">{formError}</Notice>}
             <form onSubmit={handleSubmit}>
               <div className="gl-form-group">
-                <label>Goal Name</label>
-                <input type="text" name="title" value={formData.title} onChange={handleInputChange} placeholder="e.g., Emergency Fund" required />
+                <label htmlFor="goal-title">Goal Name</label>
+                <input type="text" id="goal-title" name="title" value={formData.title} onChange={handleInputChange} placeholder="e.g., Emergency Fund" required />
               </div>
               <div className="gl-form-row">
                 <div className="gl-form-group">
-                  <label>Target Amount (₹)</label>
-                  <input type="number" name="targetAmount" value={formData.targetAmount} onChange={handleInputChange} step="0.01" placeholder="1,00,000" required />
+                  <label htmlFor="goal-targetAmount">Target Amount (₹)</label>
+                  <input type="number" id="goal-targetAmount" name="targetAmount" value={formData.targetAmount} onChange={handleInputChange} step="0.01" placeholder="1,00,000" required />
                 </div>
                 <div className="gl-form-group">
-                  <label>Saved So Far (₹)</label>
-                  <input type="number" name="currentAmount" value={formData.currentAmount} onChange={handleInputChange} step="0.01" placeholder="25,000" required />
+                  <label htmlFor="goal-currentAmount">Saved So Far (₹)</label>
+                  <input type="number" id="goal-currentAmount" name="currentAmount" value={formData.currentAmount} onChange={handleInputChange} step="0.01" placeholder="25,000" required />
                 </div>
               </div>
               <div className="gl-form-group">
-                <label>Deadline</label>
-                <input type="date" name="deadline" value={formData.deadline} onChange={handleInputChange} required />
+                <label htmlFor="goal-deadline">Deadline</label>
+                <input type="date" id="goal-deadline" name="deadline" value={formData.deadline} onChange={handleInputChange} required />
               </div>
               <div className="gl-form-actions">
-                <button type="submit" className="gl-save-btn">
-                  {editingGoal ? 'Update Goal' : 'Create Goal'}
+                <button type="submit" className="gl-save-btn" disabled={saving}>
+                  {saving ? 'Saving…' : editingGoal ? 'Update goal' : 'Create goal'}
                 </button>
                 <button type="button" className="gl-cancel-btn" onClick={resetForm}>Cancel</button>
               </div>
             </form>
-          </div>
-        </div>
+        </Dialog>
       )}
     </>
   );

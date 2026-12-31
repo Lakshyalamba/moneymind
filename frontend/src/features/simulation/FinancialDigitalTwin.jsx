@@ -3,6 +3,7 @@ import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContai
 import { apiRequest } from '../../utils/auth';
 import { useLatestRequest } from '../../utils/useLatestRequest';
 import { formatCurrency, formatDate } from '../../utils/formatters';
+import { Badge, Notice, PageHeading } from '../../components/ui/Elements';
 import '../../styles/simulation.css';
 
 const variants = {
@@ -113,10 +114,12 @@ function Comparison({ result }) {
   const paths = [result.baseline, ...result.scenarios];
   const data = result.baseline.path.map((point, index) => Object.fromEntries([['date', point.date],
     ...paths.map((row, i) => ['path' + i, Number(row.path[index].tracked)])]));
-  const colors = ['#334155', '#007468', '#6d43a8', '#a55519'];
+  const colors = ['var(--chart-actual)', 'var(--chart-estimate)', 'var(--chart-third)', 'var(--chart-fourth)'];
+  const dashes = ['7 4', undefined, '3 3', '10 3 2 3'];
   const actions = new Map(result.obligations.schedules.map(item => [item.id, item.name]));
   return <section className="simulation-results" aria-labelledby="comparison-heading" tabIndex="-1">
     <h2 id="comparison-heading">Baseline and scenario comparison</h2>
+    <div><Badge tone="intelligence">Conditional estimate</Badge></div>
     <p>{result.currency} · {formatDate(result.asOf)} to {formatDate(result.end)} · {
       result.source.quality.status === 'assumption_only' ? 'Assumption-only baseline'
         : result.source.quality.status === 'partial' ? 'Partial account evidence' : 'Account snapshot'}</p>
@@ -124,20 +127,20 @@ function Comparison({ result }) {
       {result.source.forecastThrough && <> P4 forecast through {formatDate(result.source.forecastThrough)}.</>}
       {result.assumptions.continuation && <> Later daily assumptions are {money(result.assumptions.continuation.dailyIncome)} income and {money(result.assumptions.continuation.dailyExpense)} expenses, plus confirmed dated flows.</>}
     </p>
-    <figure className="simulation-figure">
+    <figure className="simulation-figure mm-chart">
       <figcaption>Estimated tracked closing balance by day</figcaption>
       <div className="simulation-plot" role="img" aria-label="Baseline and scenario estimated tracked balances. Exact summaries follow the chart.">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 10, right: 14, left: 8, bottom: 0 }}>
-            <CartesianGrid stroke="#d8e6e3" vertical={false} />
+            <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
             <XAxis dataKey="date" minTickGap={35} tickFormatter={date => date.slice(5)} />
             <YAxis width={80} tickFormatter={value => Intl.NumberFormat('en', { notation: 'compact' }).format(value)} />
             <Tooltip labelFormatter={date => formatDate(date)} formatter={value => formatCurrency(value, result.currency)} />
             <Legend />
             {result.assumptions.threshold !== null && result.baseline.summary.thresholdBasis === 'tracked' &&
-              <ReferenceLine y={Number(result.assumptions.threshold)} stroke="#a55519" strokeDasharray="4 4" />}
+              <ReferenceLine y={Number(result.assumptions.threshold)} stroke="var(--warning)" strokeDasharray="4 4" />}
             {paths.map((row, index) => <Line key={index} dataKey={'path' + index} name={row.name}
-              stroke={colors[index]} strokeWidth={2} dot={false} strokeDasharray={index ? undefined : '6 4'} isAnimationActive={false} />)}
+              stroke={colors[index]} strokeWidth={2} dot={false} strokeDasharray={dashes[index]} isAnimationActive={false} />)}
           </LineChart>
         </ResponsiveContainer>
       </div>
@@ -199,8 +202,14 @@ export default function FinancialDigitalTwin() {
   const [scenarios, setScenarios] = useState(() => [newScenario(1)]);
   const [catalog, setCatalog] = useState(null);
   const [state, setState] = useState(null);
+  const [needsRun, setNeedsRun] = useState(false);
   const { start, cancel } = useLatestRequest();
-  const clear = () => { cancel(); setState(null); };
+  const clear = (edited = true) => {
+    cancel();
+    setState(null);
+    if (!edited) setNeedsRun(false);
+    else if (state?.result || state?.pending) setNeedsRun(true);
+  };
   const changeBaseline = (key, value) => {
     clear();
     if (key === 'mode' || key === 'currency') {
@@ -219,6 +228,7 @@ export default function FinancialDigitalTwin() {
   };
   const run = async payload => {
     const { signal, isCurrent } = start();
+    setNeedsRun(false);
     setState({ pending: true, payload });
     try {
       const response = await apiRequest('/api/simulations', {
@@ -248,7 +258,8 @@ export default function FinancialDigitalTwin() {
       ...(mode === 'assumptions' && { manual }), ...(mode === 'account' && extended && { continuation }) });
   };
   return <div className="simulation-workspace">
-    <header><h1>Financial Digital Twin</h1><p>Compare the estimated effects of purchases, income changes, bills, and saving decisions before acting.</p></header>
+    <PageHeading title="Financial Digital Twin" subtitle="Compare how purchases, income changes, bills, or reserve contributions could affect your tracked balance." />
+    {needsRun && <Notice tone="warning" status>Inputs changed. Run the comparison to see updated results.</Notice>}
     <form onSubmit={submit} className="simulation-form">
       <fieldset className="simulation-fieldset">
         <legend>Baseline</legend><div className="simulation-fields">
@@ -291,7 +302,7 @@ export default function FinancialDigitalTwin() {
       <div className="simulation-actions">
         <button className="simulation-primary" type="submit" disabled={state?.pending}>Run comparison</button>
         <button type="button" disabled={scenarios.length >= 3} onClick={addScenario}>Add scenario</button>
-        <button type="button" onClick={() => { clear(); setBaseline(freshBaseline()); setScenarios([newScenario(1)]); setCatalog(null); }}>Reset</button>
+        <button type="button" onClick={() => { clear(false); setBaseline(freshBaseline()); setScenarios([newScenario(1)]); setCatalog(null); }}>Reset</button>
       </div>
     </form>
     {state?.pending && <p role="status">Running the comparison…</p>}

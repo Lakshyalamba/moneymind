@@ -1,3 +1,4 @@
+import { Badge, PageHeading } from '../../components/ui/Elements';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatTransactionMoney as money, transactionCurrencies } from '../../utils/transactionMoney';
@@ -210,15 +211,11 @@ export default function Accounts() {
     setRevision(current => current + 1);
   };
   return <div className="ledger-page">
-    <div className="page-header"><h1>Accounts</h1><p>Track asset balances and activity by currency.</p></div>
+    <PageHeading title="Accounts" subtitle="Track balances by currency, review account activity, and record transfers." />
     {message && <p role="status">{message}</p>}
-    <div className="ledger-grid">
-      <CreateAccount changed={account => { setSelected(account.id); refresh(); }} />
-      <TransferForm accounts={choices.accounts ?? []} changed={refresh} />
-    </div>
     {choices.error && <p role="alert">{choices.error}</p>}
-    <section className="ledger-card">
-      <h2>Tracked assets</h2>
+    <section className="ledger-card account-overview">
+      <h2>Tracked balances</h2>
       {result.error && <p role="alert">{result.error}</p>}
       {!result.error && !result.data && <p role="status">Loading accounts…</p>}
       <div className="ledger-totals">
@@ -229,12 +226,16 @@ export default function Accounts() {
       <ul className="ledger-list">
         {result.data?.items.map(account => <li key={account.id}>
           <button type="button" aria-pressed={account.id === selected} onClick={() => setSelected(account.id)}>{account.name}</button>
-          <span>{accountTypes[account.type]} · {account.currency}{account.archived ? ' · Archived' : ''}</span>
+          <span>{accountTypes[account.type]} · {account.currency} {account.archived && <Badge>Archived</Badge>}</span>
           <strong>{money(account.balance, account.currency)}</strong>
         </li>)}
       </ul>
       <Paging page={page} setPage={setPage} data={result.data} label="Accounts pages" />
     </section>
+    <div className="ledger-grid">
+      <CreateAccount changed={account => { setSelected(account.id); refresh(); }} />
+      <TransferForm accounts={choices.accounts ?? []} changed={refresh} />
+    </div>
     {selected && detail.error && <p role="alert">{detail.error}</p>}
     {detail.data && <AccountDetails key={detail.data.id} account={detail.data} revision={revision} changed={refresh} />}
     <TransferHistory revision={revision} changed={refresh} />

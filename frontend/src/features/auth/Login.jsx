@@ -1,10 +1,10 @@
 import { useState, useSyncExternalStore } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { FaArrowLeft, FaRobot, FaChartLine, FaShieldAlt } from 'react-icons/fa';
 import { apiMessage, browserAuth, logout } from '../../utils/auth';
 import GoogleOAuthButton from './GoogleOAuthButton';
+import { AuthFrame, PasswordField } from './AuthFrame';
+import { Notice } from '../../components/ui/Elements';
 
-import '../../styles/auth.css';
 
 function Login() {
   const session = useSyncExternalStore(browserAuth.subscribe, browserAuth.getSnapshot);
@@ -59,117 +59,48 @@ function Login() {
   };
 
   return (
-    <div className="auth-page">
-      <Link to="/" className="back-button-top">
-        <FaArrowLeft /> Back to Home
-      </Link>
-      <div className="auth-split">
-        <div className="auth-left">
-          <div className="auth-left-content">
-            <div className="auth-brand">
-              <h1 className="auth-brand-logo">MoneyMind</h1>
-              <p className="auth-brand-tagline">Know your money. Grow it smarter.</p>
-            </div>
+    <AuthFrame title="Sign in to MoneyMind" subtitle="Open your personal finance workspace."
+      footer={<>New to MoneyMind? <Link to="/signup">Create an account</Link></>}>
+      {message && <Notice tone={messageType === 'error' ? 'error' : undefined} status={messageType !== 'error'}>{message}</Notice>}
+      {search.get('google') === 'failed' && (
+        <p role="alert">Google sign-in could not complete. Try again or sign in with your password to link Google from your profile.</p>
+      )}
+      <GoogleOAuthButton />
+      <div className="auth-divider">or continue with email</div>
 
-            <div className="auth-illustration">
-              <div className="illu-card illu-card-1">
-                <FaRobot />
-                <span>AI insights on your spending</span>
-              </div>
-              <div className="illu-card illu-card-2">
-                <FaChartLine />
-                <span>Track every rupee effortlessly</span>
-              </div>
-              <div className="illu-card illu-card-3">
-                <FaShieldAlt />
-                <span>Your data stays private</span>
-              </div>
-            </div>
+      {session === 'logout-unconfirmed' && (
+        <div role="alert">
+          Signed out locally. Server sign-out has not been confirmed.
+          <button type="button" onClick={retryLogout} disabled={isRetryingLogout}>Retry server sign-out</button>
+        </div>
+      )}
+      {session === 'expired' && <p role="status">Your session expired. Sign in again.</p>}
 
-            <div className="auth-testimonial">
-              <p>"I finally know where my money goes each month."</p>
-              <span>— Priya Sharma, Software Engineer</span>
-            </div>
-
-            <div className="auth-left-bg-circles">
-              <div className="auth-circle auth-circle-1" />
-              <div className="auth-circle auth-circle-2" />
-              <div className="auth-circle auth-circle-3" />
-            </div>
-          </div>
+      <form className="auth-form" onSubmit={handleSubmit}>
+        <div className="form-group">
+          <label htmlFor="email-input" className="form-label">Email Address</label>
+          <input
+            id="email-input"
+            type="email"
+            autoComplete="email"
+            name="email"
+            value={formData.email}
+            onChange={handleChange}
+            className="mm-field"
+            placeholder="Enter your email"
+            disabled={isLoggingIn}
+            required
+          />
         </div>
 
-        <div className="auth-right">
-          <div className="auth-container">
-            <div className="auth-header">
-              <h1 className="auth-logo">MoneyMind</h1>
-              <h2 className="auth-title">Welcome Back</h2>
-              <p className="auth-subtitle">Sign in to your account to continue</p>
-            </div>
+        <PasswordField value={formData.password} onChange={handleChange} disabled={isLoggingIn} />
 
-            {message && (
-              <div className={`message ${messageType}`}>
-                {message}
-              </div>
-            )}
+        <button type="submit" className="mm-button mm-button--primary auth-button" disabled={isLoggingIn}>
+          {isLoggingIn ? 'Logging In...' : 'Sign In'}
+        </button>
+      </form>
 
-            {search.get('google') === 'failed' && (
-              <p role="alert">Google sign-in could not complete. Try again or sign in with your password to link Google from your profile.</p>
-            )}
-            <GoogleOAuthButton />
-            <div className="auth-divider">or continue with email</div>
-
-            {session === 'logout-unconfirmed' && (
-              <div role="alert">
-                Signed out locally. Server sign-out has not been confirmed.
-                <button type="button" onClick={retryLogout} disabled={isRetryingLogout}>Retry server sign-out</button>
-              </div>
-            )}
-            {session === 'expired' && <p role="status">Your session expired. Sign in again.</p>}
-
-            <form className="auth-form" onSubmit={handleSubmit}>
-              <div className="form-group">
-                <label htmlFor="email-input" className="form-label">Email Address</label>
-                <input
-                  id="email-input"
-                  type="email"
-                  name="email"
-                  value={formData.email}
-                  onChange={handleChange}
-                  className="form-input"
-                  placeholder="Enter your email"
-                  disabled={isLoggingIn}
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="password-input" className="form-label">Password</label>
-                <input
-                  id="password-input"
-                  type="password"
-                  name="password"
-                  value={formData.password}
-                  onChange={handleChange}
-                  className="form-input"
-                  placeholder="Enter your password"
-                  disabled={isLoggingIn}
-                  required
-                />
-              </div>
-
-              <button type="submit" className="auth-button" disabled={isLoggingIn}>
-                {isLoggingIn ? 'Logging In...' : 'Sign In'}
-              </button>
-            </form>
-
-            <div className="auth-link">
-              Don't have an account? <Link to="/signup">Create one here</Link>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    </AuthFrame>
   );
 }
 

@@ -1,3 +1,4 @@
+import { PageHeading } from '../../components/ui/Elements';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FaArrowUp, FaArrowDown, FaCheck, FaCalendar, FaTag, FaPencilAlt } from 'react-icons/fa';
@@ -111,32 +112,29 @@ function AddTransaction() {
 
   return (
     <>
-      <div className="page-header">
-        <h1>Add Transaction</h1>
-        <p>Record your income and expenses</p>
-      </div>
+      <PageHeading title="Add transaction" subtitle="Record income or an expense with an exact amount and date." />
 
       <div className="at-form-container">
         {success ? (
-          <div className="at-success">
+          <div className="at-success" role="status">
             <div className="at-success-icon"><FaCheck /></div>
             <h2>Transaction Added!</h2>
             <p>Redirecting to dashboard...</p>
           </div>
         ) : (
           <form className="at-form" onSubmit={handleSubmit} noValidate>
-            {errors.form && <div className="at-form-error">{errors.form}</div>}
+            {errors.form && <div className="at-form-error" role="alert">{errors.form}</div>}
 
             <div className="at-type-toggle">
               <button
-                type="button"
+                type="button" aria-pressed={formData.type === 'expense'}
                 className={`at-type-btn ${formData.type === 'expense' ? 'active expense' : ''}`}
                 onClick={() => setFormData({ ...formData, type: 'expense', category: '' })}
               >
                 <FaArrowDown /> Expense
               </button>
               <button
-                type="button"
+                type="button" aria-pressed={formData.type === 'income'}
                 className={`at-type-btn ${formData.type === 'income' ? 'active income' : ''}`}
                 onClick={() => setFormData({ ...formData, type: 'income', category: '' })}
               >

@@ -1,4 +1,5 @@
-import { useId, useState } from 'react';
+import { Badge, EmptyState, PageHeading } from '../../components/ui/Elements';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useAccountChoices, useLedgerAction, useLedgerRead } from '../accounts/ledgerClient';
 import { useLatestRequest } from '../../utils/useLatestRequest';
 import '../accounts/accounts.css';
@@ -102,7 +103,7 @@ function Upload({ accounts, completed }) {
     }
   }
 
-  return <section className="ledger-card"><h2>Stage a statement</h2>
+  return <section className="ledger-card import-upload"><h2>Upload a statement</h2>
     <p>Stage up to 100 rows from a structured CSV or JSON file, a bank CSV, or a PDF with selectable text.</p>
     <form className="ledger-form" onSubmit={upload}>
       <label>Statement file <input name="statement" type="file" accept=".pdf,.csv,.json,application/pdf,text/csv,application/json"
@@ -240,6 +241,11 @@ function Batch({ id, accounts, refreshed, removed }) {
   const [refresh, setRefresh] = useState(0);
   const [page, setPage] = useState(1);
   const [showConfirm, setShowConfirm] = useState(false);
+  const confirmHeading = useRef(null);
+  const reviewButton = useRef(null);
+  useEffect(() => {
+    if (showConfirm) confirmHeading.current?.focus();
+  }, [showConfirm]);
   const [draft, setDraft] = useState({});
   const changes = Object.values(draft);
   const update = useLedgerAction();
@@ -268,13 +274,20 @@ function Batch({ id, accounts, refreshed, removed }) {
     <button onClick={reload}>Load latest preview</button>
   </section> : <p role="status">Loading preview…</p>;
   return <section className="ledger-card" aria-label="Statement review">
-    <h2>Statement review</h2>
-    <p>{view.state} · Revision {view.revision} · {view.summary.records} rows · {view.summary.invalid} invalid or unresolved · {view.summary.candidates} with matches · {view.summary.previouslyImported} previously imported · {view.summary.selected} selected · {view.summary.excluded} excluded</p>
+    <header className="ledger-section-head"><h2>Statement review</h2><Badge>{view.state} · Revision {view.revision}</Badge></header>
+    <dl className="import-status-counts">
+      <div><dt>Rows</dt><dd>{view.summary.records}</dd></div>
+      <div><dt>Invalid or unresolved</dt><dd>{view.summary.invalid}</dd></div>
+      <div><dt>With matches</dt><dd>{view.summary.candidates}</dd></div>
+      <div><dt>Previously imported</dt><dd>{view.summary.previouslyImported}</dd></div>
+      <div><dt>Selected</dt><dd>{view.summary.selected}</dd></div>
+      <div><dt>Excluded</dt><dd>{view.summary.excluded}</dd></div>
+    </dl>
     {view.repeatedFile && <p>The same source file is recorded in another batch. Review each candidate.</p>}
     {view.extraction && <ExtractionSummary extraction={view.extraction} />}
     <Reconciliation value={view.reconciliation} />
     {view.state !== 'CONFIRMED' && <><h3>Selected totals before posting</h3>
-      {view.selectedTotals.length ? <MonetaryTotals values={view.selectedTotals} /> : <p>No rows selected.</p>}</>}
+      {view.selectedTotals.length ? <MonetaryTotals values={view.selectedTotals} /> : <EmptyState>No rows selected.</EmptyState>}</>}
     {view.state === 'STAGED' && <details className="ledger-correction"><summary>Update statement mapping</summary>
       <form key={view.revision} className="ledger-form" onSubmit={event => {
         event.preventDefault();
@@ -315,14 +328,14 @@ function Batch({ id, accounts, refreshed, removed }) {
     {view.state === 'STAGED' && <div className="ledger-actions">
       <button disabled={inactive || showConfirm || !!changes.length} onClick={() => review([])}>Refresh duplicate review</button>
       <button disabled={inactive || showConfirm} onClick={() => update.submit(base + '/cancel', binding(view), reload)}>Cancel staged batch</button>
-      <button disabled={inactive || showConfirm || !!changes.length || !view.summary.ready} onClick={() => setShowConfirm(true)}>Review final confirmation</button>
+      <button ref={reviewButton} disabled={inactive || !!changes.length || !view.summary.ready} aria-expanded={showConfirm} onClick={() => { if (showConfirm) confirmHeading.current?.focus(); else setShowConfirm(true); }}>Review final confirmation</button>
     </div>}
-    {view.state === 'STAGED' && showConfirm && <section aria-label="Confirm statement import">
-      <h3>Post {view.summary.selected} selected records</h3>
+    {view.state === 'STAGED' && showConfirm && <section className="mm-notice mm-notice--warning import-confirmation" aria-label="Confirm statement import">
+      <h3 ref={confirmHeading} tabIndex={-1}>Post {view.summary.selected} selected records</h3>
       <MonetaryTotals values={view.selectedTotals} />
       <div className="ledger-actions">
         <button disabled={inactive} onClick={() => confirmation.submit(base + '/confirm', binding(view), reload, 'POST', 'import-confirm-' + view.digest)}>Confirm and post</button>
-        <button disabled={inactive} onClick={() => setShowConfirm(false)}>Return to review</button>
+        <button disabled={inactive} onClick={() => { setShowConfirm(false); reviewButton.current?.focus(); }}>Return to review</button>
       </div>
     </section>}
     {['CANCELLED', 'EXPIRED'].includes(view.state) && <div className="ledger-actions">
@@ -346,11 +359,17 @@ export default function ImportStatements() {
   const list = useLedgerRead(root + '?page=' + page, refresh);
   const choices = useAccountChoices();
   const refreshed = () => setRefresh(value => value + 1);
-  return <main className="ledger-page">
-    <h1>Statement imports</h1>
+  return <div className="ledger-page">
+    <PageHeading title="Statement imports" subtitle="Upload a supported statement, check the original evidence, then confirm the records to post." />
+    <ol className="import-stages" aria-label="Import steps">
+      <li aria-current={!id ? 'step' : undefined}>Upload</li>
+      <li aria-current={id ? 'step' : undefined}>Review evidence</li>
+      <li>Confirm posting</li>
+    </ol>
     {choices.error && <p role="alert">{choices.error}</p>}
     <Upload accounts={choices.accounts ?? []} completed={preview => { setId(preview.id); setPage(1); refreshed(); }} />
     <section className="ledger-card"><h2>Import history</h2>
+      {list.data?.items.length === 0 && <EmptyState>No uploads yet.</EmptyState>}
       {list.error && <p role="alert">{list.error}</p>}
       <ul className="ledger-list">{list.data?.items.map(item => <li key={item.id}>
         <button onClick={() => setId(item.id)} aria-pressed={id === item.id}>
@@ -363,5 +382,5 @@ export default function ImportStatements() {
       </nav>
     </section>
     {id && <Batch key={id} id={id} accounts={choices.accounts ?? []} refreshed={refreshed} removed={() => { setId(null); refreshed(); }} />}
-  </main>;
+  </div>;
 }

@@ -1,6 +1,6 @@
 import { applyCalculatorKey, calculatorKeyboardKey } from './calculator';
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { 
   FaArrowUp, 
   FaArrowDown, 
@@ -34,6 +34,8 @@ import {
   Legend
 } from 'recharts';
 import { apiRequest, API_BASE_URL } from '../../utils/auth';
+import { Dialog, PageHeading } from '../../components/ui/Elements';
+import TrackedBalances from './widgets/TrackedBalances';
 import PredictivePanel from './PredictivePanel';
 import { useLatestRequest } from '../../utils/useLatestRequest';
 import FinanceChatPanel from '../ai/FinanceChatPanel';
@@ -353,41 +355,29 @@ function Dashboard() {
     return cancelProfile;
   }, [navigate, startProfile, cancelProfile]);
 
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        setShowBudgetModal(false);
-      }
-    };
-    if (showBudgetModal) {
-      window.addEventListener('keydown', handleKeyDown);
-    }
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showBudgetModal]);
-
   if (loading) {
     return (
-      <div className="analytics-dashboard-loading">
+      <div className="analytics-dashboard-loading" role="status">
         <div className="analytics-spinner" />
-        <p>Initializing MoneyMind Dashboard...</p>
+        <p>Loading overview…</p>
       </div>
     );
   }
 
   // Pre-process charts datasets
   const donutData = analyticsData ? [
-    { name: 'Income', value: Number(analyticsData.summary.totalIncome), color: '#10b981' },
-    { name: 'Expenses', value: Number(analyticsData.summary.totalExpense), color: '#ef4444' }
+    { name: 'Income', value: Number(analyticsData.summary.totalIncome), color: 'var(--chart-actual)' },
+    { name: 'Expenses', value: Number(analyticsData.summary.totalExpense), color: 'var(--chart-estimate)' }
   ] : [];
 
   const fixedVsVariableData = analyticsData ? [
-    { name: 'Fixed Expenses', value: Number(analyticsData.breakdowns.fixedExpenses), color: '#f59e0b' },
-    { name: 'Variable Expenses', value: Number(analyticsData.breakdowns.variableExpenses), color: '#8b5cf6' }
+    { name: 'Fixed Expenses', value: Number(analyticsData.breakdowns.fixedExpenses), color: 'var(--chart-third)' },
+    { name: 'Variable Expenses', value: Number(analyticsData.breakdowns.variableExpenses), color: 'var(--chart-estimate)' }
   ] : [];
 
   const recurringVsOneTimeData = analyticsData ? [
-    { name: 'Recurring', value: Number(analyticsData.breakdowns.recurringExpenses), color: '#3b82f6' },
-    { name: 'One-Time', value: Number(analyticsData.breakdowns.oneTimeExpenses), color: '#ec4899' }
+    { name: 'Recurring', value: Number(analyticsData.breakdowns.recurringExpenses), color: 'var(--chart-fourth)' },
+    { name: 'One-Time', value: Number(analyticsData.breakdowns.oneTimeExpenses), color: 'var(--chart-third)' }
   ] : [];
 
 
@@ -400,15 +390,12 @@ function Dashboard() {
         </div>
       )}
 
-      {/* Header & Date Filters */}
-      <div className="content-header">
-        <div className="welcome-section">
-          <h1>{t('common.welcome', { name: user?.name || 'User' })}</h1>
-          <p>{t('dashboard.subtitle')}</p>
-        </div>
-        <div className="filter-controls">
-          <FaCalendarAlt className="filter-icon" />
-          <select value={period} onChange={handlePeriodChange} className="period-select">
+      <PageHeading title={t('common.welcome', { name: user?.name || 'User' })}
+        subtitle="Review your balances, recent activity, and upcoming commitments.">
+        <label className="overview-period">
+          <FaCalendarAlt aria-hidden="true" />
+          <span className="mm-sr-only">Report period</span>
+          <select value={period} onChange={handlePeriodChange} className="period-select mm-field">
             <option value="current-month">Current Month</option>
             <option value="previous-month">Previous Month</option>
             <option value="last-3-months">Last 3 Months</option>
@@ -416,25 +403,27 @@ function Dashboard() {
             <option value="last-12-months">Last 12 Months</option>
             <option value="custom">Custom Range</option>
           </select>
-        </div>
-      </div>
+        </label>
+      </PageHeading>
+
+      <TrackedBalances />
 
       {period === 'custom' && (
         <form onSubmit={handleCustomDateSubmit} className="custom-date-form">
           <div className="date-input-group">
-            <label>Start Date</label>
+            <label htmlFor="report-start">Start date</label>
             <input 
               type="date" 
-              value={customDates.startDate} 
+              id="report-start" value={customDates.startDate}
               onChange={(e) => setCustomDates(prev => ({ ...prev, startDate: e.target.value }))}
               required
             />
           </div>
           <div className="date-input-group">
-            <label>End Date</label>
+            <label htmlFor="report-end">End date</label>
             <input 
               type="date" 
-              value={customDates.endDate} 
+              id="report-end" value={customDates.endDate}
               onChange={(e) => setCustomDates(prev => ({ ...prev, endDate: e.target.value }))}
               required
             />
@@ -443,15 +432,13 @@ function Dashboard() {
         </form>
       )}
 
-      <PredictivePanel />
-
       {/* Main Analytics Content */}
       {awaitingCustomDates ? (
         <p role="status">Select a start and end date to load this report.</p>
       ) : analyticsLoading ? (
-        <div className="analytics-inner-loading">
+        <div className="analytics-inner-loading" role="status">
           <div className="analytics-spinner" />
-          <p>Aggregating and calculating metrics...</p>
+          <p>Loading the selected report…</p>
         </div>
       ) : analyticsError ? (
         <div className="analytics-error-card">
@@ -462,104 +449,6 @@ function Dashboard() {
       ) : (
         <>
           {period === 'custom' && <p>Showing {startDate} to {endDate}</p>}
-          {/* Financial Health Hero Card */}
-          {healthData && (
-            <div className="health-score-hero-card">
-              <div className="health-hero-main">
-                <div className="health-hero-left">
-                  <div className="health-icon-title-row">
-                    <FaHeartbeat className="health-hero-icon" />
-                    <h2>{t('dashboard.financialHealth')}</h2>
-                  </div>
-                  <p className="health-hero-desc">{t('dashboard.healthDesc')}</p>
-                  
-                  <div className="health-score-value-row">
-                    <div className="health-large-score">{healthData.score}<span>/100</span></div>
-                    <div className="health-grade-col">
-                      <span className={`health-grade-badge grade-${healthData.grade.toLowerCase().replace(' ', '-')}`}>
-                        {healthData.grade}
-                      </span>
-                      {healthData.change !== null && healthData.change !== undefined && (
-                        <span className={`health-change-badge ${healthData.change >= 0 ? 'pos' : 'neg'}`}>
-                          {healthData.change >= 0 ? <FaArrowUp /> : <FaArrowDown />} 
-                          {Math.abs(healthData.change)} points from last period
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  
-                  <button 
-                    className="health-toggle-details-btn" 
-                    onClick={() => setShowHealthDetails(!showHealthDetails)}
-                  >
-                    {showHealthDetails ? t('dashboard.hideBreakdown') : t('dashboard.breakdown')}
-                  </button>
-                </div>
-
-                <div className="health-hero-right">
-                  <h3>{t('dashboard.recommendations')}</h3>
-                  {healthData.recommendations && healthData.recommendations.length > 0 ? (
-                    <ul className="health-recs-list">
-                      {healthData.recommendations.map((rec, idx) => (
-                        <li key={idx} className="health-rec-item">{rec}</li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="no-recs">Your financial health is looking strong! Continue maintaining your savings rate and budget discipline.</p>
-                  )}
-                </div>
-              </div>
-
-              {/* Detailed Breakdown */}
-              {showHealthDetails && (
-                <div className="health-details-breakdown">
-                  <h3>Component Score Breakdown</h3>
-                  <div className="health-components-grid">
-                    {healthData.components.map((comp, idx) => (
-                      <div key={idx} className={`health-component-card ${comp.status}`}>
-                        <div className="comp-card-top">
-                          <span className="comp-card-name">{comp.name}</span>
-                          <span className="comp-card-ratio">
-                            {comp.status === 'unavailable' ? 'N/A' : `${comp.score} / ${comp.maxScore}`}
-                          </span>
-                        </div>
-                        {comp.status !== 'unavailable' && (
-                          <div className="comp-progress-outer">
-                            <div 
-                              className="comp-progress-fill" 
-                              style={{ width: `${(comp.score / comp.maxScore) * 100}%` }}
-                            />
-                          </div>
-                        )}
-                        <p className="comp-card-explanation">{comp.explanation}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Unusual Spending Alerts */}
-          {anomalies && anomalies.length > 0 && (
-            <div className="insights-panel-card" style={{ background: '#fffbeb', borderColor: '#fde68a', marginBottom: '2rem' }}>
-              <h3 style={{ borderBottomColor: 'rgba(217, 119, 6, 0.1)', color: '#b45309', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <FaExclamationTriangle style={{ color: '#d97706' }} />
-                {t('dashboard.unusualSpending')}
-              </h3>
-              <ul className="insights-list">
-                {anomalies.map(tx => (
-                  <li key={tx.id} className="insight-item" style={{ color: '#92400e', display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0', borderBottom: '1px dashed rgba(217, 119, 6, 0.2)' }}>
-                    <div>
-                      <strong>{tx.category}</strong>: {tx.note || 'Uncategorized expense'} of {formatCurrency(tx.amount, currency, language)} on {tx.date}.
-                      <div style={{ fontSize: '0.8rem', color: '#b45309', marginTop: '0.2rem' }}>{tx.anomalyReason}</div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
           {/* KPI Dashboard Cards */}
           <div className="kpi-grid">
             <IncomeWidget
@@ -609,45 +498,30 @@ function Dashboard() {
             </div>
           </div>
 
-          {/* Rule-Based Financial Insights */}
-          <div className="insights-panel-card">
-            <h3>
-              <FaLightbulb className="insight-header-icon" />
-              Smart Financial Insights
-            </h3>
-            {analyticsData.insights.length === 0 ? (
-              <p className="no-insights">No spending data in this range to draw insights. Add more transactions to populate!</p>
-            ) : (
-              <ul className="insights-list">
-                {analyticsData.insights.map((insight, idx) => (
-                  <li key={idx} className="insight-item">{insight}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-
+          <div className="overview-section-title"><h2>Cash flow and spending</h2><Link to="/transactions">View transactions</Link></div>
           {/* Primary Charts Section */}
           <div className="analytics-charts-grid">
             {/* Daily Spending Trend */}
             <div className="chart-card-wrapper chart-span-2">
-              <h3>Daily Spending Trend</h3>
+              <h3>Daily spending trend</h3>
+              <p className="chart-description">Recorded INR expenses by day for the selected period.</p>
               <div className="chart-container-inner">
                 {analyticsData.summary.totalExpense === '0.00' ? (
                   <div className="chart-empty-state">No expense transactions recorded in this period.</div>
                 ) : (
-                  <ResponsiveContainer width="100%" height={300}>
+                  <ResponsiveContainer width="100%" height={244}>
                     <AreaChart data={analyticsData.dailyTrend}>
                       <defs>
                         <linearGradient id="colorExpense" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#ef4444" stopOpacity={0.4}/>
-                          <stop offset="95%" stopColor="#ef4444" stopOpacity={0}/>
+                          <stop offset="5%" stopColor="var(--chart-actual)" stopOpacity={0.18}/>
+                          <stop offset="95%" stopColor="var(--chart-actual)" stopOpacity={0}/>
                         </linearGradient>
                       </defs>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(15, 118, 110, 0.05)" />
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--chart-grid)" />
                       <XAxis dataKey="date" stroke="#888" fontSize={11} tickLine={false} />
                       <YAxis stroke="#888" fontSize={11} tickLine={false} tickFormatter={(val) => `₹${val}`} />
                       <Tooltip formatter={(val) => [`₹${val.toLocaleString('en-IN')}`, 'Spent']} />
-                      <Area type="monotone" dataKey="amount" stroke="#ef4444" strokeWidth={2} fillOpacity={1} fill="url(#colorExpense)" />
+                      <Area isAnimationActive={false} type="monotone" dataKey="amount" stroke="var(--chart-actual)" strokeWidth={2} fillOpacity={1} fill="url(#colorExpense)" />
                     </AreaChart>
                   </ResponsiveContainer>
                 )}
@@ -661,9 +535,9 @@ function Dashboard() {
                 {analyticsData.summary.totalIncome === '0.00' && analyticsData.summary.totalExpense === '0.00' ? (
                   <div className="chart-empty-state">No data available for this range.</div>
                 ) : (
-                  <ResponsiveContainer width="100%" height={300}>
+                  <ResponsiveContainer width="100%" height={244}>
                     <PieChart>
-                      <Pie
+                      <Pie isAnimationActive={false}
                         data={donutData}
                         cx="50%"
                         cy="50%"
@@ -688,15 +562,15 @@ function Dashboard() {
             <div className="chart-card-wrapper chart-span-2">
               <h3>Monthly Cash Flow (Last 6 Months)</h3>
               <div className="chart-container-inner">
-                <ResponsiveContainer width="100%" height={300}>
+                <ResponsiveContainer width="100%" height={244}>
                   <BarChart data={analyticsData.monthlyTrend}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(15, 118, 110, 0.05)" />
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--chart-grid)" />
                     <XAxis dataKey="month" stroke="#888" fontSize={11} tickLine={false} />
                     <YAxis stroke="#888" fontSize={11} tickLine={false} tickFormatter={(val) => `${(val / 1000).toFixed(0)}k`} />
                     <Tooltip formatter={(val) => `₹${val.toLocaleString('en-IN')}`} />
                     <Legend />
-                    <Bar dataKey="income" fill="#10b981" radius={[4, 4, 0, 0]} name="Income" />
-                    <Bar dataKey="expense" fill="#ef4444" radius={[4, 4, 0, 0]} name="Expense" />
+                    <Bar isAnimationActive={false} dataKey="income" fill="var(--chart-actual)" radius={[4, 4, 0, 0]} name="Income" />
+                    <Bar isAnimationActive={false} dataKey="expense" fill="var(--chart-estimate)" radius={[4, 4, 0, 0]} name="Expense" />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -710,13 +584,13 @@ function Dashboard() {
                 {analyticsData.categoryBreakdown.length === 0 ? (
                   <div className="chart-empty-state">No expenses to classify by category.</div>
                 ) : (
-                  <ResponsiveContainer width="100%" height={300}>
+                  <ResponsiveContainer width="100%" height={244}>
                     <BarChart data={analyticsData.categoryBreakdown} layout="vertical">
-                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="rgba(15, 118, 110, 0.05)" />
+                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--chart-grid)" />
                       <XAxis type="number" stroke="#888" fontSize={11} tickLine={false} tickFormatter={(val) => `₹${val}`} />
                       <YAxis dataKey="category" type="category" stroke="#888" fontSize={11} width={80} tickLine={false} />
                       <Tooltip formatter={(val, _name, item) => formatCurrency(item.payload.amount ?? val, currency, language)} />
-                      <Bar dataKey={row => Number(row.amount)} fill="#0f766e" radius={[0, 4, 4, 0]} />
+                      <Bar isAnimationActive={false} dataKey={row => Number(row.amount)} fill="var(--chart-actual)" radius={[0, 4, 4, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 )}
@@ -732,7 +606,7 @@ function Dashboard() {
                 ) : (
                   <ResponsiveContainer width="100%" height={260}>
                     <PieChart>
-                      <Pie
+                      <Pie isAnimationActive={false}
                         data={fixedVsVariableData}
                         cx="50%"
                         cy="50%"
@@ -761,7 +635,7 @@ function Dashboard() {
                 ) : (
                   <ResponsiveContainer width="100%" height={260}>
                     <PieChart>
-                      <Pie
+                      <Pie isAnimationActive={false}
                         data={recurringVsOneTimeData}
                         cx="50%"
                         cy="50%"
@@ -781,8 +655,124 @@ function Dashboard() {
               </div>
             </div>
           </div>
+          {/* Financial Health Hero Card */}
+          {healthData && (
+            <div className="health-score-hero-card" id="financial-health" tabIndex={-1}>
+              <div className="health-hero-main">
+                <div className="health-hero-left">
+                  <div className="health-icon-title-row">
+                    <FaHeartbeat className="health-hero-icon" />
+                    <h2>{t('dashboard.financialHealth')}</h2>
+                  </div>
+                  <p className="health-hero-desc">{t('dashboard.healthDesc')}</p>
+                  <p className="health-hero-desc">This heuristic uses recorded INR activity for the selected period.</p>
+
+                  <div className="health-score-value-row">
+                    <div className="health-large-score">{healthData.score}<span>/100</span></div>
+                    <div className="health-grade-col">
+                      <span className={`health-grade-badge grade-${healthData.grade.toLowerCase().replace(' ', '-')}`}>
+                        {healthData.grade}
+                      </span>
+                      {healthData.change !== null && healthData.change !== undefined && (
+                        <span className={`health-change-badge ${healthData.change >= 0 ? 'pos' : 'neg'}`}>
+                          {healthData.change >= 0 ? <FaArrowUp /> : <FaArrowDown />}
+                          {Math.abs(healthData.change)} points from last period
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    className="health-toggle-details-btn" aria-expanded={showHealthDetails}
+                    onClick={() => setShowHealthDetails(!showHealthDetails)}
+                  >
+                    {showHealthDetails ? t('dashboard.hideBreakdown') : t('dashboard.breakdown')}
+                  </button>
+                </div>
+
+                <div className="health-hero-right">
+                  <h3>{t('dashboard.recommendations')}</h3>
+                  {healthData.recommendations && healthData.recommendations.length > 0 ? (
+                    <ul className="health-recs-list">
+                      {healthData.recommendations.map((rec, idx) => (
+                        <li key={idx} className="health-rec-item">{rec}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="no-recs">Your financial health is looking strong! Continue maintaining your savings rate and budget discipline.</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Detailed Breakdown */}
+              {showHealthDetails && (
+                <div className="health-details-breakdown">
+                  <h3>Component Score Breakdown</h3>
+                  <div className="health-components-grid">
+                    {healthData.components.map((comp, idx) => (
+                      <div key={idx} className={`health-component-card ${comp.status}`}>
+                        <div className="comp-card-top">
+                          <span className="comp-card-name">{comp.name}</span>
+                          <span className="comp-card-ratio">
+                            {comp.status === 'unavailable' ? 'N/A' : `${comp.score} / ${comp.maxScore}`}
+                          </span>
+                        </div>
+                        {comp.status !== 'unavailable' && (
+                          <div className="comp-progress-outer">
+                            <div
+                              className="comp-progress-fill"
+                              style={{ width: `${(comp.score / comp.maxScore) * 100}%` }}
+                            />
+                          </div>
+                        )}
+                        <p className="comp-card-explanation">{comp.explanation}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Unusual Spending Alerts */}
+          {anomalies && anomalies.length > 0 && (
+            <div className="insights-panel-card" style={{ background: '#fffbeb', borderColor: '#fde68a', marginBottom: '2rem' }}>
+              <h3 style={{ borderBottomColor: 'rgba(217, 119, 6, 0.1)', color: '#b45309', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <FaExclamationTriangle style={{ color: '#d97706' }} />
+                {t('dashboard.unusualSpending')}
+              </h3>
+              <ul className="insights-list">
+                {anomalies.map(tx => (
+                  <li key={tx.id} className="insight-item" style={{ color: '#92400e', display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0', borderBottom: '1px dashed rgba(217, 119, 6, 0.2)' }}>
+                    <div>
+                      <strong>{tx.category}</strong>: {tx.note || 'Uncategorized expense'} of {formatCurrency(tx.amount, currency, language)} on {tx.date}.
+                      <div style={{ fontSize: '0.8rem', color: '#b45309', marginTop: '0.2rem' }}>{tx.anomalyReason}</div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Rule-Based Financial Insights */}
+          <div className="insights-panel-card">
+            <h3>
+              <FaLightbulb className="insight-header-icon" />
+              Spending insights
+            </h3>
+            {analyticsData.insights.length === 0 ? (
+              <p className="no-insights">No spending data in this range to draw insights. Add more transactions to populate!</p>
+            ) : (
+              <ul className="insights-list">
+                {analyticsData.insights.map((insight, idx) => (
+                  <li key={idx} className="insight-item">{insight}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           {/* Budgets & Goals Section */}
-          <div className="budget-goals-section-grid">
+          <div className="budget-goals-section-grid" id="budgets" tabIndex={-1}>
             <BudgetWidget
               userBudgets={userBudgets}
               loading={analyticsLoading}
@@ -821,6 +811,18 @@ function Dashboard() {
           </div>
         </>
       )}
+
+      {!analyticsLoading && (!healthData || analyticsError || awaitingCustomDates) &&
+        <section id="financial-health" tabIndex={-1} className="dashboard-subpanel-card">
+          <h2>Financial health</h2><p>Financial health is unavailable for this report.</p>
+        </section>}
+      {!analyticsLoading && (analyticsError || awaitingCustomDates) &&
+        <section id="budgets" tabIndex={-1} className="dashboard-subpanel-card">
+          <h2>Budgets</h2><p>Load a complete report to see budget progress.</p>
+          {activeReport && <button className="panel-header-action-btn" onClick={() => setShowBudgetModal(true)}>Manage budgets</button>}
+        </section>}
+
+      <PredictivePanel />
 
       <section className="dashboard-ai-section">
         <div className="section-header-row">
@@ -966,8 +968,7 @@ function Dashboard() {
 
       {/* Manage Budgets Modal */}
       {showBudgetModal && (
-        <div className="budget-modal-overlay">
-          <div className="budget-modal-container" role="dialog" aria-modal="true" aria-labelledby="budget-modal-title">
+        <Dialog titleId="budget-modal-title" onDismiss={() => setShowBudgetModal(false)} className="budget-modal-container">
             <div className="modal-header">
               <h2 id="budget-modal-title">Configure Monthly Budgets</h2>
               <button className="modal-close-btn" onClick={() => setShowBudgetModal(false)} aria-label="Close modal"><FaTimes /></button>
@@ -1024,8 +1025,7 @@ function Dashboard() {
                 </div>
               )}
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );
