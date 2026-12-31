@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { prisma } from '../../../shared/database/client.js';
 import { consumeQuota } from '../../../shared/middleware/rateLimit.js';
+import { isHostedPortfolio } from '../../../shared/config/hostedPortfolio.js';
 import { decisionSchema } from './provider.js';
 import { evidenceConflicts, notices, requestSchema, responseSchema, validEvidencePacket } from './contracts.js';
 import { CopilotError, matches } from './schema.js';
@@ -14,12 +15,13 @@ const bounded = (value, minimum, maximum, fallback) => {
 };
 
 export function copilotLimits(env = process.env) {
+  const totalLimit = isHostedPortfolio(env) ? 20_000 : 30_000;
   return {
     questionLength: bounded(env.MONEYMIND_COPILOT_QUESTION_LENGTH, 128, 1200, 1200),
     history: bounded(env.MONEYMIND_COPILOT_HISTORY, 0, 1, 1),
     maxCalls: bounded(env.MONEYMIND_COPILOT_MAX_CALLS, 1, 6, 6),
     maxRounds: bounded(env.MONEYMIND_COPILOT_MAX_ROUNDS, 2, 4, 4),
-    totalMs: bounded(env.MONEYMIND_COPILOT_TOTAL_MS, 1000, 30000, 30000),
+    totalMs: bounded(env.MONEYMIND_COPILOT_TOTAL_MS, 1000, totalLimit, totalLimit),
     toolMs: bounded(env.MONEYMIND_COPILOT_TOOL_MS, 250, 5000, 5000),
     providerMs: bounded(env.MONEYMIND_COPILOT_PROVIDER_MS, 250, 7000, 6500),
     retries: bounded(env.MONEYMIND_COPILOT_RETRIES, 0, 1, 1),

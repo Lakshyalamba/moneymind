@@ -1,10 +1,11 @@
-import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Navigate, Routes, Route, useLocation } from 'react-router-dom';
 import LandingPage from './pages/LandingPage';
 import Login from './features/auth/Login';
 import Signup from './features/auth/Signup';
 import AppLayout from './components/AppLayout';
 import { lazy, Suspense, useLayoutEffect, useSyncExternalStore } from 'react';
 import { browserAuth } from './utils/auth';
+import { hostedPortfolio } from './utils/portfolioMode';
 import './App.css';
 
 const AIFloatingWidget = lazy(() => import('./features/ai/AIFloatingWidget'));
@@ -40,7 +41,7 @@ function AppContent() {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<Login />} />
-          <Route path="/signup" element={<Signup />} />
+          <Route path="/signup" element={hostedPortfolio ? <Navigate to="/login" replace /> : <Signup />} />
           <Route element={<AppLayout key={sessionGeneration} />}>
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/simulator" element={<FinancialDigitalTwin />} />

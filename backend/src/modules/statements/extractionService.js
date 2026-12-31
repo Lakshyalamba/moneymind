@@ -8,6 +8,7 @@ import { digest, importError, limits, readSource } from '../imports/source.js';
 import { readStatementCsv, readTable, supportedAdapters } from './adapters.js';
 import { merchantEvidence, statementFacts, toCandidates } from './candidates.js';
 import { deadlineMs, extractPdf, pdfBytes } from './pdfProcess.js';
+import { isHostedPortfolio } from '../../shared/config/hostedPortfolio.js';
 
 const contractVersion = 1;
 const mimeTypes = {
@@ -16,7 +17,8 @@ const mimeTypes = {
 };
 
 export const formatInfo = () => ({
-  contractVersion, adapters: supportedAdapters, pdfAvailable: Boolean(process.env.MONEYMIND_STATEMENT_PYTHON?.startsWith('/')),
+  contractVersion, adapters: supportedAdapters,
+  pdfAvailable: !isHostedPortfolio() && Boolean(process.env.MONEYMIND_STATEMENT_PYTHON?.startsWith('/')),
   limits: { csvBytes: limits.bytes, pdfBytes, pdfPages: 12, records: limits.records, deadlineMs }
 });
 
@@ -60,6 +62,9 @@ async function locate(bytes, format, signal, python) {
 
 export async function extractStatement(userId, input, { signal, python, db = ledgerDb } = {}) {
   object(input, ['format', 'mime', 'extension', 'file', 'adapter', 'grouping', 'config']);
+  if (input.format === 'pdf' && isHostedPortfolio()) {
+    throw importError('PDF uploads are disabled in the hosted portfolio', 'file', 'PDF_ENGINE_UNAVAILABLE', 503);
+  }
   const config = configuration(input.config);
   if (input.adapter !== undefined && !supportedAdapters.some(adapter => adapter.id === input.adapter)) {
     throw importError('Choose a supported statement adapter', 'adapter');

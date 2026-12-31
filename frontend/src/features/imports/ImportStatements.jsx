@@ -2,6 +2,7 @@ import { Badge, EmptyState, PageHeading } from '../../components/ui/Elements';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useAccountChoices, useLedgerAction, useLedgerRead } from '../accounts/ledgerClient';
 import { useLatestRequest } from '../../utils/useLatestRequest';
+import { hostedPortfolio } from '../../utils/portfolioMode';
 import '../accounts/accounts.css';
 
 const imports = '/api/transactions/import';
@@ -70,8 +71,13 @@ function Upload({ accounts, completed }) {
     const form = new FormData(formElement);
     const file = form.get('statement');
     const format = file?.name?.split('.').at(-1).toLowerCase();
+    if (format === 'pdf' && hostedPortfolio) {
+      setError('PDF uploads are unavailable in the hosted portfolio. Choose a synthetic CSV or JSON file.');
+      return;
+    }
     if (!file?.size || file.size > (format === 'pdf' ? 768 : 48) * 1024 || !['pdf', 'csv', 'json'].includes(format)) {
-      setError('Choose a nonempty PDF up to 768 KiB, or CSV or JSON up to 48 KiB.');
+      setError(hostedPortfolio ? 'Choose a nonempty synthetic CSV or JSON file up to 48 KiB.'
+        : 'Choose a nonempty PDF up to 768 KiB, or CSV or JSON up to 48 KiB.');
       return;
     }
     const { isCurrent } = start();
@@ -104,9 +110,11 @@ function Upload({ accounts, completed }) {
   }
 
   return <section className="ledger-card import-upload"><h2>Upload a statement</h2>
-    <p>Stage up to 100 rows from a structured CSV or JSON file, a bank CSV, or a PDF with selectable text.</p>
+    <p>{hostedPortfolio ? 'Stage up to 100 synthetic rows from a CSV or JSON file. PDF uploads are disabled.'
+      : 'Stage up to 100 rows from a structured CSV or JSON file, a bank CSV, or a PDF with selectable text.'}</p>
     <form className="ledger-form" onSubmit={upload}>
-      <label>Statement file <input name="statement" type="file" accept=".pdf,.csv,.json,application/pdf,text/csv,application/json"
+      <label>Statement file <input name="statement" type="file" accept={hostedPortfolio
+        ? '.csv,.json,text/csv,application/json' : '.pdf,.csv,.json,application/pdf,text/csv,application/json'}
         onChange={event => { event.currentTarget.form.elements.namedItem('confirmed').checked = false; }} required /></label>
       <label><input name="bankCsv" type="checkbox" /> Recognize bank CSV column names</label>
       <label>Statement adapter <select name="adapter">

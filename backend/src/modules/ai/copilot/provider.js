@@ -1,4 +1,5 @@
 import { currency, evidenceMetric } from './contracts.js';
+import { isHostedPortfolio } from '../../../shared/config/hostedPortfolio.js';
 import { providerIntents } from './intent.js';
 import { toolContracts } from './tools.js';
 import { array, choice, CopilotError, integer, matches, object, string } from './schema.js';
@@ -119,6 +120,7 @@ export const controlledProvider = {
 };
 
 export function configuredProvider(env = process.env) {
+  if (isHostedPortfolio(env)) return controlledProvider;
   if (env.MONEYMIND_COPILOT_PROVIDER === 'mock' && env.NODE_ENV !== 'production') return controlledProvider;
   if (env.MONEYMIND_COPILOT_PROVIDER !== 'gemini' || env.MONEYMIND_COPILOT_LIVE !== '1' ||
       env.NODE_ENV === 'production') return null;

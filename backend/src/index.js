@@ -10,6 +10,7 @@ import { cleanupRateLimits, configureTrustedProxy, rateLimit } from './shared/mi
 import { healthRoutes } from './shared/operations/health.js';
 import { observeRequest, operationLog } from './shared/operations/telemetry.js';
 import { createBrowserSecurity } from './shared/middleware/browserSecurity.js';
+import { isHostedPortfolio, unavailableInPortfolio } from './shared/config/hostedPortfolio.js';
 
 const app = express();
 configureTrustedProxy(app);
@@ -50,6 +51,9 @@ api.get('/auth/google/callback', rateLimit('oauth-callback-ip', 45));
 // All API handlers that can use cookies enter through this validation boundary.
 api.use(cookieParser());
 api.use(browserSecurity.protect);
+if (isHostedPortfolio()) {
+  api.use(['/signup', '/auth/google', '/webhooks', '/ai/chat'], unavailableInPortfolio);
+}
 api.use('/transactions/import', importRoutes);
 api.use('/ai', aiRoutes);
 api.use('/simulations', simulationRoutes);
