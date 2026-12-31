@@ -19,6 +19,11 @@ function expectedToken(req, nonce, entry) {
     .digest('hex');
 }
 
+function verifyCsrf(req, nonce, token, entry) {
+  return typeof token === 'string' && hex.test(token) && typeof nonce === 'string' && hex.test(nonce) &&
+    timingSafeEqual(Buffer.from(token, 'hex'), Buffer.from(expectedToken(req, nonce, entry), 'hex'));
+}
+
 export function issueCsrf(req, res, next) {
   if (req.headers['sec-fetch-site'] === 'cross-site') {
     return res.status(403).json({ error: 'Browser origin denied' });
@@ -71,10 +76,11 @@ export function createBrowserSecurity(env = process.env) {
       }
 
       const token = req.headers['x-csrf-token'];
-      const nonce = req.cookies?.[cookieNames().csrf];
-      if (typeof token !== 'string' || !hex.test(token) ||
-          typeof nonce !== 'string' || !hex.test(nonce) ||
-          !timingSafeEqual(Buffer.from(token, 'hex'), Buffer.from(expectedToken(req, nonce, entry), 'hex'))) {
+      // The cookie names are part of the browser protocol. Read them at the validation boundary.
+      const valid = process.env.NODE_ENV === 'production'
+        ? verifyCsrf(req, req.cookies?.['__Host-mm_csrf'], token, entry)
+        : verifyCsrf(req, req.cookies?.mm_csrf, token, entry);
+      if (!valid) {
         return res.status(403).json({ error: 'Invalid CSRF token', code: 'CSRF_INVALID' });
       }
       next();

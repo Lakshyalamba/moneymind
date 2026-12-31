@@ -38,19 +38,23 @@ app.use((_req, res, next) => {
 });
 app.use(rateLimit('http-ip', 200));
 
-app.use(cookieParser());
-app.use(['/api/v1/transactions/import', '/api/transactions/import'], browserSecurity.protect, importRoutes);
-app.use(['/api/v1/ai', '/api/ai'], browserSecurity.protect, aiRoutes);
-app.use(['/api/v1/simulations', '/api/simulations'], browserSecurity.protect, simulationRoutes);
+const api = express.Router();
+// Credential entry preserves its malformed-JSON response before establishing browser context.
+api.post('/login', rateLimit('login-ip', 30), express.json());
+api.post('/signup', rateLimit('signup-ip', 30), express.json());
+api.post('/auth/refresh-token', rateLimit('refresh-ip', 45));
+api.post('/auth/google', rateLimit('oauth-ip', 30));
+api.post('/auth/google/link', rateLimit('oauth-link-ip', 30));
+api.get('/auth/google/callback', rateLimit('oauth-callback-ip', 45));
 
-const preliminary = express.Router();
-preliminary.post('/login', rateLimit('login-ip', 30));
-preliminary.post('/signup', rateLimit('signup-ip', 30));
-preliminary.post('/auth/refresh-token', rateLimit('refresh-ip', 45));
-preliminary.post('/auth/google', rateLimit('oauth-ip', 30));
-preliminary.post('/auth/google/link', rateLimit('oauth-link-ip', 30));
-preliminary.get('/auth/google/callback', rateLimit('oauth-callback-ip', 45));
-app.use(['/api/v1', '/api'], preliminary, express.json(), browserSecurity.protect, routes);
+// All API handlers that can use cookies enter through this validation boundary.
+api.use(cookieParser());
+api.use(browserSecurity.protect);
+api.use('/transactions/import', importRoutes);
+api.use('/ai', aiRoutes);
+api.use('/simulations', simulationRoutes);
+api.use(express.json(), routes);
+app.use(['/api/v1', '/api'], api);
 
 // 3. Centralized Production Error Handler (Hides DB details, stack traces)
 app.use((err, _req, res, next) => {
