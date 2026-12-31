@@ -315,6 +315,54 @@ test('a delayed transaction range cannot replace the latest totals or review cou
   assert.doesNotMatch(container.textContent, /Income INR 700\.00|4 transactions need review/);
 });
 
+test('transaction date and currency filters use the full list and retain their scope during pagination', async () => {
+  await mountDashboard({ component: Transactions });
+  const datedList = hold(url => url.pathname === '/api/transactions' && url.searchParams.has('from'));
+  const datedSummary = hold(url => url.pathname === '/api/transactions/summary' && url.searchParams.has('from'));
+  const form = container.querySelector('.tx-date-form');
+  await submitDates(form, '2024-02-01', '2024-02-29');
+  for (const request of [datedList, datedSummary]) {
+    assert.equal(request.url.searchParams.get('from'), '2024-02-01');
+    assert.equal(request.url.searchParams.get('to'), '2024-02-29');
+  }
+
+  const denomination = form.querySelector('select');
+  const dollars = hold(url => url.pathname === '/api/transactions' && url.searchParams.get('currency') === 'USD');
+  await act(async () => {
+    denomination.value = 'USD';
+    denomination.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  });
+  assert.equal(datedList.signal.aborted, true);
+  assert.equal(datedSummary.signal.aborted, false);
+  assert.equal(dollars.url.searchParams.get('page'), '1');
+  assert.equal(dollars.url.searchParams.get('from'), '2024-02-01');
+  await release(datedSummary, json({ complete: true, totals: [
+    { currency: 'INR', income: '999.00', expenses: '0.00', netCashFlow: '999.00' },
+    { currency: 'USD', income: '90.01', expenses: '0.01', netCashFlow: '90.00' }
+  ] }));
+  await release(dollars, json({ transactions: [], totalCount: 9, totalPages: 2 }));
+  assert.match(container.textContent, /Net cash flow USD 90\.00/);
+  assert.doesNotMatch(container.textContent, /Income INR 999\.00/);
+  assert.match(container.textContent, /9 matching transactions/);
+
+  const second = hold(url => url.pathname === '/api/transactions' && url.searchParams.get('page') === '2');
+  await act(async () => [...container.querySelectorAll('.tx-pagination button')].find(node => node.textContent.trim() === 'Next').click());
+  assert.equal(second.url.searchParams.get('currency'), 'USD');
+  assert.equal(second.url.searchParams.get('to'), '2024-02-29');
+  assert.match(container.textContent, /Net cash flow USD 90\.00/);
+  const yen = hold(url => url.pathname === '/api/transactions' && url.searchParams.get('currency') === 'JPY');
+  await act(async () => {
+    denomination.value = 'JPY';
+    denomination.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  });
+  assert.equal(second.signal.aborted, true);
+  assert.equal(yen.url.searchParams.get('page'), '1');
+  await release(second, json({ transactions: [], totalCount: 999, totalPages: 125 }));
+  await release(yen, json({ transactions: [], totalCount: 0, totalPages: 0 }));
+  assert.match(container.textContent, /0 matching transactions/);
+  assert.doesNotMatch(container.textContent, /999 matching transactions|USD 90\.00/);
+});
+
 test('clearing a Copilot conversation aborts the old reply and keeps the new send pending', async () => {
   let chat;
   function ChatFixture() {
