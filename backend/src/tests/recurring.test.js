@@ -1,125 +1,66 @@
 import test from 'node:test';
-import assert from 'node:assert';
+import assert from 'node:assert/strict';
+import { calendarDate } from '../shared/finance/calendar.js';
+import { firstFutureOccurrence, following, occurrenceDate } from '../modules/recurrence/calendar.js';
+import { configuration } from '../modules/recurrence/contract.js';
 
-// Local reference of calculations to keep tests lightweight and isolated
-const calculateNextOccurrence = (currentDateStr, frequency) => {
-  const [year, month, day] = currentDateStr.split('-').map(Number);
-  const date = new Date(year, month - 1, day);
-  
-  if (frequency === 'daily') {
-    date.setDate(date.getDate() + 1);
-  } else if (frequency === 'weekly') {
-    date.setDate(date.getDate() + 7);
-  } else if (frequency === 'monthly') {
-    date.setMonth(date.getMonth() + 1);
-  } else if (frequency === 'yearly') {
-    date.setFullYear(date.getFullYear() + 1);
-  } else {
-    date.setMonth(date.getMonth() + 1);
-  }
+const formatted = (anchor, frequency, indices) => indices.map(index =>
+  occurrenceDate(calendarDate(anchor), frequency, index)?.toISOString().slice(0, 10) ?? null
+);
 
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-};
+test('daily and weekly recurrences start at the anchor and cross year boundaries exactly', () => {
+  assert.deepEqual(formatted('2026-12-31', 'DAILY', [0,1,2]), ['2026-12-31','2027-01-01','2027-01-02']);
+  assert.deepEqual(formatted('2026-12-31', 'WEEKLY', [0,1,2]), ['2026-12-31','2027-01-07','2027-01-14']);
+});
 
-// Isolated processing logic mock for test verification
-const processTransactionMock = (item, targetDateStr) => {
-  // If already processed today, skip and advance
-  if (item.lastProcessedDate === item.nextOccurrence) {
-    const updatedNext = calculateNextOccurrence(item.nextOccurrence, item.frequency);
-    let stillActive = true;
-    if (item.endDate && updatedNext > item.endDate) stillActive = false;
-    
-    return {
-      transactionGenerated: null,
-      updatedItem: {
-        ...item,
-        nextOccurrence: updatedNext,
-        isActive: stillActive
-      }
-    };
-  }
+test('monthly anchor survives short months and yearly leap-day schedules return to their original anchor', () => {
+  assert.deepEqual(formatted('2027-01-31', 'MONTHLY', [0,1,2,3]), ['2027-01-31','2027-02-28','2027-03-31','2027-04-30']);
+  assert.deepEqual(formatted('2028-01-31', 'MONTHLY', [0,1,2]), ['2028-01-31','2028-02-29','2028-03-31']);
+  assert.deepEqual(formatted('2024-02-29', 'YEARLY', [0,1,2,3,4]), ['2024-02-29','2025-02-28','2026-02-28','2027-02-28','2028-02-29']);
+  assert.deepEqual(formatted('9999-12-31', 'DAILY', [0,1]), ['9999-12-31',null]);
+});
 
-  // Generate transaction
-  const transaction = {
-    amount: item.amount,
-    type: item.type,
-    category: item.category,
-    date: item.nextOccurrence
-  };
-
-  const updatedNext = calculateNextOccurrence(item.nextOccurrence, item.frequency);
-  let stillActive = true;
-  if (item.endDate && updatedNext > item.endDate) stillActive = false;
-
-  return {
-    transactionGenerated: transaction,
-    updatedItem: {
-      ...item,
-      lastProcessedDate: item.nextOccurrence,
-      nextOccurrence: updatedNext,
-      isActive: stillActive
+test('inclusive end dates and UTC calendar arithmetic produce the same schedule across timezones', () => {
+  const anchorDate = calendarDate('2024-03-10');
+  const endDate = calendarDate('2024-03-11');
+  const before = process.env.TZ;
+  try {
+    for (const zone of ['Pacific/Kiritimati','America/New_York','Asia/Kolkata']) {
+      process.env.TZ = zone;
+      const schedule = { anchorDate, endDate, frequency: 'DAILY' };
+      assert.equal(following(schedule, 0).toISOString(), '2024-03-10T00:00:00.000Z');
+      assert.equal(following(schedule, 1).toISOString(), '2024-03-11T00:00:00.000Z');
+      assert.equal(following(schedule, 2), null);
     }
-  };
-};
-
-test('Recurrence calculations - Daily, Weekly, Monthly, Yearly', () => {
-  assert.strictEqual(calculateNextOccurrence('2026-08-24', 'daily'), '2026-08-25');
-  assert.strictEqual(calculateNextOccurrence('2026-08-24', 'weekly'), '2026-08-31');
-  assert.strictEqual(calculateNextOccurrence('2026-08-15', 'monthly'), '2026-09-15');
-  assert.strictEqual(calculateNextOccurrence('2026-08-01', 'monthly'), '2026-09-01');
-  assert.strictEqual(calculateNextOccurrence('2026-08-24', 'yearly'), '2027-08-24');
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
 });
 
-test('Idempotency / Duplicate Prevention Check', () => {
-  const item = {
-    id: 1,
-    name: 'Rent',
-    amount: 15000,
-    type: 'expense',
-    category: 'Housing',
-    frequency: 'monthly',
-    nextOccurrence: '2026-08-01',
-    lastProcessedDate: null,
-    isActive: true
-  };
-
-  // Run 1: Should generate a transaction and advance nextOccurrence
-  const run1 = processTransactionMock(item, '2026-08-01');
-  assert.notStrictEqual(run1.transactionGenerated, null);
-  assert.strictEqual(run1.updatedItem.lastProcessedDate, '2026-08-01');
-  assert.strictEqual(run1.updatedItem.nextOccurrence, '2026-09-01');
-
-  // Run 2: Re-running with the SAME state but simulate double execution (if nextOccurrence somehow stayed same)
-  // If lastProcessedDate === nextOccurrence, it should NOT generate duplicate
-  const doubleTriggerState = {
-    ...item,
-    lastProcessedDate: '2026-08-01',
-    nextOccurrence: '2026-08-01'
-  };
-
-  const run2 = processTransactionMock(doubleTriggerState, '2026-08-01');
-  assert.strictEqual(run2.transactionGenerated, null); // Duplicate blocked!
-  assert.strictEqual(run2.updatedItem.nextOccurrence, '2026-09-01');
+test('calendar configuration rejects extra fields, impossible dates, unknown frequency and excess JPY precision', () => {
+  const input = { accountId: '10000000-0000-4000-8000-000000000001', currency: 'JPY',
+    name: 'Test', category: 'Other', amount: '25', kind: 'expense', frequency: 'MONTHLY', startDate: '2024-02-29' };
+  assert.equal(configuration(input).amount, '25');
+  for (const changes of [{ frequency: 'BIWEEKLY' }, { amount: '25.00' }, { startDate: '2023-02-29' },
+    { endDate: '2024-02-28' }, { kind: 'income', subscription: true }, { nextDue: '2024-02-29' }]) {
+    assert.throws(() => configuration({ ...input, ...changes }), { code: 'INVALID_LEDGER_INPUT' });
+  }
 });
 
-test('Expiry via End Date', () => {
-  const item = {
-    id: 2,
-    name: 'Short contract',
-    amount: 1000,
-    type: 'expense',
-    category: 'Utilities',
-    frequency: 'daily',
-    nextOccurrence: '2026-08-24',
-    endDate: '2026-08-24', // Ends today! Next occurrence will be Aug 25th which is after endDate
-    lastProcessedDate: null,
-    isActive: true
-  };
 
-  const result = processTransactionMock(item, '2026-08-24');
-  assert.notStrictEqual(result.transactionGenerated, null);
-  assert.strictEqual(result.updatedItem.isActive, false); // Deactivated successfully!
+test('read-only future projection keeps the anchor across arbitrarily old backlog', () => {
+  const projection = (anchor, frequency, cutoff, end) => {
+    const anchorDate = calendarDate(anchor);
+    return firstFutureOccurrence({
+      anchorDate, nextDue: anchorDate, nextIndex: 0, frequency, endDate: end ? calendarDate(end) : null
+    }, calendarDate(cutoff))?.toISOString().slice(0,10) ?? null;
+  };
+  assert.equal(projection('0001-01-01','DAILY','2027-03-31'), '2027-04-01');
+  assert.equal(projection('2026-12-31','WEEKLY','2027-01-07'), '2027-01-14');
+  assert.equal(projection('2027-01-31','MONTHLY','2027-02-28'), '2027-03-31');
+  assert.equal(projection('2028-01-31','MONTHLY','2028-02-28'), '2028-02-29');
+  assert.equal(projection('2024-02-29','YEARLY','2027-02-28'), '2028-02-29');
+  assert.equal(projection('2027-01-31','MONTHLY','2027-02-28','2027-03-30'), null);
+  assert.equal(projection('9999-12-31','DAILY','9999-12-31'), null);
 });

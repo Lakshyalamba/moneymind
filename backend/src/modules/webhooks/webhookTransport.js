@@ -5,6 +5,12 @@ import { publicAddress, validateDestination, WebhookError } from './destination.
 const requestLimit = 16 * 1024;
 const responseLimit = 8 * 1024;
 
+function retryAfter(header) {
+  if (typeof header !== 'string' || header.length > 64) return 0;
+  const millis = /^[0-9]+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+  return Number.isNaN(millis) ? 0 : Math.min(900_000, Math.max(0, millis));
+}
+
 export async function deliverWebhook(input, body, headers, {
   resolve, request = httpsRequest, connect = tlsConnect, connectMs = 2000, totalMs = 5000
 } = {}) {
@@ -69,7 +75,10 @@ export async function deliverWebhook(input, body, headers, {
       }, response => {
         // Native https never follows redirects. Treat every non-2xx as a failure.
         if (!Number.isInteger(response.statusCode) || response.statusCode < 200 || response.statusCode >= 300) {
-          return finish(new WebhookError('delivery-status'));
+          const error = new WebhookError('delivery-status');
+          error.httpStatus = response.statusCode;
+          error.retryAfterMs = response.statusCode === 429 ? retryAfter(response.headers['retry-after']) : 0;
+          return finish(error);
         }
         if (Number(response.headers['content-length']) > responseLimit) {
           return finish(new WebhookError('delivery-response-too-large'));

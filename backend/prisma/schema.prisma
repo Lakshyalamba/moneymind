@@ -28,6 +28,25 @@ model User {
   notifications         Notification[]
   webhookSubscriptions WebhookSubscription[]
   authSessions          AuthSession[]
+  financialAccounts     FinancialAccount[]
+  ledgerRequests        LedgerRequest[]
+  recurringSchedules    RecurringSchedule[]
+  importBatches         ImportBatch[]
+  quotaCounters         RateLimitCounter[]
+  outboxEvents          OutboxEvent[]
+  durableJobs           DurableJob[]
+}
+
+enum TransactionCurrency {
+  INR
+  USD
+  EUR
+  JPY
+}
+
+enum TransactionKind {
+  income
+  expense
 }
 
 model Transaction {
@@ -37,6 +56,10 @@ model Transaction {
   category      String
   note          String?
   date          String
+  currency      TransactionCurrency?
+  kind          TransactionKind?
+  financialDate DateTime? @db.Date
+  legacy        Boolean @default(false)
   isAnomaly     Boolean  @default(false)
   anomalyReason String?
   createdAt     DateTime @default(now())
@@ -44,7 +67,14 @@ model Transaction {
   userId        Int
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  accountPosting LedgerEvent?
+  recurringOccurrence RecurringOccurrence?
+  importedRecord ImportedRecord?
+
+  @@unique([id, userId])
   @@index([userId, date])
+  @@index([userId, financialDate])
+  @@index([userId, financialDate(sort: Desc), id(sort: Desc)])
 }
 
 model Goal {
@@ -95,6 +125,9 @@ model RecurringTransaction {
   updatedAt         DateTime @updatedAt
 
   @@index([userId])
+  adoptedSchedule RecurringSchedule?
+
+  @@unique([id, userId])
   @@index([nextOccurrence, isActive])
 }
 
@@ -124,6 +157,7 @@ model Notification {
 
   @@unique([userId, refId])
   @@index([userId, isRead])
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
 }
 
 model WebhookSubscription {
@@ -137,6 +171,9 @@ model WebhookSubscription {
   events    String[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  deliveryRevision Int      @default(1)
+  deliveryChangedAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
 
   @@index([userId])
 }
@@ -181,4 +218,322 @@ model GoogleOAuthTransaction {
 
   @@index([sessionId])
   @@index([expiresAt])
+}
+
+
+enum FinancialAccountType {
+  CHECKING
+  SAVINGS
+  CASH
+  DIGITAL_WALLET
+  OTHER
+}
+
+enum LedgerEventKind {
+  OPENING
+  OPENING_INCREASE
+  OPENING_DECREASE
+  INCOME
+  EXPENSE
+  INCOME_REVERSAL
+  EXPENSE_REVERSAL
+  TRANSFER
+  TRANSFER_REVERSAL
+  ACCOUNT_ARCHIVED
+  ACCOUNT_REACTIVATED
+}
+
+model FinancialAccount {
+  id          String              @id @db.Uuid
+  userId      Int
+  user        User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  name        String              @db.VarChar(100)
+  type        FinancialAccountType
+  currency    TransactionCurrency
+  openingDate DateTime            @db.Date
+  archivedAt  DateTime?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  events      LedgerEvent[]       @relation("PrimaryAccount")
+  incoming    LedgerEvent[]       @relation("DestinationAccount")
+  schedules   RecurringSchedule[]
+  imports     ImportedRecord[]
+
+  @@unique([id, userId, currency])
+  @@index([userId, archivedAt, id])
+}
+
+model LedgerEvent {
+  id            String              @id @db.Uuid
+  userId        Int
+  currency      TransactionCurrency
+  kind          LedgerEventKind
+  amount        Decimal             @db.Decimal(10, 2)
+  financialDate DateTime            @db.Date
+  accountId     String              @db.Uuid
+  account       FinancialAccount    @relation("PrimaryAccount", fields: [accountId, userId, currency], references: [id, userId, currency], onDelete: Restrict, onUpdate: Restrict)
+  destinationId String?             @db.Uuid
+  destination   FinancialAccount?   @relation("DestinationAccount", fields: [destinationId, userId, currency], references: [id, userId, currency], onDelete: Restrict, onUpdate: Restrict)
+  transactionId Int?                @unique
+  transaction   Transaction?        @relation(fields: [transactionId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
+  reversesId    String?             @unique @db.Uuid
+  reverses      LedgerEvent?        @relation("EventReversal", fields: [reversesId, userId, currency], references: [id, userId, currency], onDelete: Restrict, onUpdate: Restrict)
+  reversal      LedgerEvent?        @relation("EventReversal")
+  recurringOccurrence RecurringOccurrence?
+  reason        String?             @db.VarChar(500)
+  createdAt     DateTime            @default(now())
+
+  @@unique([id, userId, currency])
+  @@unique([transactionId, userId])
+  @@unique([reversesId, userId, currency])
+  @@index([userId, accountId, financialDate, id])
+  @@index([userId, destinationId, financialDate, id])
+  @@index([userId, kind, financialDate, id])
+}
+
+model LedgerRequest {
+  userId      Int
+  user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  operation   String   @db.VarChar(40)
+  key         String   @db.VarChar(128)
+  fingerprint String   @db.Char(64)
+  response    Json?
+  createdAt   DateTime @default(now())
+
+  @@id([userId, operation, key])
+}
+
+
+enum RecurrenceFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum ScheduleStatus {
+  ACTIVE
+  PAUSED
+  ENDED
+}
+
+model RecurringSchedule {
+  id             String              @id @db.Uuid
+  userId         Int
+  user           User                @relation(fields: [userId], references: [id], onDelete: Restrict)
+  legacyId       Int?                @unique
+  legacy         RecurringTransaction? @relation(fields: [legacyId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
+  name           String              @db.VarChar(100)
+  description    String              @db.VarChar(1000)
+  category       String              @db.VarChar(100)
+  provider       String?             @db.VarChar(100)
+  subscription   Boolean             @default(false)
+  accountId      String              @db.Uuid
+  currency       TransactionCurrency
+  account        FinancialAccount    @relation(fields: [accountId, userId, currency], references: [id, userId, currency], onDelete: Restrict, onUpdate: Restrict)
+  kind           TransactionKind
+  amount         Decimal             @db.Decimal(10, 2)
+  frequency      RecurrenceFrequency
+  startDate      DateTime            @db.Date
+  anchorDate     DateTime            @db.Date
+  endDate        DateTime?           @db.Date
+  nextDue        DateTime?           @db.Date
+  nextIndex      Int                 @default(0)
+  status         ScheduleStatus      @default(ACTIVE)
+  version        Int                 @default(1)
+  endedAt        DateTime?
+  endReason      String?             @db.VarChar(500)
+  unprocessedFrom DateTime?          @db.Date
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  occurrences    RecurringOccurrence[]
+
+  @@unique([id, userId])
+  @@unique([legacyId, userId])
+  @@index([userId, status, nextDue, id])
+  @@index([userId, subscription, status])
+}
+
+model RecurringOccurrence {
+  scheduleId      String             @db.Uuid
+  userId          Int
+  schedule       RecurringSchedule   @relation(fields: [scheduleId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
+  dueDate        DateTime            @db.Date
+  currency       TransactionCurrency
+  transactionId  Int?                @unique
+  transaction    Transaction?        @relation(fields: [transactionId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
+  postingId      String?             @unique @db.Uuid
+  posting        LedgerEvent?        @relation(fields: [postingId, userId, currency], references: [id, userId, currency], onDelete: Restrict, onUpdate: Restrict)
+  processedAt    DateTime?
+
+  @@id([scheduleId, dueDate])
+  @@unique([transactionId, userId])
+  @@unique([postingId, userId, currency])
+  @@index([userId, dueDate])
+}
+
+enum ImportFormat {
+  csv
+  json
+}
+
+enum ImportState {
+  STAGED
+  CONFIRMED
+  CANCELLED
+}
+
+model ImportBatch {
+  id                   String         @id @db.Uuid
+  userId               Int
+  user                 User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  format               ImportFormat
+  contentDigest        String         @db.Char(64)
+  parserVersion        Int
+  normalizationVersion Int
+  state                ImportState    @default(STAGED)
+  currentRevision      Int
+  createdAt            DateTime       @default(now())
+  expiresAt            DateTime
+  rows                 ImportRow[]
+  revisions            ImportRevision[]
+  receipt              ImportReceipt?
+
+  @@unique([id, userId])
+  @@index([userId, createdAt, id])
+  @@index([userId, contentDigest])
+  @@index([state, expiresAt])
+}
+
+model ImportRow {
+  batchId     String      @db.Uuid
+  userId      Int
+  batch       ImportBatch @relation(fields: [batchId, userId], references: [id, userId], onDelete: Cascade, onUpdate: Restrict)
+  id          String      @db.Uuid
+  ordinal     Int
+  evidence    Json
+  imported    ImportedRecord?
+
+  @@id([batchId, userId, id])
+  @@unique([batchId, ordinal])
+}
+
+model ImportRevision {
+  batchId     String      @db.Uuid
+  userId      Int
+  batch       ImportBatch @relation(fields: [batchId, userId], references: [id, userId], onDelete: Cascade, onUpdate: Restrict)
+  number      Int
+  snapshot    Json
+  digest      String      @db.Char(64)
+  createdAt   DateTime    @default(now())
+  receipt     ImportReceipt?
+
+  @@id([batchId, userId, number])
+}
+
+model ImportReceipt {
+  batchId     String        @id @db.Uuid
+  userId      Int
+  batch       ImportBatch   @relation(fields: [batchId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
+  revision    Int
+  preview     ImportRevision @relation(fields: [batchId, userId, revision], references: [batchId, userId, number], onDelete: Restrict, onUpdate: Restrict)
+  result      Json
+  createdAt   DateTime      @default(now())
+  records     ImportedRecord[]
+
+  @@unique([batchId, userId])
+  @@unique([batchId, userId, revision])
+}
+
+model ImportedRecord {
+  batchId       String              @db.Uuid
+  userId        Int
+  rowId         String              @db.Uuid
+  row           ImportRow           @relation(fields: [batchId, userId, rowId], references: [batchId, userId, id], onDelete: Restrict, onUpdate: Restrict)
+  receipt       ImportReceipt       @relation(fields: [batchId, userId], references: [batchId, userId], onDelete: Restrict, onUpdate: Restrict)
+  transactionId Int                 @unique
+  transaction   Transaction         @relation(fields: [transactionId, userId], references: [id, userId], onDelete: Restrict, onUpdate: Restrict)
+  accountId     String              @db.Uuid
+  currency      TransactionCurrency
+  account       FinancialAccount    @relation(fields: [accountId, userId, currency], references: [id, userId, currency], onDelete: Restrict, onUpdate: Restrict)
+  sourceIdentity String?            @db.Char(64)
+
+  @@id([batchId, userId, rowId])
+  @@unique([transactionId, userId])
+  @@unique([userId, accountId, sourceIdentity])
+}
+
+enum DurableJobKind {
+  WEBHOOK_FANOUT
+  WEBHOOK_DELIVERY
+  RECURRENCE
+  IMPORT_CLEANUP
+}
+
+enum DurableJobState {
+  PENDING
+  RUNNING
+  RETRY
+  SUCCEEDED
+  CANCELLED
+  DEAD
+}
+
+model OutboxEvent {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        Int
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dedupeKey     String      @db.VarChar(160)
+  eventType     String      @db.VarChar(30)
+  payloadVersion Int        @default(2)
+  transactionId Int?
+  occurredAt    DateTime    @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  jobs          DurableJob[]
+
+  @@unique([id, userId])
+  @@unique([userId, dedupeKey])
+}
+
+model DurableJob {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         Int?
+  user           User?           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventId        String?         @db.Uuid
+  event          OutboxEvent?    @relation(fields: [eventId, userId], references: [id, userId], onDelete: Cascade)
+  kind           DurableJobKind
+  payloadVersion Int             @default(1)
+  payload        Json
+  dedupeKey      String          @unique @db.VarChar(180)
+  state          DurableJobState @default(PENDING)
+  scheduledAt    DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  availableAt    DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  attempts       Int             @default(0)
+  maxAttempts    Int             @default(5)
+  generation     Int             @default(0)
+  leaseOwner     String?         @db.Uuid
+  leaseUntil     DateTime?       @db.Timestamptz(3)
+  createdAt      DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  updatedAt      DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  finishedAt     DateTime?       @db.Timestamptz(3)
+  failureCode    String?         @db.VarChar(48)
+  resultCount    Int?
+
+  @@index([userId, createdAt, id])
+  @@index([eventId, userId])
+  @@index([state, availableAt, id])
+  @@index([state, leaseUntil, id])
+  @@index([state, finishedAt])
+}
+
+model RateLimitCounter {
+  policy    String   @db.VarChar(32)
+  identity  String   @db.Char(64)
+  expiresAt DateTime @db.Timestamptz(0)
+  used      Int
+  ownerId   Int?
+  owner     User?    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@id([policy, identity])
+  @@index([ownerId])
+  @@index([expiresAt, policy, identity])
 }

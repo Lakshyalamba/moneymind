@@ -1,51 +1,70 @@
-# MoneyMind
+# MoneyMind AI
 
-MoneyMind is a personal finance management web application that helps users track their transactions, monitor subscriptions, analyze spending habits, evaluate financial health scores, forecast monthly budgets, and interact with an AI-powered financial advisor.
+MoneyMind is a personal financial intelligence workspace. It joins an exact, owner-scoped account journal with reviewable statement imports, a read-only Copilot, short-horizon cash-flow projections, and what-if simulations.
 
----
+![MoneyMind dashboard showing synthetic cash flow, balances and financial insights in dark mode](docs/screenshots/dashboard-dark-1440.png)
 
-## Technical Stack
+A transaction list alone cannot explain whether moving money changed spending, how a statement entry was classified, or what an upcoming obligation does to reserves. MoneyMind keeps the source records, recorded balances, forecast evidence, and scenario assumptions visible at the point of use.
 
-- **Frontend**: React, React Router, Recharts, React Icons, Vite
-- **Backend**: Node.js, Express, Passport.js, JWT Cookie Auth
-- **Database & ORM**: PostgreSQL, Prisma Client
-- **AI Integrations**: Google Gemini API (`gemini-2.5-flash-lite`)
+| Workspace | What it can do |
+| --- | --- |
+| Accounts and transactions | Track exact balances by currency, post expenses and income, transfer between tracked accounts, and inspect ledger activity and reversals. |
+| Planning | Track budgets, savings goals, recurring obligations and subscriptions. Record due occurrences explicitly. |
+| Statement intelligence | Extract supported selectable-text PDFs and bank CSVs, stage supported files, inspect original evidence and duplicate candidates, review decisions, and post a confirmed revision atomically. |
+| Copilot | Answer supported questions from ten typed read-only tools. Return structured facts, source context and limitations. Ask for essential information or abstain when evidence is insufficient. |
+| Predictive intelligence | Compare simple historical baselines using rolling origins, combine residual cash-flow estimates with known obligations, and flag recent spending patterns for review. |
+| Financial Digital Twin | Compare a shared account-based or hypothetical baseline with up to three scenarios. Inspect purchases, income and expense changes, liquidity, reserves and goal dates without posting transactions. |
 
----
+## How it works
 
-## Features
+The React and Vite SPA uses a same-origin Express API. Prisma and PostgreSQL store sessions, shared quotas, canonical transactions, the account journal, import revisions and durable jobs. A bounded offline Python and pypdf subprocess extracts selectable PDF text. A separate PostgreSQL-backed worker is available for disposable rehearsals. The default synthetic demo keeps it disabled. [System diagrams](docs/engineering/ARCHITECTURE.md)
 
-1. **Transaction Ledger**: Logs income and expenses, automatically categorizing descriptions and detecting standard deviation anomalies.
-2. **Budget Projections**: Configures monthly limits, calculating daily spending rates and projecting end-of-period statuses.
-3. **Savings Goals**: Monitors target values and highlights achievement milestones.
-4. **Subscription Center**: Lists recurring active payments, monthly totals, and flags upcoming renewals.
-5. **Financial Health Index**: Computes a 0-100 grade based on rolling savings and budget behaviors.
-6. **AI Advisor**: Serves context-scoped advice directly related to the user's real transactions.
+- **Financial correctness.** Decimal amounts, currency-specific minor units, UTC calendar dates and typed transaction directions underpin the journal. Same-currency transfers produce two movements without counting as income or expense. Unresolved legacy evidence remains visible. Amounts in different currencies stay separate. [Financial core](docs/engineering/FINANCIAL_CORE.md) · [Account ledger](docs/engineering/ACCOUNT_LEDGER.md)
+- **AI Copilot.** The server derives owner identity, selects candidate tools and arguments, and validates every returned fact. The controlled provider orders approved tools and facts. The optional live adapter has a restricted projection and requires explicit approval. [Tool registry](docs/engineering/AI_TOOL_CONTRACTS.md) · [Copilot evaluation](docs/engineering/AI_EVALUATION.md)
+- **Predictive intelligence.** The selector compares historical mean, rolling median, weekly seasonal naïve and damped trend on earlier origins. Sparse history can yield abstention. Historical error ranges are empirical. Anomalies are spending-review cues. [Method and evaluation](docs/engineering/ML_EVALUATION.md)
+- **Financial Digital Twin.** A single authorized snapshot supplies the grounded baseline. Scenario replay applies explicit assumption overlays. Longer grounded horizons require an explicit continuation. [Simulation contract](docs/engineering/SIMULATION_CONTRACTS.md) · [Evaluation](docs/engineering/SIMULATION_EVALUATION.md)
+- **Browser and data security.** Durable sessions, credential rotation, browser session context, exact origins, session-bound CSRF and PostgreSQL-backed quotas protect the API. Import confirmation binds the current revision and an idempotency key to the owner. [Authentication](docs/engineering/AUTHENTICATION.md) · [Import invariants](docs/engineering/IMPORT_INVARIANTS.md)
 
----
+## Synthetic demo
 
-## Installation & Setup
+Use Node.js 22.23.1, npm 10.9.8, Python 3.10+ with venv, and PostgreSQL 16 or 18 tools on the path. Run from a non-root macOS or Linux checkout.
 
-### Prerequisites
-- Node.js (v18+)
-- PostgreSQL Database instance
+```sh
+PRISMA_SKIP_POSTINSTALL_GENERATE=true npm ci --prefix backend
+npm ci --prefix frontend
+python3 -m venv .venv
+.venv/bin/python -m pip install --require-hashes --only-binary=:all: -r backend/statement-worker/requirements.txt
+npm run build --prefix backend
+npm run build --prefix frontend
+.venv/bin/python backend/scripts/demo.py --disposable
+```
 
-### Installation and local development
+Open the printed loopback URL and use the run-specific sign-in file. The demo serves the production SPA bundle and starts the API with a restricted role in a newly initialized socket-only database. Setup, migration, sample statement, automatic verification, and cleanup are described in the [demo guide](docs/engineering/DEMO_GUIDE.md).
 
-Install dependencies from the lockfiles in `backend/` and `frontend/` with `npm ci`. From `backend/`, run `npm run build` to generate Prisma Client. Configure `backend/.env` from the example with a dedicated local PostgreSQL database. Start each app with `npm run dev` from its own directory. Open the Vite URL so browser requests use the same-origin `/api` proxy. For hosted routing and session behavior, see [browser authentication](docs/engineering/AUTHENTICATION.md#browser-authentication-p02b). Optional Google sign-in requires the [Google OAuth configuration](docs/engineering/AUTHENTICATION.md#google-oauth-p02c).
+## Engineering evidence
 
-Initialize a verified disposable database with the checked-in baseline before starting the backend. See the [migration guide](docs/engineering/DATABASE_MIGRATIONS.md) for the local rehearsal and production approval gate, and the [backend lifecycle guide](backend/README.md) for development and demo data.
+| Evidence | Accepted or reproduced scope |
+| --- | --- |
+| Copilot | 116 cases in each of two controlled modes. No observed unauthorized disclosure or mutation in the evaluated corpus. |
+| Forecasts | 408 scored synthetic forecasts and 39 abstentions. Empirical range covered 175 of 297 forecasts where a range was available. Anomaly precision 69.57%, recall 100%, F1 82.05% on synthetic labels. |
+| Digital Twin | 16 versioned fixtures and 128 generated exact-arithmetic paths, with separate HTTP and owner isolation checks. |
+| Extraction | 480 rendered row instances across 30 synthetic statements, representing 240 underlying rows shared between PDF and CSV. |
+| Local performance | Matched P5 heavy history SQL improved from 193 ms to 6.7 ms and HTTP p95 from 394 ms to 94 ms. Initial P6 JavaScript gzip fell from 87.8 to 75.6 kB and raw initial CSS from 72.0 to 18.5 kB. |
 
----
+See the [final validation matrix](docs/engineering/FINAL_VALIDATION.md) for exact test counts, settings, known failures and measurement context. The [API guide](docs/engineering/API_GUIDE.md) complements the built-in `/api/docs` and `/api/openapi.json`.
 
-## Extension Points & Developer Guides
+## Product gallery
 
-MoneyMind is built to be modular and highly extensible. Contributors can read the following guides to learn how to add custom extensions:
+| Desktop | Mobile |
+| --- | --- |
+| [Accounts · light](docs/screenshots/accounts-light-1440.png) | [Dashboard · light](docs/screenshots/dashboard-light-390.png) |
+| [Predictive intelligence · dark](docs/screenshots/predictive-dark-1440.png) | [Statement review · light](docs/screenshots/import-review-light-390.png) |
+| [Financial Digital Twin · dark](docs/screenshots/simulation-comparison-dark-1440.png) | [Copilot · dark](docs/screenshots/copilot-dark-390.png) |
 
-- **[AI Provider Customization](file:///Users/lakshyachoudhary/My%20Projects/moneymind/docs/AI_PROVIDERS.md)**: Learn how to add new LLM suppliers.
-- **[Transaction Categorization Mappings](file:///Users/lakshyachoudhary/My%20Projects/moneymind/docs/CATEGORIZATION.md)**: Add rules or strategies for transaction description categorizers.
-- **[Format Importers / Exporters](file:///Users/lakshyachoudhary/My%20Projects/moneymind/docs/IMPORT_EXPORT.md)**: Support alternative CSV/JSON file ingestion.
-- **[Notification Plugs](file:///Users/lakshyachoudhary/My%20Projects/moneymind/docs/NOTIFICATIONS.md)**: Integrate email/SMS warning alerts.
-- **[Webhook Pipelines](docs/engineering/WEBHOOK_SECURITY.md)**: Configure destination safety, v2 signatures, and secret rotation.
-- **[Theme Customization](file:///Users/lakshyachoudhary/My%20Projects/moneymind/docs/THEMES.md)**: Customize Light / Dark styling design tokens.
+All seven screenshots use fictional owners and generated records. See the [accessibility review](docs/engineering/UI_ACCESSIBILITY.md) and [design system](docs/engineering/DESIGN_SYSTEM.md) for tested behavior and gaps.
 
+## Project status
+
+MoneyMind was verified locally with disposable PostgreSQL and synthetic records. Forecast and simulation outputs are conditional. Statement adapters cover documented layouts and selectable PDF text. There is no OCR, FX conversion, or live provider evaluation in the portfolio evidence. Budgets and goals retain their INR convention. Hosted staging, operational approval, target database adoption and historical credential containment remain production gates. [Release checklist](docs/engineering/RELEASE_CHECKLIST.md)
+
+[Contributor architecture](docs/ARCHITECTURE.md) · [Engineering progress](docs/engineering/PROGRESS.md) · [Implementation plan](PLANS.md) · [Portfolio and 90-second demo](docs/engineering/PORTFOLIO.md)

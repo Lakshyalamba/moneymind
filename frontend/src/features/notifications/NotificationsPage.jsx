@@ -1,3 +1,4 @@
+import '../../styles/dashboard.css';
 import { useState, useEffect } from 'react';
 import { 
   FaBell, 
@@ -108,19 +109,19 @@ function NotificationsPage() {
   const getIcon = (type) => {
     switch (type) {
       case 'budget_exceeded':
-        return <FaExclamationCircle style={{ color: '#ef4444' }} />;
+        return <FaExclamationCircle style={{ color: 'var(--danger)' }} />;
       case 'budget_warning':
-        return <FaExclamationTriangle style={{ color: '#f59e0b' }} />;
+        return <FaExclamationTriangle style={{ color: 'var(--warning)' }} />;
       case 'upcoming_recurring':
-        return <FaCalendarAlt style={{ color: '#0f766e' }} />;
+        return <FaCalendarAlt style={{ color: 'var(--accent)' }} />;
       case 'upcoming_subscription':
-        return <FaCreditCard style={{ color: '#8b5cf6' }} />;
+        return <FaCreditCard style={{ color: 'var(--intelligence)' }} />;
       case 'goal_milestone':
-        return <FaBullseye style={{ color: '#10b981' }} />;
+        return <FaBullseye style={{ color: 'var(--success)' }} />;
       case 'unusual_spending':
-        return <FaExclamationTriangle style={{ color: '#b45309' }} />;
+        return <FaExclamationTriangle style={{ color: 'var(--warning)' }} />;
       default:
-        return <FaBell style={{ color: '#64748b' }} />;
+        return <FaBell style={{ color: 'var(--text-muted)' }} />;
     }
   };
 
@@ -129,7 +130,7 @@ function NotificationsPage() {
       {/* Header Panel */}
       <div className="content-header">
         <div className="welcome-section">
-          <h1>Financial Alerts Center</h1>
+          <h1>Alerts</h1>
           <p>Important budget forecasts, recurring bills, and spending anomalies</p>
         </div>
         <div className="filter-controls" style={{ gap: '1rem', border: 'none', background: 'transparent', boxShadow: 'none', padding: 0 }}>
@@ -142,7 +143,7 @@ function NotificationsPage() {
                 className="panel-header-action-btn" 
                 onClick={handleMarkAllRead} 
                 disabled={actionLoading}
-                style={{ background: '#f1f5f9', color: '#0f766e', border: '1px solid #cbd5e1' }}
+                style={{ background: 'var(--surface-raised)', color: 'var(--accent)', border: 'var(--border)' }}
               >
                 <FaCheckDouble /> Mark All Read
               </button>
@@ -150,7 +151,7 @@ function NotificationsPage() {
                 className="panel-header-action-btn" 
                 onClick={handleClearAll} 
                 disabled={actionLoading}
-                style={{ background: '#fee2e2', color: '#b91c1c', border: '1px solid #fca5a5' }}
+                style={{ background: 'var(--danger-soft)', color: 'var(--danger)', border: 'var(--border)' }}
               >
                 <FaTrash /> Clear All
               </button>
@@ -173,7 +174,7 @@ function NotificationsPage() {
         </div>
       ) : notifications.length === 0 ? (
         <div className="analytics-dashboard-loading" style={{ padding: '6rem 2rem' }}>
-          <FaBell style={{ fontSize: '3rem', color: '#0f766e', marginBottom: '1rem' }} />
+          <FaBell style={{ fontSize: '3rem', color: 'var(--accent)', marginBottom: '1rem' }} />
           <h3>All Caught Up!</h3>
           <p>No new budget warnings or upcoming subscription alerts found.</p>
         </div>
@@ -190,7 +191,7 @@ function NotificationsPage() {
                   display: 'flex', 
                   gap: '1rem', 
                   alignItems: 'flex-start',
-                  background: notif.isRead ? '#f8fafc' : '#ffffff',
+                  background: notif.isRead ? 'var(--surface-raised)' : 'var(--surface)',
                   borderLeft: notif.isRead ? '4px solid #e2e8f0' : '4px solid #0f766e',
                   boxShadow: notif.isRead ? 'none' : '0 2px 8px rgba(15, 118, 110, 0.04)'
                 }}
@@ -204,12 +205,12 @@ function NotificationsPage() {
                     <h4 style={{ 
                       margin: 0, 
                       fontSize: '0.98rem', 
-                      color: '#0f172a',
+                      color: 'var(--text)',
                       fontWeight: notif.isRead ? '600' : '700'
                     }}>
                       {notif.title}
                     </h4>
-                    <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                       {new Date(notif.createdAt).toLocaleDateString('en-IN', { 
                         month: 'short', 
                         day: 'numeric', 
@@ -218,7 +219,7 @@ function NotificationsPage() {
                       })}
                     </span>
                   </div>
-                  <p style={{ margin: 0, fontSize: '0.85rem', color: '#334155', lineHeight: 1.4 }}>
+                  <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
                     {notif.message}
                   </p>
                 </div>
@@ -228,7 +229,7 @@ function NotificationsPage() {
                     <button 
                       onClick={() => handleMarkAsRead(notif.id)}
                       className="delete-budget-btn"
-                      style={{ color: '#0f766e', padding: '0.25rem' }}
+                      style={{ color: 'var(--accent)', padding: '0.25rem' }}
                       title="Mark as Read"
                     >
                       <FaCheck />
@@ -237,7 +238,7 @@ function NotificationsPage() {
                   <button 
                     onClick={() => handleDelete(notif.id)}
                     className="delete-budget-btn"
-                    style={{ color: '#ef4444', padding: '0.25rem' }}
+                    style={{ color: 'var(--danger)', padding: '0.25rem' }}
                     title="Delete Alert"
                   >
                     <FaTrash />

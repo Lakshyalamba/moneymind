@@ -1,12 +1,11 @@
 # Environment variables
 .env
-backend/.env
-frontend/.env
+.env.*
+!.env.example
 
 # Dependencies
 node_modules/
-backend/node_modules/
-frontend/node_modules/
+
 
 # Build outputs
 backend/dist/
@@ -25,8 +24,11 @@ pids
 *.seed
 *.pid.lock
 
-# Coverage directory used by tools like istanbul
+# Local verification artifacts
+.venv/
 coverage/
+.gitleaks-report.*
+__pycache__/
 
 # IDE files
 .vscode/

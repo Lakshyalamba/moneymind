@@ -1,12 +1,13 @@
+import { handleRouteError } from '../../shared/errors/handler.js';
 import * as aiService from './aiService.js';
 
 export async function chatWithAI(req, res) {
     try {
-        const { message } = req.body;
+        const { message } = req.body ?? {};
         const userId = req.user.userId;
 
-        if (!message || message.trim().length === 0) {
-            return res.status(400).json({ error: 'Message is required' });
+        if (typeof message !== 'string' || message.length > 4096 || message.trim().length === 0) {
+            return res.status(400).json({ error: 'Message must be a nonempty string of at most 4096 characters' });
         }
 
         const financialContext = await aiService.aggregateFinancialContext(userId);
@@ -14,19 +15,12 @@ export async function chatWithAI(req, res) {
 
         res.json({
             success: true,
+            mode: 'legacy_local',
             message: aiResponse,
-            context: {
-                income: financialContext.currentMonth.income,
-                expenses: financialContext.currentMonth.expenses,
-                savings: financialContext.currentMonth.savings
-            }
+            context: { ...financialContext.currentMonth, reporting: financialContext.reporting }
         });
 
     } catch (error) {
-        console.error('AI Chat error:', error);
-        res.status(500).json({
-            success: false,
-            error: error.message || 'Failed to generate AI response. Please try again.'
-        });
+        return handleRouteError(res, error, 'AI advice');
     }
 }

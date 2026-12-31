@@ -2,46 +2,66 @@ import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-route
 import LandingPage from './pages/LandingPage';
 import Login from './features/auth/Login';
 import Signup from './features/auth/Signup';
-import Dashboard from './features/analytics/Dashboard';
-import AddTransaction from './features/transactions/AddTransaction';
-import Transactions from './features/transactions/Transactions';
-import Profile from './features/auth/Profile';
-import Goals from './features/goals/Goals';
-import AIChat from './features/ai/AIChat';
-import RecurringTransactions from './features/subscriptions/RecurringTransactions';
-import Subscriptions from './features/subscriptions/Subscriptions';
-import NotificationsPage from './features/notifications/NotificationsPage';
-import AIFloatingWidget from './features/ai/AIFloatingWidget';
 import AppLayout from './components/AppLayout';
-import { useSyncExternalStore } from 'react';
+import { lazy, Suspense, useLayoutEffect, useSyncExternalStore } from 'react';
 import { browserAuth } from './utils/auth';
 import './App.css';
+
+const AIFloatingWidget = lazy(() => import('./features/ai/AIFloatingWidget'));
+const ImportStatements = lazy(() => import('./features/imports/ImportStatements'));
+const Accounts = lazy(() => import('./features/accounts/Accounts'));
+const FinancialDigitalTwin = lazy(() => import('./features/simulation/FinancialDigitalTwin'));
+const Dashboard = lazy(() => import('./features/analytics/Dashboard'));
+const AddTransaction = lazy(() => import('./features/transactions/AddTransaction'));
+const Transactions = lazy(() => import('./features/transactions/Transactions'));
+const Profile = lazy(() => import('./features/auth/Profile'));
+const Goals = lazy(() => import('./features/goals/Goals'));
+const AIChat = lazy(() => import('./features/ai/AIChat'));
+const RecurringTransactions = lazy(() => import('./features/subscriptions/RecurringTransactions'));
+const Subscriptions = lazy(() => import('./features/subscriptions/Subscriptions'));
+const NotificationsPage = lazy(() => import('./features/notifications/NotificationsPage'));
 
 function AppContent() {
   const location = useLocation();
   const session = useSyncExternalStore(browserAuth.subscribe, browserAuth.getSnapshot);
+  const sessionGeneration = useSyncExternalStore(browserAuth.subscribe, browserAuth.getGeneration);
 
-  const hideFloatingChat = ['/', '/login', '/signup', '/chat', '/dashboard'].includes(location.pathname);
+  useLayoutEffect(() => {
+    if (session !== 'checking' && !document.hidden) {
+      document.documentElement.removeAttribute('data-session-paused');
+    }
+  }, [session, sessionGeneration]);
+
+  const hideFloatingChat = ['/', '/login', '/signup', '/chat', '/dashboard', '/imports', '/simulator'].includes(location.pathname);
 
   return (
     <div className="App">
-      <Routes>
-        <Route path="/" element={<LandingPage />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
-        <Route element={<AppLayout />}>
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/add-transaction" element={<AddTransaction />} />
-          <Route path="/transactions" element={<Transactions />} />
-          <Route path="/profile" element={<Profile />} />
-          <Route path="/goals" element={<Goals />} />
-          <Route path="/chat" element={<AIChat />} />
-          <Route path="/recurring" element={<RecurringTransactions />} />
-          <Route path="/subscriptions" element={<Subscriptions />} />
-          <Route path="/notifications" element={<NotificationsPage />} />
-        </Route>
-      </Routes>
-      {session === 'authenticated' && !hideFloatingChat && <AIFloatingWidget />}
+      <Suspense fallback={<p role="status">Loading page…</p>}>
+        <Routes>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+          <Route element={<AppLayout key={sessionGeneration} />}>
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/simulator" element={<FinancialDigitalTwin />} />
+            <Route path="/add-transaction" element={<AddTransaction />} />
+            <Route path="/transactions" element={<Transactions />} />
+            <Route path="/imports" element={<ImportStatements />} />
+            <Route path="/accounts" element={<Accounts />} />
+            <Route path="/profile" element={<Profile />} />
+            <Route path="/goals" element={<Goals />} />
+            <Route path="/chat" element={<AIChat />} />
+            <Route path="/recurring" element={<RecurringTransactions />} />
+            <Route path="/subscriptions" element={<Subscriptions />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
+          </Route>
+        </Routes>
+      </Suspense>
+      {(session === 'authenticated' || session === 'checking') && !hideFloatingChat && (
+        <div data-protected-session hidden={session === 'checking'}>
+          <Suspense fallback={null}><AIFloatingWidget key={sessionGeneration} /></Suspense>
+        </div>
+      )}
     </div>
   );
 }

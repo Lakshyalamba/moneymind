@@ -1,0 +1,34 @@
+.simulation-workspace { display: grid; gap: var(--space-4); min-width: 0; }
+.simulation-workspace > .mm-heading { margin-bottom: .1rem; }
+.simulation-workspace p { color: var(--text-muted); }
+.simulation-form, .simulation-results { display: grid; gap: var(--space-4); min-width: 0; }
+.simulation-fieldset, .simulation-assumption, .simulation-results {
+  margin: 0; padding: clamp(.8rem, 2vw, 1.2rem); background: var(--surface); border: var(--border); border-radius: var(--radius-lg); min-width: 0;
+}
+.simulation-fieldset legend, .simulation-assumption legend { padding: 0 .35rem; color: var(--text); font-weight: var(--weight-semibold); }
+.simulation-assumption { margin-top: .75rem; background: var(--surface-raised); }
+.simulation-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr)); gap: .65rem .9rem; align-items: end; }
+.simulation-fields label { display: grid; gap: .25rem; font-weight: var(--weight-medium); font-size: var(--type-sm); min-width: 0; }
+.simulation-fields + p, .simulation-check + p { margin-top: .65rem; }
+.simulation-workspace :is(button, select, input) {
+  min-height: var(--control-height); max-width: 100%; min-width: 0; border: 1px solid var(--line-control);
+  background: var(--surface); color: var(--text); border-radius: var(--radius-md); padding: .45rem .6rem;
+}
+.simulation-workspace button:hover:not(:disabled) { background: var(--surface-raised); }
+.simulation-workspace button:disabled { opacity: .55; }
+.simulation-check { display: flex; align-items: center; gap: .55rem; margin-top: .75rem; }
+.simulation-workspace .simulation-check input { min-height: 0; width: 1.15rem; height: 1.15rem; flex-shrink: 0; accent-color: var(--accent-fill); }
+.simulation-actions { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; }
+.simulation-workspace .simulation-primary { background: var(--accent-fill); color: var(--on-accent); border-color: var(--accent-fill); font-weight: var(--weight-semibold); }
+.simulation-workspace .simulation-primary:hover:not(:disabled) { background: var(--accent-fill); filter: brightness(1.08); }
+.simulation-workspace .simulation-text-button { margin-top: .45rem; border-color: transparent; background: transparent; text-decoration: underline; }
+.simulation-notice { padding: .75rem; background: var(--warning-soft); color: var(--warning); border-radius: var(--radius-md); }
+.simulation-plot { height: clamp(11.5rem, 31vw, 19rem); font-size: var(--type-xs); }
+.simulation-cards { display: grid; gap: .7rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); }
+.simulation-card { background: var(--surface-raised); padding: .85rem; border-radius: var(--radius-md); min-width: 0; }
+.simulation-card strong { display: block; font-size: 1.36rem; color: var(--accent); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.simulation-card dl { display: grid; gap: .35rem; margin: .65rem 0; font-size: var(--type-sm); }
+.simulation-card dl > div { display: flex; justify-content: space-between; gap: .6rem; border-bottom: var(--border); padding-bottom: .25rem; }
+.simulation-card dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+.simulation-workspace summary { font-weight: var(--weight-semibold); padding: .25rem 0; }
+.simulation-workspace ul { padding-inline-start: 1.2em; }

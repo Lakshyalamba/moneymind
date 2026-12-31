@@ -2,6 +2,7 @@ import { handleRouteError } from '../../shared/errors/handler.js';
 import * as authService from './authService.js';
 import { bearerSignIn, browserCredentials } from './browserPolicy.js';
 import * as sessions from './sessionService.js';
+import { rejectSessionContext, SessionContextMismatch, sessionContextHeader } from './sessionContext.js';
 
 export const refreshTokens = async (req, res) => {
   res.set('Cache-Control', 'no-store');
@@ -10,13 +11,14 @@ export const refreshTokens = async (req, res) => {
     return res.status(401).json({ error: 'No refresh token provided' });
   }
   try {
-    const credentials = await sessions.rotateSession(refresh);
+    const credentials = await sessions.rotateSession(refresh, req.get(sessionContextHeader));
     if (!credentials) {
       return res.status(401).json({ error: 'Invalid refresh token' });
     }
     sessions.setTokenCookies(res, credentials);
     return res.json({ message: 'Tokens refreshed successfully' });
-  } catch {
+  } catch (error) {
+    if (error instanceof SessionContextMismatch) return rejectSessionContext(res);
     console.error('Session refresh failed.');
     return res.status(503).json({ error: 'Session refresh is temporarily unavailable' });
   }
@@ -24,10 +26,13 @@ export const refreshTokens = async (req, res) => {
 
 export const logout = async (req, res) => {
   try {
-    await sessions.revokeSession(sessions.accessFromRequest(req), browserCredentials(req).refresh);
+    await sessions.revokeSession(
+      sessions.accessFromRequest(req), browserCredentials(req).refresh, req.get(sessionContextHeader)
+    );
     sessions.clearTokenCookies(res);
     return res.json({ message: 'Logged out successfully' });
-  } catch {
+  } catch (error) {
+    if (error instanceof SessionContextMismatch) return rejectSessionContext(res);
     console.error('Session revocation failed.');
     return res.status(503).json({ error: 'Session revocation is temporarily unavailable' });
   }

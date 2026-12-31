@@ -31,8 +31,6 @@ export class GeminiProvider extends AIProvider {
   }
 
   async generateResponse(prompt, systemInstruction) {
-    let lastError = null;
-
     for (const modelName of this.models) {
       try {
         const model = this.genAI.getGenerativeModel({ 
@@ -50,8 +48,7 @@ export class GeminiProvider extends AIProvider {
         
         throw new Error('Empty response received from AI model');
       } catch (err) {
-        lastError = err;
-        console.error(`Gemini model ${modelName} failed:`, err.message);
+        console.error(`Gemini model ${modelName} failed.`);
         
         // If the API key is clearly invalid, abort immediately to avoid retrying other models
         if (err.message?.includes('API_KEY_INVALID') || err.message?.includes('key is invalid')) {
@@ -60,7 +57,7 @@ export class GeminiProvider extends AIProvider {
       }
     }
 
-    throw new Error(lastError?.message || 'AI request failed');
+    throw new Error('AI request failed');
   }
 
   async categorizeTransaction(note, categories) {
@@ -73,7 +70,7 @@ Return ONLY the exact category name as plain text. Do not include quotes, markdo
     const resultText = await this.generateResponse(prompt, system);
     
     if (!categories.includes(resultText)) {
-      throw new Error(`Malformed AI response: "${resultText}" is not an allowed category.`);
+      throw new Error('AI response is not an allowed category.');
     }
 
     return resultText;

@@ -47,8 +47,8 @@ export class CategorizationEngine {
         if (result) {
           return result;
         }
-      } catch (err) {
-        console.error(`[categorization-engine]: Strategy '${categorizer.name}' failed:`, err.message);
+      } catch {
+        console.error('categorization_strategy_failed');
       }
     }
 

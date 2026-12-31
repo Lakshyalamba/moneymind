@@ -1,5 +1,7 @@
 # Before & After Comparison - Google OAuth Fix
 
+This comparison is historical. Use the [current validation evidence](docs/engineering/FINAL_VALIDATION.md) for the latest architecture, builds and measurements.
+
 ## 🔴 BEFORE (Broken)
 
 ### Code Implementation

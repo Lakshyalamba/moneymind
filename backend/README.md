@@ -1,6 +1,6 @@
 # Backend lifecycle
 
-Run commands from `backend/`.
+Use Node and npm from the [dependency guide](../docs/engineering/DEPENDENCIES.md). Run backend commands from `backend/`. For a clean install use `PRISMA_SKIP_POSTINSTALL_GENERATE=true npm ci`, then explicitly run `npm run build`.
 
 | Command | Purpose |
 |---|---|
@@ -13,9 +13,11 @@ Run commands from `backend/`.
 | `npm run db:migrate:deploy` | Release entry point. Exits before database access until production adoption and release prerequisites are separately verified and approved. |
 | `npm run db:seed` | Create an optional synthetic demo account on a dedicated local database, subject to the guards below. |
 
-Prisma 5 reads dotenv independently of the app. The offline wrapper supplies a fixed loopback placeholder in its child environment, so an existing dotenv value cannot become the datasource URL for build or schema validation. The wrapper allows only generate and validate. Generation requires locally available Prisma engines for the configured targets. For isolated verification use a scratch copy containing source and installed dependencies, with no dotenv files or production environment variables. Generated output in that copy leaves the checkout's tracked Prisma artifacts untouched.
+Prisma 5 reads dotenv independently of the app. The offline wrapper supplies a fixed loopback placeholder in its child environment, so an existing dotenv value cannot become the datasource URL for build or schema validation. The wrapper allows only generate and validate. Generation requires locally available Prisma engines for the configured targets. For isolated verification use a scratch copy containing source and installed dependencies, with no dotenv files or production environment variables. Generated clients and dependencies are ignored by Git.
 
 On normal startup and local development the app loads `backend/.env` with process environment values taking precedence, including empty values. Set `MONEYMIND_SKIP_ENV_FILE=1` in the process environment to bypass app dotenv loading. The test runner sets that flag and `NODE_ENV=test`, blanks provider credentials, and ignores runtime `DATABASE_URL`. Database suites skip by default. To run them, explicitly supply `MONEYMIND_TEST_DATABASE_URL` for a verified disposable PostgreSQL instance provisioned with the expected schema. Those suites delete and recreate synthetic test records. Keep this setting out of normal runtime configuration.
+
+Run `npm run test:coverage` for source coverage, or use `python3 scripts/migration-rehearsal.py --disposable --coverage` for database and HTTP coverage using disposable fixtures. See the [CI gates](../docs/engineering/CI_QUALITY_GATES.md) for scope.
 
 ## Authentication setup
 
@@ -41,3 +43,9 @@ Provision the separate WEBHOOK_ENCRYPTION_KEY via secret management before produ
 P0.1B adds the Prisma baseline and a disposable rehearsal for fresh deployment, adoption, drift detection, privileges and restore. For a fresh local schema use reviewed baseline migration SQL through Prisma Migrate on a verified disposable database, following the [migration guide](../docs/engineering/DATABASE_MIGRATIONS.md). The rehearsal command provisions its own isolated databases and removes them afterward.
 
 Production approval requires verification of the actual schema, history, backups and release privileges. Keep runtime credentials separate from migration credentials. Roll back to an application artifact compatible with the deployed schema and safe startup contract. See the [backup and restore guide](../docs/engineering/DATABASE_BACKUP_RESTORE.md).
+
+See the [financial transaction API and currency contract](../docs/engineering/FINANCIAL_CORE.md) for accepted amount strings, date ranges, and unavailable legacy posting paths.
+
+## Optional statement PDF extraction
+
+Create a Python virtual environment outside the checkout and install `statement-worker/requirements.txt` with `python -m pip install --require-hashes --only-binary=:all: -r statement-worker/requirements.txt`. Set `MONEYMIND_STATEMENT_PYTHON` to the absolute path of that environment's interpreter before starting the backend or running the complete database and browser rehearsals. CSV and JSON review do not depend on Python. Run `npm run benchmark:statements` with the interpreter set to measure the version-controlled synthetic fixtures. See the [extraction contract](../docs/engineering/STATEMENT_EXTRACTION.md) and the [benchmark](../docs/engineering/EXTRACTION_BENCHMARK.md).

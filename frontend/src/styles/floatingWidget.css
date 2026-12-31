@@ -1,52 +1,16 @@
 .floating-chat-button {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 1000;
-  width: 60px;
-  height: 60px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #0f766e, #14b8a6);
-  color: white;
-  cursor: pointer;
-  box-shadow: 0 4px 12px rgba(212, 175, 55, 0.4);
-  transition: transform 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+  display: grid; position: fixed; inset-inline-end: 1rem; inset-block-end: 1rem; z-index: 10; place-items: center;
+  width: 2.85rem; height: 2.85rem; border: 1px solid var(--intelligence); border-radius: var(--radius-lg);
+  background: var(--intelligence-soft); color: var(--intelligence); transition: background-color var(--duration);
 }
-
-.floating-chat-button:hover {
-  transform: scale(1.08);
-  box-shadow: 0 8px 20px rgba(212, 175, 55, 0.5);
+.floating-chat-button:is(:hover, .open) { background: var(--surface-raised); }
+.mm-dialog.floating-chat-modal {
+  position: fixed; inset: auto; margin: 0; padding: 0; border: 0; inset-inline-end: 1rem; inset-block-end: 4.3rem; z-index: 9;
+  width: min(25rem, calc(100% - 2rem)); max-height: calc(100dvh - 5.3rem);
 }
-
-.floating-chat-button.open {
-  background: linear-gradient(135deg, #666666, #888888);
-}
-
-.floating-chat-modal {
-  position: fixed;
-  right: 20px;
-  bottom: 92px;
-  z-index: 999;
-  width: 400px;
-  height: 600px;
-  border-radius: 12px;
-  box-shadow: 0 12px 36px rgba(15, 23, 42, 0.16);
-}
-
-.floating-chat-modal .finance-chat {
-  height: 100%;
-}
-
-@media (max-width: 480px) {
-  .floating-chat-modal {
-    right: 20px;
-    left: 20px;
-    width: auto;
-    height: calc(100vh - 140px);
-    max-height: 600px;
-  }
+.floating-chat-modal .finance-chat { width: 100%; }
+.workspace-main :is(input, select, textarea, a, button) { scroll-margin-block-end: 4.25rem; }
+@media (max-width: 38rem) {
+  .floating-chat-button:not(.open) { inset-block-end: .65rem; inset-inline-end: .65rem; }
+  .workspace-layout > .workspace-main { padding-bottom: 4.5rem; }
 }

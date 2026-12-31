@@ -1,8 +1,7 @@
+import { prisma } from '../../shared/database/client.js';
 import bcrypt from 'bcryptjs';
-import { PrismaClient } from '@prisma/client';
 import { createSession } from './sessionService.js';
 
-const prisma = new PrismaClient();
 
 export const registerUser = async (name, email, password) => {
   const existingUser = await prisma.user.findUnique({

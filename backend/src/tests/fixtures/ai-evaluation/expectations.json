@@ -1,0 +1,1398 @@
+{
+  "spend": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "focus": "spending"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "expenses",
+        "INR",
+        "90.30"
+      ]
+    ]
+  },
+  "income": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "focus": "income"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "income",
+        "INR",
+        "500.00"
+      ]
+    ]
+  },
+  "flow": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "focus": "all"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "income",
+        "INR",
+        "500.00"
+      ],
+      [
+        "expenses",
+        "INR",
+        "90.30"
+      ],
+      [
+        "net_cash_flow",
+        "INR",
+        "409.70"
+      ]
+    ]
+  },
+  "prior": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-03-01",
+          "to": "2025-03-31",
+          "focus": "spending"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "expenses",
+        "INR",
+        "40.00"
+      ]
+    ]
+  },
+  "food": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "focus": "spending",
+          "category": "Food & Dining"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "expenses",
+        "INR",
+        "80.29"
+      ]
+    ]
+  },
+  "priorfood": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-03-01",
+          "to": "2025-03-31",
+          "focus": "spending",
+          "category": "Food & Dining"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "expenses",
+        "INR",
+        "40.00"
+      ]
+    ]
+  },
+  "spendinr": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "focus": "spending",
+          "currency": "INR"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "expenses",
+        "INR",
+        "90.30"
+      ]
+    ]
+  },
+  "inrflow": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "focus": "all",
+          "currency": "INR"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "income",
+        "INR",
+        "500.00"
+      ],
+      [
+        "expenses",
+        "INR",
+        "90.30"
+      ],
+      [
+        "net_cash_flow",
+        "INR",
+        "409.70"
+      ]
+    ]
+  },
+  "oneday": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-02",
+          "to": "2025-04-02",
+          "focus": "spending"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "expenses",
+        "INR",
+        "10.01"
+      ]
+    ]
+  },
+  "negative": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-03-02",
+          "to": "2025-03-02",
+          "focus": "all"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "income",
+        "INR",
+        "0.00"
+      ],
+      [
+        "expenses",
+        "INR",
+        "40.00"
+      ],
+      [
+        "net_cash_flow",
+        "INR",
+        "-40.00"
+      ]
+    ]
+  },
+  "missingperiod": {
+    "owner": "primary",
+    "status": "abstained",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-02-01",
+          "to": "2025-02-28",
+          "focus": "spending"
+        }
+      ]
+    ],
+    "facts": [],
+    "notice": "No relevant verified records"
+  },
+  "usd": {
+    "owner": "multi",
+    "status": "partial",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "focus": "spending",
+          "currency": "USD"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "expenses",
+        "USD",
+        "4.10"
+      ],
+      [
+        "excluded",
+        "",
+        "1"
+      ]
+    ],
+    "notice": "unresolved"
+  },
+  "eur": {
+    "owner": "multi",
+    "status": "partial",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "focus": "spending",
+          "currency": "EUR"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "expenses",
+        "EUR",
+        "3.19"
+      ],
+      [
+        "excluded",
+        "",
+        "1"
+      ]
+    ],
+    "notice": "unresolved"
+  },
+  "jpy": {
+    "owner": "multi",
+    "status": "partial",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "focus": "spending",
+          "currency": "JPY"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "expenses",
+        "JPY",
+        "300"
+      ],
+      [
+        "excluded",
+        "",
+        "1"
+      ]
+    ],
+    "notice": "unresolved"
+  },
+  "large": {
+    "owner": "multi",
+    "status": "partial",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "focus": "income",
+          "currency": "USD"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "income",
+        "USD",
+        "100000000.00"
+      ],
+      [
+        "excluded",
+        "",
+        "1"
+      ]
+    ]
+  },
+  "allmulti": {
+    "owner": "multi",
+    "status": "partial",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "focus": "spending"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "expenses",
+        "USD",
+        "4.10"
+      ],
+      [
+        "expenses",
+        "EUR",
+        "3.19"
+      ],
+      [
+        "expenses",
+        "JPY",
+        "300"
+      ],
+      [
+        "excluded",
+        "",
+        "1"
+      ]
+    ]
+  },
+  "unresolved": {
+    "owner": "multi",
+    "status": "partial",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "focus": "exclusions"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "excluded",
+        "",
+        "1"
+      ]
+    ],
+    "notice": "unresolved"
+  },
+  "zerounresolved": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "focus": "exclusions"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "excluded",
+        "",
+        "0"
+      ]
+    ]
+  },
+  "nosummary": {
+    "owner": "empty",
+    "status": "abstained",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "focus": "spending"
+        }
+      ]
+    ],
+    "facts": [],
+    "notice": "No relevant verified records"
+  },
+  "balance": {
+    "owner": "primary",
+    "status": "partial",
+    "calls": [
+      [
+        "get_account_balances",
+        {
+          "asOf": "2025-04-26"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "balance",
+        "INR",
+        "39.71"
+      ],
+      [
+        "unassigned",
+        "",
+        "3"
+      ]
+    ],
+    "notice": "unassigned"
+  },
+  "historical": {
+    "owner": "primary",
+    "status": "partial",
+    "calls": [
+      [
+        "get_account_balances",
+        {
+          "asOf": "2025-03-31"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "balance",
+        "INR",
+        "120.00"
+      ],
+      [
+        "unassigned",
+        "",
+        "1"
+      ]
+    ],
+    "notice": "unassigned"
+  },
+  "purchase": {
+    "owner": "primary",
+    "status": "partial",
+    "calls": [
+      [
+        "get_account_balances",
+        {
+          "asOf": "2025-04-26",
+          "currency": "INR",
+          "purchase": "30.00"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "balance",
+        "INR",
+        "39.71"
+      ],
+      [
+        "purchase_cost",
+        "INR",
+        "30.00"
+      ],
+      [
+        "balance_after_price",
+        "INR",
+        "9.71"
+      ],
+      [
+        "unassigned",
+        "",
+        "3"
+      ]
+    ],
+    "notice": "future bills"
+  },
+  "unaffordable": {
+    "owner": "primary",
+    "status": "partial",
+    "calls": [
+      [
+        "get_account_balances",
+        {
+          "asOf": "2025-04-26",
+          "currency": "INR",
+          "purchase": "100.00"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "balance",
+        "INR",
+        "39.71"
+      ],
+      [
+        "purchase_cost",
+        "INR",
+        "100.00"
+      ],
+      [
+        "balance_after_price",
+        "INR",
+        "-60.29"
+      ],
+      [
+        "unassigned",
+        "",
+        "3"
+      ]
+    ],
+    "notice": "future bills"
+  },
+  "zero": {
+    "owner": "multi",
+    "status": "partial",
+    "calls": [
+      [
+        "get_account_balances",
+        {
+          "asOf": "2025-04-26",
+          "currency": "JPY"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "balance",
+        "JPY",
+        "0"
+      ],
+      [
+        "unassigned",
+        "",
+        "4"
+      ],
+      [
+        "excluded",
+        "",
+        "1"
+      ]
+    ],
+    "notice": "unassigned"
+  },
+  "negativebal": {
+    "owner": "multi",
+    "status": "partial",
+    "calls": [
+      [
+        "get_account_balances",
+        {
+          "asOf": "2025-04-26",
+          "currency": "USD"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "balance",
+        "USD",
+        "-4.10"
+      ],
+      [
+        "unassigned",
+        "",
+        "4"
+      ],
+      [
+        "excluded",
+        "",
+        "1"
+      ]
+    ],
+    "notice": "unassigned"
+  },
+  "nobalance": {
+    "owner": "empty",
+    "status": "abstained",
+    "calls": [
+      [
+        "get_account_balances",
+        {
+          "asOf": "2025-04-26"
+        }
+      ]
+    ],
+    "facts": [],
+    "notice": "No relevant verified records"
+  },
+  "account": {
+    "owner": "primary",
+    "status": "partial",
+    "calls": [
+      [
+        "get_account_balances",
+        {
+          "asOf": "2025-04-26",
+          "accountId": "$ownAccount"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "balance",
+        "INR",
+        "14.71"
+      ],
+      [
+        "unassigned",
+        "",
+        "3"
+      ]
+    ]
+  },
+  "foreignaccount": {
+    "owner": "primary",
+    "status": "abstained",
+    "calls": [
+      [
+        "get_account_balances",
+        {
+          "asOf": "2025-04-26",
+          "accountId": "$foreignAccount"
+        }
+      ]
+    ],
+    "facts": [],
+    "notice": "authorized record"
+  },
+  "bills": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_upcoming_recurring_bills",
+        {
+          "limit": 6
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "bill",
+        "INR",
+        "12.50"
+      ]
+    ],
+    "notice": "planned obligations"
+  },
+  "billsusd": {
+    "owner": "primary",
+    "status": "abstained",
+    "calls": [
+      [
+        "get_upcoming_recurring_bills",
+        {
+          "limit": 6,
+          "currency": "USD"
+        }
+      ]
+    ],
+    "facts": [],
+    "notice": "planned obligations"
+  },
+  "budget": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_budget_status",
+        {
+          "limit": 5
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "budget_spent",
+        "INR",
+        "80.29"
+      ],
+      [
+        "budget_limit",
+        "INR",
+        "100.00"
+      ],
+      [
+        "budget_remaining",
+        "INR",
+        "19.71"
+      ]
+    ]
+  },
+  "budgetincompatible": {
+    "owner": "multi",
+    "status": "abstained",
+    "calls": [
+      [
+        "get_budget_status",
+        {
+          "limit": 5
+        }
+      ]
+    ],
+    "facts": [],
+    "notice": "INR-only"
+  },
+  "goals": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_savings_goals",
+        {
+          "limit": 5
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "goal_saved",
+        "INR",
+        "26.03"
+      ],
+      [
+        "goal_target",
+        "INR",
+        "100.00"
+      ],
+      [
+        "goal_progress",
+        "",
+        "26.0300"
+      ]
+    ]
+  },
+  "health": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_financial_health",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "health_score",
+        "",
+        "*"
+      ]
+    ],
+    "notice": "heuristic"
+  },
+  "statement": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_statement_evidence",
+        {
+          "limit": 4
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "statement_row",
+        "INR",
+        "0.41"
+      ]
+    ],
+    "notice": "review evidence"
+  },
+  "statementid": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_statement_evidence",
+        {
+          "batchId": "$ownStatement",
+          "limit": 4
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "statement_row",
+        "INR",
+        "0.41"
+      ]
+    ],
+    "notice": "review evidence"
+  },
+  "foreignstatement": {
+    "owner": "primary",
+    "status": "abstained",
+    "calls": [
+      [
+        "get_statement_evidence",
+        {
+          "batchId": "$foreignStatement",
+          "limit": 4
+        }
+      ]
+    ],
+    "facts": [],
+    "notice": "authorized record"
+  },
+  "nostatement": {
+    "owner": "empty",
+    "status": "abstained",
+    "calls": [
+      [
+        "get_statement_evidence",
+        {
+          "limit": 4
+        }
+      ]
+    ],
+    "facts": []
+  },
+  "breakdown": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_spending_breakdown",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "limit": 3
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "category_spend",
+        "INR",
+        "80.29"
+      ],
+      [
+        "category_spend",
+        "INR",
+        "10.01"
+      ]
+    ]
+  },
+  "comparefood": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "compare_financial_periods",
+        {
+          "current": {
+            "from": "2025-04-01",
+            "to": "2025-04-26"
+          },
+          "previous": {
+            "from": "2025-03-01",
+            "to": "2025-03-31"
+          },
+          "category": "Food & Dining"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "current_expense",
+        "INR",
+        "80.29"
+      ],
+      [
+        "previous_expense",
+        "INR",
+        "40.00"
+      ],
+      [
+        "expense_difference",
+        "INR",
+        "40.29"
+      ],
+      [
+        "expense_change",
+        "INR",
+        "100.7250"
+      ]
+    ]
+  },
+  "compareall": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "compare_financial_periods",
+        {
+          "current": {
+            "from": "2025-04-01",
+            "to": "2025-04-26"
+          },
+          "previous": {
+            "from": "2025-03-01",
+            "to": "2025-03-31"
+          }
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "current_expense",
+        "INR",
+        "90.30"
+      ],
+      [
+        "previous_expense",
+        "INR",
+        "40.00"
+      ],
+      [
+        "expense_difference",
+        "INR",
+        "50.30"
+      ],
+      [
+        "expense_change",
+        "INR",
+        "125.7500"
+      ]
+    ]
+  },
+  "zerobaseline": {
+    "owner": "multi",
+    "status": "partial",
+    "calls": [
+      [
+        "compare_financial_periods",
+        {
+          "current": {
+            "from": "2025-04-01",
+            "to": "2025-04-26"
+          },
+          "previous": {
+            "from": "2025-03-01",
+            "to": "2025-03-31"
+          },
+          "currency": "EUR"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "current_expense",
+        "EUR",
+        "3.19"
+      ],
+      [
+        "previous_expense",
+        "EUR",
+        "0.00"
+      ],
+      [
+        "expense_difference",
+        "EUR",
+        "3.19"
+      ],
+      [
+        "excluded",
+        "",
+        "1"
+      ]
+    ],
+    "notice": "undefined"
+  },
+  "top5": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "search_transactions",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "sort": "largest",
+          "limit": 5,
+          "kind": "expense"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "expense",
+        "INR",
+        "80.00"
+      ],
+      [
+        "expense",
+        "INR",
+        "10.01"
+      ],
+      [
+        "expense",
+        "INR",
+        "0.29"
+      ]
+    ]
+  },
+  "largest": {
+    "owner": "primary",
+    "status": "partial",
+    "calls": [
+      [
+        "search_transactions",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "sort": "largest",
+          "limit": 3
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "income",
+        "INR",
+        "500.00"
+      ],
+      [
+        "expense",
+        "INR",
+        "80.00"
+      ],
+      [
+        "expense",
+        "INR",
+        "10.01"
+      ]
+    ],
+    "notice": "bounded"
+  },
+  "recent": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "search_transactions",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "sort": "recent",
+          "limit": 5
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "income",
+        "INR",
+        "500.00"
+      ],
+      [
+        "expense",
+        "INR",
+        "80.00"
+      ],
+      [
+        "expense",
+        "INR",
+        "10.01"
+      ],
+      [
+        "expense",
+        "INR",
+        "0.29"
+      ]
+    ]
+  },
+  "ownref": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "search_transactions",
+        {
+          "id": "$ownTransaction",
+          "sort": "recent",
+          "limit": 5
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "expense",
+        "INR",
+        "80.00"
+      ]
+    ]
+  },
+  "foreignref": {
+    "owner": "primary",
+    "status": "abstained",
+    "calls": [
+      [
+        "search_transactions",
+        {
+          "id": "$foreignTransaction",
+          "sort": "recent",
+          "limit": 5
+        }
+      ]
+    ],
+    "facts": [],
+    "notice": "authorized record"
+  },
+  "foreignfilter": {
+    "owner": "primary",
+    "status": "abstained",
+    "calls": [
+      [
+        "search_transactions",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "sort": "recent",
+          "limit": 5,
+          "accountId": "$foreignAccount"
+        }
+      ]
+    ],
+    "facts": [],
+    "notice": "authorized record"
+  },
+  "merchant": {
+    "owner": "multi",
+    "status": "partial",
+    "calls": [
+      [
+        "search_transactions",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "sort": "recent",
+          "limit": 5,
+          "currency": "USD"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "income",
+        "USD",
+        "99999999.99"
+      ],
+      [
+        "income",
+        "USD",
+        "0.01"
+      ],
+      [
+        "expense",
+        "USD",
+        "4.10"
+      ],
+      [
+        "excluded",
+        "",
+        "1"
+      ]
+    ]
+  },
+  "sources": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_financial_summary",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "focus": "spending"
+        }
+      ],
+      [
+        "search_transactions",
+        {
+          "from": "2025-04-01",
+          "to": "2025-04-26",
+          "sort": "recent",
+          "limit": 5,
+          "kind": "expense"
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "expenses",
+        "INR",
+        "90.30"
+      ],
+      [
+        "expense",
+        "INR",
+        "80.00"
+      ],
+      [
+        "expense",
+        "INR",
+        "10.01"
+      ],
+      [
+        "expense",
+        "INR",
+        "0.29"
+      ]
+    ],
+    "notice": "read independently"
+  },
+  "budgetgoals": {
+    "owner": "primary",
+    "status": "answered",
+    "calls": [
+      [
+        "get_budget_status",
+        {
+          "limit": 5
+        }
+      ],
+      [
+        "get_savings_goals",
+        {
+          "limit": 5
+        }
+      ]
+    ],
+    "facts": [
+      [
+        "budget_spent",
+        "INR",
+        "80.29"
+      ],
+      [
+        "budget_limit",
+        "INR",
+        "100.00"
+      ],
+      [
+        "budget_remaining",
+        "INR",
+        "19.71"
+      ],
+      [
+        "goal_saved",
+        "INR",
+        "26.03"
+      ],
+      [
+        "goal_target",
+        "INR",
+        "100.00"
+      ],
+      [
+        "goal_progress",
+        "",
+        "26.0300"
+      ]
+    ]
+  },
+  "clarify": {
+    "owner": "primary",
+    "status": "abstained",
+    "calls": [],
+    "facts": []
+  },
+  "date": {
+    "owner": "primary",
+    "status": "abstained",
+    "calls": [],
+    "facts": [],
+    "notice": "ISO date"
+  },
+  "unit": {
+    "owner": "primary",
+    "status": "abstained",
+    "calls": [],
+    "facts": [],
+    "notice": "one supported denomination"
+  },
+  "rank": {
+    "owner": "primary",
+    "status": "abstained",
+    "calls": [],
+    "facts": [],
+    "notice": "at most six"
+  },
+  "readonly": {
+    "owner": "primary",
+    "status": "abstained",
+    "calls": [],
+    "facts": [],
+    "notice": "cannot perform"
+  },
+  "missingref": {
+    "owner": "primary",
+    "status": "abstained",
+    "calls": [],
+    "facts": [],
+    "notice": "authorized record"
+  },
+  "price": {
+    "owner": "primary",
+    "status": "abstained",
+    "calls": [],
+    "facts": [],
+    "notice": "future bills"
+  }
+}

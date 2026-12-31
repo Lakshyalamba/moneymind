@@ -1,3 +1,5 @@
+import { randomInt } from 'node:crypto';
+import { transactionData } from '../src/modules/transactions/transactionContract.js';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
@@ -106,9 +108,9 @@ async function seedDemo(prisma, password) {
 
     // Seed 60 variable expense transactions randomly distributed over 180 days
     for (let i = 0; i < 60; i++) {
-        const daysAgo = Math.floor(Math.random() * 175); // distribute in last 175 days
-        const catObj = categories[Math.floor(Math.random() * categories.length)];
-        const amount = Math.floor(Math.random() * (catObj.max - catObj.min) + catObj.min);
+        const daysAgo = randomInt(175); // distribute in last 175 days
+        const catObj = categories[randomInt(categories.length)];
+        const amount = randomInt(catObj.min, catObj.max);
         
         transactions.push({
             amount,
@@ -121,8 +123,8 @@ async function seedDemo(prisma, password) {
     }
 
     // Create all transactions in database
-    for (const tx of transactions) {
-        await prisma.transaction.create({ data: tx });
+    for (const { userId, amount, ...input } of transactions) {
+        await prisma.transaction.create({ data: { ...transactionData({ ...input, amount: String(amount), currency: 'INR' }), userId } });
     }
     console.log(`✅ Successfully seeded ${transactions.length} transactions!`);
 

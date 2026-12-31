@@ -1,0 +1,18 @@
+title = "MoneyMind secret detection"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "dotenv-database-credentials"
+description = "Database URL with credentials in an environment file"
+path = '''(?i)(^|/)\.env(?:\.[^/]+)?$'''
+regex = '''(?im)^\s*(?:export\s+)?(?:DATABASE_URL|DIRECT_URL|SHADOW_DATABASE_URL)\s*=\s*["']?((?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?)://[^\s:/@]+:[^\s"'@]+@[^\s"'#]+)'''
+secretGroup = 1
+keywords = ["postgres", "mysql", "mongodb"]
+
+[[rules.allowlists]]
+condition = "AND"
+paths = ['''(?i)(^|/)\.env\.example$''']
+regexTarget = "match"
+regexes = ['''(?i)@(?:localhost|127\.0\.0\.1)(?:[:/]|$)''']

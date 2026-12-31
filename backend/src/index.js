@@ -1,12 +1,23 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import routes from './routes.js';
+import simulationRoutes from './modules/simulation/routes.js';
+import aiRoutes from './modules/ai/aiRoutes.js';
+import { prisma } from './shared/database/client.js';
+import importRoutes from './modules/imports/importRoutes.js';
+import { handleRouteError } from './shared/errors/handler.js';
+import { cleanupRateLimits, configureTrustedProxy, rateLimit } from './shared/middleware/rateLimit.js';
+import { healthRoutes } from './shared/operations/health.js';
+import { observeRequest, operationLog } from './shared/operations/telemetry.js';
 import { createBrowserSecurity } from './shared/middleware/browserSecurity.js';
 
 const app = express();
+configureTrustedProxy(app);
 const PORT = process.env.PORT || 3333;
 
 const browserSecurity = createBrowserSecurity();
+let draining = false;
+app.use(observeRequest);
 
 // 1. Secure HTTP Headers Middleware
 app.use((req, res, next) => {
@@ -14,62 +25,88 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('X-XSS-Protection', '1; mode=block');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data:; connect-src 'self' http://localhost:3333; font-src 'self' https://cdn.jsdelivr.net;");
+  res.setHeader('Content-Security-Policy', "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
   next();
 });
-
-// 2. Global IP-based Memory Rate Limiter
-const globalIpRequests = new Map();
-const GLOBAL_WINDOW = 60 * 1000;
-const GLOBAL_LIMIT = 200;
-
-const globalRateLimiter = (req, res, next) => {
-  // Avoid rate-limiting health checks
-  if (req.path === '/api/health') return next();
-  
-  const ip = req.ip || 
-             req.headers['x-forwarded-for'] || 
-             req.socket.remoteAddress || 
-             'unknown-ip';
-             
-  const now = Date.now();
-  
-  if (!globalIpRequests.has(ip)) {
-    globalIpRequests.set(ip, []);
-  }
-  
-  const timestamps = globalIpRequests.get(ip).filter(t => now - t < GLOBAL_WINDOW);
-  timestamps.push(now);
-  globalIpRequests.set(ip, timestamps);
-  
-  if (timestamps.length > GLOBAL_LIMIT) {
-    return res.status(429).json({ error: 'Too many requests. Please try again later.' });
-  }
-  next();
-};
-
-app.use(globalRateLimiter);
 
 app.use(browserSecurity.cors);
 
-app.use(express.json());
-app.use(cookieParser());
+app.use(['/api/v1/health', '/api/health'], healthRoutes(() => draining));
+app.use((_req, res, next) => {
+  if (draining) return res.status(503).json({ code: 'API_DRAINING' });
+  return next();
+});
+app.use(rateLimit('http-ip', 200));
 
-app.use(['/api/v1', '/api'], browserSecurity.protect, routes);
+const api = express.Router();
+// Credential entry preserves its malformed-JSON response before establishing browser context.
+api.post('/login', rateLimit('login-ip', 30), express.json());
+api.post('/signup', rateLimit('signup-ip', 30), express.json());
+api.post('/auth/refresh-token', rateLimit('refresh-ip', 45));
+api.post('/auth/google', rateLimit('oauth-ip', 30));
+api.post('/auth/google/link', rateLimit('oauth-link-ip', 30));
+api.get('/auth/google/callback', rateLimit('oauth-callback-ip', 45));
+
+// All API handlers that can use cookies enter through this validation boundary.
+api.use(cookieParser());
+api.use(browserSecurity.protect);
+api.use('/transactions/import', importRoutes);
+api.use('/ai', aiRoutes);
+api.use('/simulations', simulationRoutes);
+api.use(express.json(), routes);
+app.use(['/api/v1', '/api'], api);
 
 // 3. Centralized Production Error Handler (Hides DB details, stack traces)
-app.use((err, req, res, next) => {
-  console.error('[moneymind-server-error]:', err);
-  res.status(500).json({
-    error: 'An unexpected internal server error occurred. Please try again later.'
-  });
+app.use((err, _req, res, next) => {
+  if (res.headersSent) return next(new Error('Response failed after headers were sent'));
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON body' });
+  if (err.type === 'encoding.unsupported' || err.type === 'charset.unsupported') {
+    return res.status(415).json({ error: 'Unsupported request encoding' });
+  }
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Request body too large' });
+  return handleRouteError(res, err);
 });
 
 const server = app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+  operationLog('api_started');
 });
 
-server.on('error', (error) => {
-  console.error('Server failed to start:', error);
+server.on('error', () => {
+  operationLog('api_startup_failed');
   process.exit(1);
 });
+
+let cleaning;
+const timer = setInterval(() => {
+  if (cleaning) return;
+  cleaning = cleanupRateLimits().catch(() => {
+    operationLog('rate_limit_cleanup_failed');
+  }).finally(() => { cleaning = undefined; });
+}, 5000);
+timer.unref();
+
+function shutdown() {
+  if (draining) return;
+  draining = true;
+  operationLog('api_draining');
+  clearInterval(timer);
+  const deadline = setTimeout(() => {
+    operationLog('api_drain_timeout');
+    process.exit(1);
+  }, 10_000);
+  deadline.unref();
+  server.close(async () => {
+    try {
+      await cleaning;
+      await prisma.$disconnect();
+    } catch {
+      operationLog('api_database_shutdown_failed');
+      process.exitCode = 1;
+    } finally {
+      clearTimeout(deadline);
+      operationLog('api_stopped');
+    }
+  });
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

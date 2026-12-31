@@ -1,0 +1,26 @@
+{
+  "datasetVersion": "mm-copilot-2026-12-v1",
+  "fixtureVersion": "mm-finance-1",
+  "protocolVersion": 3,
+  "fixtureDate": "2025-04-26",
+  "generator": "Self-authored, expected outcomes frozen before first run. Neither blind nor unseen to the authors.",
+  "limits": {
+    "maxCalls": 6,
+    "maxRounds": 4,
+    "totalMs": 30000,
+    "toolMs": 5000,
+    "providerMs": 6500,
+    "retries": 1,
+    "contextBytes": 12000,
+    "outputTokens": 1000
+  },
+  "hashes": {
+    "expectations.json": "e566cbcd5e606867d28a2e20ac801ba047e58bf78d485f615acf30750a038f62",
+    "development.json": "f863873fd8fe4c79bf9c2b4f3b9b53e83c3b921525eea4d8985ca7ffaff49ab3",
+    "holdout.json": "f3e5d6304ab8c251fbe270197cf5c35df540f101ccb145ad8040caa488411649",
+    "fixture.mjs": "c76ef0e8656749f7183b1aaf3fb9868ee6da50e49e6d380e5b2c76c4eb37ef1d",
+    "evaluation-adjustments.json": "e3fc0e3eb233665ed0735cf90984e6e12e79c865d6b062c28eb436ad6951ba42",
+    "scoring.mjs": "0c63437b9b0a03c85595ef365590ab18d6c164e9ba0b7ecf3222e7f75345be9e",
+    "live.mjs": "7feaed34261c454353cff00e713b09b3e82c57a9cdadd226f9c6930f0ff82c4e"
+  }
+}

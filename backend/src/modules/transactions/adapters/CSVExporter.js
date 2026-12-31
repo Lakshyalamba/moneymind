@@ -1,24 +1,15 @@
 import { TransactionExporter } from './TransactionAdapter.js';
 
+const fields = ['date', 'amount', 'type', 'category', 'note', 'currency', 'originalDate', 'originalType', 'accountId', 'postingId', 'postingStatus'];
+
 export class CSVExporter extends TransactionExporter {
-  export(transactions) {
-    if (!transactions || transactions.length === 0) {
-      return 'date,amount,type,category,note\n';
-    }
-
-    const headers = ['date', 'amount', 'type', 'category', 'note'];
-    const rows = transactions.map(t => {
-      // Escape commas and quotes in note/category fields
-      const cleanNote = (t.note || '').replace(/"/g, '""');
-      const cleanCategory = (t.category || '').replace(/"/g, '""');
-      
-      const formattedNote = cleanNote.includes(',') ? `"${cleanNote}"` : cleanNote;
-      const formattedCategory = cleanCategory.includes(',') ? `"${cleanCategory}"` : cleanCategory;
-      
-      return `${t.date},${t.amount},${t.type},${formattedCategory},${formattedNote}`;
-    });
-
-    return [headers.join(','), ...rows].join('\n') + '\n';
+  export(transactions = []) {
+    const rows = transactions.map(transaction => fields.map(field => {
+      const raw = String(transaction[field] ?? '');
+      const value = field !== 'amount' && /^(?:[\s\p{Cf}]*[=+@-]|[\t\r\n])/u.test(raw.normalize('NFKC')) ? "'" + raw : raw;
+      return /[,"\r\n]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
+    }).join(','));
+    return [fields.join(','), ...rows].join('\n') + '\n';
   }
 }
 export default CSVExporter;

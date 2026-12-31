@@ -1,69 +1,47 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../shared/database/client.js';
+import { completeINRReport, readLegacyINR } from '../../shared/finance/legacyReports.js';
 
-const prisma = new PrismaClient();
+import { monthStart, monthToDate, shiftDays } from '../../shared/utils/date.js';
+import { budgetActual, budgetCategory } from '../transactions/transactionReports.js';
+import { reportExpensesByCategory } from '../transactions/reportingQueries.js';
+import { compare, subtract } from '../../shared/finance/money.js';
+
+
+async function budgetSnapshot(userId, period, limit) {
+  return readLegacyINR(prisma, userId, db => Promise.all([
+    db.budget.findMany({ where: { userId }, orderBy: [{ category: 'asc' }, { id: 'asc' }], take: limit }),
+    reportExpensesByCategory(db, userId, period)
+  ]));
+}
+
+export async function readBudgetActual(userId, limit, period = monthToDate(new Date())) {
+  const [budgets, spending] = await budgetSnapshot(userId, period, limit + 1);
+  return {
+    period, truncated: budgets.length > limit,
+    items: budgets.slice(0, limit).map(budget => ({ id: budget.id, category: budget.category, ...budgetActual(budget, spending) }))
+  };
+}
 
 export const fetchBudgetsWithForecast = async (userId) => {
-  const budgets = await prisma.budget.findMany({
-    where: { userId },
-    orderBy: { category: 'asc' }
-  });
-
   const today = new Date();
-  const curYear = today.getFullYear();
-  const curMonth = today.getMonth();
-  const curMonthStr = today.toISOString().slice(0, 7);
-  
-  const totalDaysInMonth = new Date(curYear, curMonth + 1, 0).getDate();
-  const daysElapsed = today.getDate();
+  const period = monthToDate(today);
+  const daysElapsed = today.getUTCDate();
+  const totalDaysInMonth = shiftDays(monthStart(today, 1), -1).getUTCDate();
   const daysRemaining = totalDaysInMonth - daysElapsed;
-
-  const transactions = await prisma.transaction.findMany({
-    where: {
-      userId,
-      date: { startsWith: curMonthStr },
-      type: 'expense'
-    }
-  });
-
-  return budgets.map(b => {
-    const categoryTx = transactions.filter(t => t.category.toLowerCase() === b.category.toLowerCase());
-    const spent = categoryTx.reduce((sum, t) => sum + parseFloat(t.amount), 0);
-    const limit = parseFloat(b.limit);
-    const remaining = limit - spent;
-    const percentageUsed = limit > 0 ? (spent / limit) * 100 : 0;
-
-    let averageDailySpending = 0;
-    let projectedSpending = 0;
-    let expectedDeficit = 0;
-    let forecastConfidence = 'Low';
-    let hasData = false;
-
-    if (daysElapsed >= 3 && categoryTx.length > 0) {
-      averageDailySpending = spent / daysElapsed;
-      projectedSpending = averageDailySpending * totalDaysInMonth;
-      expectedDeficit = projectedSpending - limit;
-      hasData = true;
-
-      if (daysElapsed >= 15) {
-        forecastConfidence = 'High';
-      } else if (daysElapsed >= 5) {
-        forecastConfidence = 'Medium';
-      }
-    }
-
+  const [budgets, spending] = await budgetSnapshot(userId, period);
+  return budgets.map(budget => {
+    const actual = budgetActual(budget, spending);
+    const spent = spending.get(budgetCategory(budget));
+    const hasData = daysElapsed >= 3 && Boolean(spent);
+    const averageDailySpending = hasData ? spent.div(daysElapsed).toFixed(2) : '0.00';
+    const projectedSpending = hasData ? spent.times(totalDaysInMonth).div(daysElapsed).toFixed(2) : '0.00';
+    const expectedDeficit = hasData ? subtract(projectedSpending, actual.limit).toFixed(2) : '0.00';
+    const forecastConfidence = hasData && daysElapsed >= 15 ? 'High' :
+      hasData && daysElapsed >= 5 ? 'Medium' : 'Low';
     return {
-      ...b,
-      limit,
-      spent,
-      remaining,
-      percentageUsed: parseFloat(percentageUsed.toFixed(1)),
-      daysElapsed,
-      daysRemaining,
-      averageDailySpending: parseFloat(averageDailySpending.toFixed(2)),
-      projectedSpending: parseFloat(projectedSpending.toFixed(2)),
-      expectedDeficit: parseFloat(expectedDeficit.toFixed(2)),
-      forecastConfidence,
-      hasData
+      ...budget, ...actual, period, reporting: completeINRReport, daysElapsed, daysRemaining,
+      averageDailySpending, projectedSpending, expectedDeficit, forecastConfidence, hasData,
+      forecastExceedsLimit: hasData && compare(projectedSpending, actual.limit) > 0
     };
   });
 };

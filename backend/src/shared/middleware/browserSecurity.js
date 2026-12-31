@@ -1,5 +1,6 @@
 import cors from 'cors';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { sessionContextHeader } from '../../modules/auth/sessionContext.js';
 import { getAccessSigningKey } from '../../modules/auth/accessToken.js';
 import {
   bearerRequest, bearerSignIn, browserCredentials, browserOrigins, cookieNames, cookieOptions, hasAuthCookies
@@ -16,6 +17,11 @@ function expectedToken(req, nonce, entry) {
     .update(JSON.stringify(['moneymind-browser-csrf-v1', nonce, entry ? 'entry' : 'session',
       entry ? null : [access ?? null, refresh ?? null]]))
     .digest('hex');
+}
+
+function verifyCsrf(req, nonce, token, entry) {
+  return typeof token === 'string' && hex.test(token) && typeof nonce === 'string' && hex.test(nonce) &&
+    timingSafeEqual(Buffer.from(token, 'hex'), Buffer.from(expectedToken(req, nonce, entry), 'hex'));
 }
 
 export function issueCsrf(req, res, next) {
@@ -42,7 +48,8 @@ export function createBrowserSecurity(env = process.env) {
     origin: (origin, done) => done(null, origin !== undefined && origins.has(origin)),
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'X-CSRF-Token'],
+    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'Idempotency-Key', sessionContextHeader],
+    exposedHeaders: [sessionContextHeader, 'Retry-After', 'X-Request-Id'],
     maxAge: 600
   });
 
@@ -69,10 +76,11 @@ export function createBrowserSecurity(env = process.env) {
       }
 
       const token = req.headers['x-csrf-token'];
-      const nonce = req.cookies?.[cookieNames().csrf];
-      if (typeof token !== 'string' || !hex.test(token) ||
-          typeof nonce !== 'string' || !hex.test(nonce) ||
-          !timingSafeEqual(Buffer.from(token, 'hex'), Buffer.from(expectedToken(req, nonce, entry), 'hex'))) {
+      // The cookie names are part of the browser protocol. Read them at the validation boundary.
+      const valid = process.env.NODE_ENV === 'production'
+        ? verifyCsrf(req, req.cookies?.['__Host-mm_csrf'], token, entry)
+        : verifyCsrf(req, req.cookies?.mm_csrf, token, entry);
+      if (!valid) {
         return res.status(403).json({ error: 'Invalid CSRF token', code: 'CSRF_INVALID' });
       }
       next();

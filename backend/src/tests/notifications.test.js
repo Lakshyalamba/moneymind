@@ -1,83 +1,37 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import test from 'node:test';
-import assert from 'node:assert';
+import { PrismaClient } from '@prisma/client';
+import { checkAndGenerateAlerts, fetchNotifications } from '../modules/notifications/notificationsService.js';
 
-// Mock notification processing rules for tests
-const evaluateBudgetAlert = (spent, limit) => {
-  const percentageUsed = (spent / limit) * 100;
-  
-  let threshold = 0;
-  let type = '';
-  
-  if (percentageUsed >= 100) {
-    threshold = 100;
-    type = 'budget_exceeded';
-  } else if (percentageUsed >= 90) {
-    threshold = 90;
-    type = 'budget_warning';
-  } else if (percentageUsed >= 75) {
-    threshold = 75;
-    type = 'budget_warning';
-  } else if (percentageUsed >= 50) {
-    threshold = 50;
-    type = 'budget_warning';
-  }
-  
-  if (threshold > 0) {
-    return {
-      type,
-      refId: `budget-1-${threshold}`,
-      title: `Threshold ${threshold}% Crossed`
-    };
-  }
-  
-  return null;
-};
-
-test('Budget Warning Thresholds - Correct evaluation', () => {
-  // 45% - No alert
-  assert.strictEqual(evaluateBudgetAlert(450, 1000), null);
-
-  // 60% - Info alert
-  const alert50 = evaluateBudgetAlert(600, 1000);
-  assert.notStrictEqual(alert50, null);
-  assert.strictEqual(alert50.type, 'budget_warning');
-  assert.strictEqual(alert50.refId, 'budget-1-50');
-
-  // 80% - Warning alert
-  const alert75 = evaluateBudgetAlert(800, 1000);
-  assert.strictEqual(alert75.refId, 'budget-1-75');
-
-  // 110% - Exceeded alert
-  const alert100 = evaluateBudgetAlert(1100, 1000);
-  assert.strictEqual(alert100.type, 'budget_exceeded');
-  assert.strictEqual(alert100.refId, 'budget-1-100');
-});
-
-test('Deduplication Prevention Logic', () => {
-  const notificationsDb = []; // simulated DB
-  
-  const triggerNotification = (alert, userId) => {
-    // Check if refId unique constraint is violated
-    const exists = notificationsDb.some(n => n.userId === userId && n.refId === alert.refId);
-    if (!exists) {
-      notificationsDb.push({
-        id: notificationsDb.length + 1,
-        userId,
-        refId: alert.refId,
-        isRead: false
-      });
-      return true;
+test('budget thresholds and duplicate notification prevention use the production service', {
+  skip: !process.env.DATABASE_URL
+}, async () => {
+  const prisma = new PrismaClient();
+  let user;
+  try {
+    user = await prisma.user.create({
+      data: { name: 'Notification fixture', email: `notifications-${randomUUID()}@fixture.invalid` }
+    });
+    const date = new Date().toISOString().slice(0, 10);
+    const expected = {};
+    for (const [category, amount, threshold] of [
+      ['under', 45, 0], ['half', 50, 50], ['warning', 75, 75], ['high', 90, 90], ['reached', 100, 'reached'], ['over', 101, 100]
+    ]) {
+      const budget = await prisma.budget.create({ data: { userId: user.id, category, limit: 100 } });
+      await prisma.transaction.create({ data: { userId: user.id, category, amount, type: 'expense', date, currency: 'INR', kind: 'expense', financialDate: new Date(date) } });
+      if (threshold) {
+        expected[`budget-${budget.id}-${threshold}`] = threshold === 100 ? 'budget_exceeded' : 'budget_warning';
+      }
     }
-    return false; // Ignored duplicate!
-  };
 
-  const alert1 = { refId: 'budget-1-75' };
-  const firstTrigger = triggerNotification(alert1, 1);
-  assert.strictEqual(firstTrigger, true);
-  assert.strictEqual(notificationsDb.length, 1);
-
-  // Triggering the same threshold alert again should be blocked
-  const secondTrigger = triggerNotification(alert1, 1);
-  assert.strictEqual(secondTrigger, false);
-  assert.strictEqual(notificationsDb.length, 1); // Length stayed 1
+    await checkAndGenerateAlerts(user.id);
+    await checkAndGenerateAlerts(user.id);
+    const alerts = await fetchNotifications(user.id);
+    assert.equal(alerts.length, Object.keys(expected).length);
+    assert.deepEqual(Object.fromEntries(alerts.map(({ refId, type }) => [refId, type])), expected);
+  } finally {
+    if (user) await prisma.user.delete({ where: { id: user.id } });
+    await prisma.$disconnect();
+  }
 });

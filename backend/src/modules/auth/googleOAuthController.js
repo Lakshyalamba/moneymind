@@ -63,7 +63,7 @@ export function createGoogleOAuth() {
         const credentials = await google.signInWithGoogle(identity);
         if (!credentials) return res.redirect(303, config.origin + failure);
         setTokenCookies(res, credentials, { newSession: true });
-        return res.redirect(303, config.origin + '/dashboard');
+        return res.redirect(303, config.origin + '/dashboard?session=established');
       } catch {
         // Do not log URLs, callback parameters, provider errors, or credentials.
         return res.redirect(303, config.origin + failure);

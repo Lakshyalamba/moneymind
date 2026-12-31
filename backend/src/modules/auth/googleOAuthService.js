@@ -1,10 +1,9 @@
+import { prisma } from '../../shared/database/client.js';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { PrismaClient } from '@prisma/client';
 import { getAccessSigningKey } from './accessToken.js';
 import { createSession } from './sessionService.js';
 
-const prisma = new PrismaClient();
 export const googleTransactionLifetime = 5 * 60 * 1000;
 const randomValue = () => randomBytes(32).toString('base64url');
 const opaque = value => typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value);

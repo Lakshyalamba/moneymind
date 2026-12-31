@@ -1,3 +1,4 @@
+import { financialMutationQuota } from '../../shared/middleware/rateLimit.js';
 import express from 'express';
 import { authenticateToken } from '../../shared/middleware/auth.js';
 import { validateBody } from '../../shared/middleware/validation.js';
@@ -11,7 +12,7 @@ const budgetSchema = {
 };
 
 router.get('/budgets', authenticateToken, budgetsController.getBudgets);
-router.post('/budgets', authenticateToken, validateBody(budgetSchema), budgetsController.createBudget);
-router.delete('/budgets/:id', authenticateToken, budgetsController.deleteBudget);
+router.post('/budgets', authenticateToken, financialMutationQuota, validateBody(budgetSchema), budgetsController.createBudget);
+router.delete('/budgets/:id', authenticateToken, financialMutationQuota, budgetsController.deleteBudget);
 
 export default router;

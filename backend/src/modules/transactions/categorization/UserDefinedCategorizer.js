@@ -1,6 +1,5 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma as defaultPrisma } from '../../../shared/database/client.js';
 
-const defaultPrisma = new PrismaClient();
 
 export class UserDefinedCategorizer {
   constructor(prismaClient) {

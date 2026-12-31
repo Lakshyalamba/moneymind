@@ -7,6 +7,7 @@ export class AICategorizer {
   }
 
   async categorize(userId, note, allowedCategories) {
+    if (process.env.NODE_ENV === 'production' || process.env.MONEYMIND_EXTERNAL_CATEGORIZATION !== '1') return null;
     const provider = aiProviderFactory.getProvider();
     
     // If the provider is a FallbackAIProvider, don't perform slow AI classification.
@@ -25,8 +26,8 @@ export class AICategorizer {
           reason: 'Categorized using active AI classification'
         };
       }
-    } catch (err) {
-      console.error('[ai-categorizer]: AI categorization failed:', err.message);
+    } catch {
+      console.error('ai_categorization_failed');
     }
 
     return null;

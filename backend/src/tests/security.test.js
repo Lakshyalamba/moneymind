@@ -31,7 +31,7 @@ test('Security & IDOR - User A cannot access User B resources', { skip: !process
   const txB = await prisma.transaction.create({
     data: {
       userId: userBId,
-      amount: '50.00',
+      amount: '50.00', currency: 'INR', kind: 'expense', financialDate: new Date('2026-08-25'),
       type: 'expense',
       category: 'Shopping',
       date: '2026-08-25',

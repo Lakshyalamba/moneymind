@@ -1,55 +1,33 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../../shared/database/client.js';
 import NotificationProvider from './NotificationProvider.js';
-import { dispatchEvent } from '../../webhooks/webhookService.js';
+import { publishEvent } from '../../processing/outbox.js';
 
-const prisma = new PrismaClient();
+
+function webhookType(type, refId) {
+  if (type === 'budget_exceeded') return 'budget.exceeded';
+  if (type === 'goal_milestone' && refId?.endsWith('-100')) return 'goal.completed';
+  if (type === 'upcoming_subscription') return 'subscription.upcoming';
+  return null;
+}
 
 export class InAppProvider extends NotificationProvider {
-  constructor() {
+  constructor(db = prisma) {
     super('in-app');
+    this.db = db;
   }
 
   async send({ userId, type, title, message, refId }) {
     try {
-      // Check if duplicate refId already exists to prevent duplicates
-      if (refId) {
-        const existing = await prisma.notification.findUnique({
-          where: {
-            userId_refId: {
-              userId,
-              refId
-            }
-          }
+      await this.db.$transaction(async tx => {
+        const inserted = await tx.notification.createMany({
+          data: [{ userId, type, title, message, refId, isRead: false }], skipDuplicates: true
         });
-        if (existing) {
-          // Already created, return silently
-          return true;
-        }
-      }
-
-      await prisma.notification.create({
-        data: {
-          userId,
-          type,
-          title,
-          message,
-          refId,
-          isRead: false
-        }
+        const eventType = webhookType(type, refId);
+        if (inserted.count && eventType) await publishEvent(tx, { userId, eventType, reference: refId });
       });
-
-      // Dispatch Webhooks on specific new notifications
-      if (type === 'budget_exceeded') {
-        void dispatchEvent(userId, 'budget.exceeded');
-      } else if (type === 'goal_milestone' && refId && refId.endsWith('-100')) {
-        void dispatchEvent(userId, 'goal.completed');
-      } else if (type === 'upcoming_subscription') {
-        void dispatchEvent(userId, 'subscription.upcoming');
-      }
-
       return true;
-    } catch (err) {
-      console.error('[InAppProvider] Failed to create in-app notification:', err.message);
+    } catch {
+      console.error('[InAppProvider] Failed to create in-app notification');
       return false;
     }
   }

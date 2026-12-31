@@ -1,0 +1,21 @@
+{
+  "version": "p4-independent-1",
+  "start": "2024-01-01",
+  "days": 184,
+  "origin": 140,
+  "horizons": ["7d", "30d", "next-month"],
+  "cases": [
+    ["flat-yr", "JPY", "stable", 61],
+    ["pay-cut-ca", "USD", "income-cut", 89],
+    ["rise-as", "INR", "rising-discretionary", 113],
+    ["irregular-sa", "EUR", "irregular-income", 137],
+    ["split-week", "USD", "weekday", 173],
+    ["leap-bill", "EUR", "month-end-bill", 197],
+    ["rare-pay", "JPY", "sparse", 229],
+    ["documented-pause", "INR", "zero-activity", 257],
+    ["statement-gap", "EUR", "missing", 283],
+    ["planned-device", "USD", "legitimate", 317],
+    ["two-week-cadence", "JPY", "injected", 347],
+    ["proof-weekday", "INR", "weekday", 383]
+  ]
+}

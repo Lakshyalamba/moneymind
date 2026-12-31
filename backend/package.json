@@ -5,6 +5,7 @@
   "scripts": {
     "build": "npm run prisma:generate",
     "start": "node src/bootstrap.js",
+    "worker": "node src/worker.js",
     "dev": "nodemon --watch src --watch prisma src/bootstrap.js",
     "prisma:generate": "node scripts/prisma-offline.js generate",
     "prisma:validate": "node scripts/prisma-offline.js validate",
@@ -12,8 +13,9 @@
     "db:migrate": "prisma migrate dev --skip-seed",
     "db:seed": "node prisma/seed.js",
     "test": "node run-tests.js",
-    "test:coverage": "node --experimental-test-coverage run-tests.js",
+    "test:coverage": "c8 npm test",
     "lint": "eslint src",
+    "benchmark:statements": "node scripts/statement-benchmark.mjs",
     "validate:merchant-rules": "node scripts/validate-merchant-rules.js"
   },
   "dependencies": {
@@ -22,15 +24,29 @@
     "bcryptjs": "^2.4.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
-    "express": "^4.18.2",
+    "csv-parse": "7.0.3",
+    "express": "^4.22.3",
     "ipaddr.js": "1.9.1",
+    "jsonc-parser": "3.3.1",
     "jsonwebtoken": "^9.0.2",
-    "passport": "^0.7.0",
-    "passport-google-oauth20": "^2.0.0",
     "prisma": "^5.22.0"
   },
   "devDependencies": {
-    "nodemon": "^3.0.2",
-    "eslint": "^8.57.0"
+    "c8": "12.0.0",
+    "eslint": "^8.57.0",
+    "nodemon": "^3.0.2"
+  },
+  "engines": {
+    "node": ">=22.23.1 <23",
+    "npm": ">=10.9.8 <11"
+  },
+  "packageManager": "npm@10.9.8",
+  "overrides": {
+    "c8": {
+      "test-exclude": {
+        "glob": "15.0.17",
+        "minimatch": "11.0.28"
+      }
+    }
   }
 }

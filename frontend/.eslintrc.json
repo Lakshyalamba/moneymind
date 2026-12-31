@@ -24,6 +24,9 @@
     }
   },
   "rules": {
+    "no-eval": "error",
+    "no-new-func": "error",
+    "no-implied-eval": "error",
     "react/prop-types": "off",
     "react/no-unescaped-entities": "off",
     "no-unused-vars": ["warn", { "argsIgnorePattern": "^_" }],

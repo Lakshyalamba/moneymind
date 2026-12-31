@@ -1,0 +1,63 @@
+.ledger-page, .ledger-form, .ledger-balance { display: grid; gap: var(--space-4); min-width: 0; }
+.ledger-page > .mm-heading { margin-bottom: .1rem; }
+.ledger-card {
+  display: grid; gap: .75rem; min-width: 0; background: var(--surface); color: var(--text);
+  padding: clamp(.8rem, 2vw, 1.35rem); border: var(--border); border-radius: var(--radius-lg);
+}
+.ledger-card :is(h2, h3) { letter-spacing: -.025em; }
+.ledger-card h2 { font-size: var(--type-lg); }
+.ledger-card h3 { font-size: var(--type-body); }
+.ledger-card > :is(p, section > p), .ledger-card dt, .ledger-list li > span { color: var(--text-muted); }
+.ledger-card summary { color: var(--text); font-weight: var(--weight-semibold); min-height: 1.5rem; padding: .25rem 0; }
+.ledger-card details[open] > summary { margin-bottom: .45rem; }
+.ledger-card :is(details, fieldset, form, section, li, dd, label) { min-width: 0; overflow-wrap: anywhere; }
+.ledger-card fieldset { margin: 0; padding: .55rem .65rem; border: var(--border); border-radius: var(--radius-md); }
+.ledger-card fieldset > * + *, .ledger-card section > * + * { margin-top: .6rem; }
+.ledger-grid, .ledger-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .85rem; }
+.ledger-fields label, .ledger-date, .ledger-form > label { display: grid; gap: .25rem; font-size: var(--type-sm); }
+.ledger-card :is(input:not([type=checkbox]), select, textarea, button), .tx-ledger-panel select {
+  min-height: var(--control-height); max-width: 100%; min-width: 0; padding: .45rem .65rem;
+  border: 1px solid var(--line-control); border-radius: var(--radius-md); background: var(--surface); color: var(--text);
+}
+.ledger-card input[type=file] { max-width: 100%; width: 100%; padding: .45rem; }
+.ledger-card input[type=checkbox] { accent-color: var(--accent-fill); width: 1rem; height: 1rem; }
+.ledger-card button { width: fit-content; white-space: normal; text-align: start; }
+.ledger-card button:hover:not(:disabled) { background: var(--surface-raised); }
+.ledger-card button:disabled { opacity: .57; }
+.ledger-card button[aria-pressed=true], .ledger-form button[type=submit] {
+  color: var(--on-accent); background: var(--accent-fill); border-color: var(--accent-fill);
+}
+.ledger-card button[aria-pressed=true]:hover:not(:disabled), .ledger-form button[type=submit]:hover:not(:disabled) {
+  background: var(--accent-fill); filter: brightness(1.08);
+}
+.ledger-list { list-style: none; display: grid; gap: .25rem; margin: 0; padding: 0; }
+.ledger-list li, .ledger-section-head, .ledger-paging, .ledger-actions, .ledger-totals {
+  display: flex; align-items: center; gap: .5rem .8rem; flex-wrap: wrap;
+}
+.ledger-list li { justify-content: start; border-bottom: var(--border); padding: .52rem 0; }
+.ledger-list li:last-child { border: 0; }
+.ledger-list li p { flex-basis: 100%; }
+.ledger-list li strong:last-child { margin-inline-start: auto; }
+.ledger-section-head { justify-content: space-between; }
+.ledger-totals strong, .ledger-balance > strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; color: var(--accent); }
+.ledger-totals { padding: .65rem; background: var(--accent-soft); border-radius: var(--radius-md); }
+.ledger-notice { padding: .65rem; color: var(--warning); background: var(--warning-soft); border-radius: var(--radius-md); }
+.ledger-balance dl { display: grid; gap: .25rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin: 0; }
+.ledger-balance dd { margin: 0; font-variant-numeric: tabular-nums; }
+.ledger-correction { border-top: var(--border); padding-top: .6rem; }
+.tx-ledger-panel { margin: .65rem 0; padding: .85rem; background: var(--surface); border: var(--border); border-radius: var(--radius-md); }
+.tx-ledger-panel label { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: .45rem; }
+.import-upload input[type=file] { background: var(--accent-soft); color: var(--text); }
+.import-stages { display: flex; gap: var(--space-2); flex-wrap: wrap; list-style: none; margin: 0; padding: 0; }
+.import-stages li { padding: .25rem .85rem; font-size: var(--type-sm); color: var(--text-muted); }
+.import-stages [aria-current] { background: var(--accent-soft); color: var(--accent); border-radius: 2rem; font-weight: var(--weight-semibold); }
+.import-status-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: .45rem; margin: 0; }
+.import-status-counts div { background: var(--surface-raised); border-radius: var(--radius-md); padding: .55rem; }
+.import-status-counts dd { margin: .2rem 0 0; font-size: 1.25rem; font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; }
+.ledger-card[aria-label='Statement review'] fieldset .ledger-list > li { display: grid; align-items: start; justify-content: stretch; padding: .6rem; background: var(--surface-raised); border-radius: var(--radius-md); margin-bottom: .5rem; }
+.ledger-card[aria-label='Statement review'] dl dd { margin-inline-start: 0; }
+.import-confirmation { padding: .85rem; }
+@media (max-width: 36rem) {
+  .ledger-card button { max-width: 100%; }
+  .ledger-card .ledger-list li strong:last-child { margin-inline-start: 0; }
+}
