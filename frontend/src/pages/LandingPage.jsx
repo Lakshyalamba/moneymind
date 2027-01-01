@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { FiArrowRight, FiCreditCard, FiGitBranch, FiMessageCircle, FiTrendingUp, FiUpload } from 'react-icons/fi';
 import { Brand } from '../components/ui/Elements';
 import ThemeSelect from '../components/ui/ThemeSelect';
+import { hostedPortfolio } from '../utils/portfolioMode';
 import '../styles/landing.css';
 
 const capabilities = [
@@ -25,11 +26,16 @@ export default function LandingPage() {
       <section className="public-hero">
         <div className="public-copy">
           <h1>Understand your money.<br /><em>Plan your next move.</em></h1>
-          <p>Track where your money goes, see upcoming bills, and compare what-if scenarios with your own numbers.</p>
+          <p>{hostedPortfolio
+            ? 'Explore a synthetic portfolio with an invited demo account. Use sample data only.'
+            : 'Track where your money goes, see upcoming bills, and compare what-if scenarios with your own numbers.'}</p>
           <div className="public-actions">
-            <Link className="mm-button mm-button--primary" to="/signup">Create an account <FiArrowRight aria-hidden="true" /></Link>
-            <Link className="mm-button" to="/login">Sign in</Link>
+            {hostedPortfolio
+              ? <Link className="mm-button mm-button--primary" to="/login">Sign in to the demo <FiArrowRight aria-hidden="true" /></Link>
+              : <><Link className="mm-button mm-button--primary" to="/signup">Create an account <FiArrowRight aria-hidden="true" /></Link>
+                <Link className="mm-button" to="/login">Sign in</Link></>}
           </div>
+          {hostedPortfolio && <p>Copilot runs in Controlled demo mode. PDF uploads, Google sign-in, background jobs and webhooks are unavailable.</p>}
         </div>
         <div className="public-feature-panel">
           <p><FiTrendingUp aria-hidden="true" /> From records to decisions</p>

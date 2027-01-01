@@ -3,6 +3,7 @@ import argparse
 from base64 import b64encode
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from hashlib import sha256
 from http.cookiejar import CookieJar
 import json
 import os
@@ -61,6 +62,32 @@ def provision(cluster, root):
                       "Date,Narration,Chq./Ref.No.,Value Dt,Withdrawal Amt.,Deposit Amt.,Closing Balance\n"
                       f"{date},UPI Zomato,DEMO-MEAL,{date},632.51,,99.99\n", encoding="utf8")
     return env, login, sample
+
+
+def export_synthetic_seed(cluster, root, sample, destination):
+    destination.mkdir(mode=0o700)
+    seed = destination / "synthetic-seed.sql"
+    seed.touch(mode=0o600, exist_ok=False)
+    cluster.run([
+        "pg_dump", *cluster.connection("portfolio", "release_owner"), "--data-only",
+        "--no-owner", "--no-privileges", "--schema=public",
+        '--exclude-table=public."_prisma_migrations"', '--exclude-table-data=public."OutboxEvent"',
+        '--exclude-table-data=public."DurableJob"', "--file", str(seed),
+    ], label="export synthetic database rows from the disposable cluster",
+       extra_env={"PGPASSWORD": cluster.passwords["release_owner"]})
+    # The ledger's insert trigger resolves application tables in public during a data-only restore.
+    dump = seed.read_bytes()
+    pg_dump_path = b"\nSELECT pg_catalog.set_config('search_path', '', false);\n"
+    require(dump.count(pg_dump_path) == 1, "Unexpected pg_dump search path in synthetic seed")
+    seed.write_bytes(dump.replace(
+        pg_dump_path, b"\nSELECT pg_catalog.set_config('search_path', 'pg_catalog, public', false);\n", 1
+    ))
+    access = destination / CREDENTIALS
+    with os.fdopen(os.open(access, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
+        file.write((root / CREDENTIALS).read_bytes())
+    (destination / sample.name).write_bytes(sample.read_bytes())
+    (destination / "synthetic-seed.sha256").write_text(f"{sha256(seed.read_bytes()).hexdigest()}  {seed.name}\n")
+    print(f"Synthetic seed and private reviewer sign-in file written to {destination}", flush=True)
 
 
 class Client:
@@ -180,12 +207,16 @@ def verify(client, login, sample):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--disposable", required=True, action="store_true")
-    parser.add_argument("--verify", action="store_true", help="verify HTTP and clean up instead of keeping the preview open")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--verify", action="store_true", help="verify HTTP and clean up instead of keeping the preview open")
+    modes.add_argument("--export-seed", type=Path, metavar="NEW_DIRECTORY",
+                       help="export only synthetic seed files from the disposable cluster without serving HTTP")
     parser.add_argument("--port", type=int, help="loopback port (default 4189; chooses a free port in verification mode)")
     parser.add_argument("--statement-python", default=sys.executable,
                         help="Python executable from the environment with the pinned PDF requirements")
     args = parser.parse_args()
-    require((DIST / "_headers").is_file() and (DIST / "index.html").is_file(), "Build the frontend before running the demo")
+    if not args.export_seed:
+        require((DIST / "_headers").is_file() and (DIST / "index.html").is_file(), "Build the frontend before running the demo")
     port = args.port or 4189
     if args.verify and args.port is None:
         with socket.socket() as listener:
@@ -193,7 +224,8 @@ def main():
             port = listener.getsockname()[1]
     require(1024 <= port <= 65535, "Use an unprivileged loopback port")
     python = Path(args.statement_python).absolute()
-    subprocess.run([str(python), "-c", "import pypdf"], check=True, env=REHEARSAL["ENV"])
+    if not args.export_seed:
+        subprocess.run([str(python), "-c", "import pypdf"], check=True, env=REHEARSAL["ENV"])
 
     def stop(_signum, _frame):
         raise KeyboardInterrupt
@@ -205,6 +237,9 @@ def main():
         process = None
         try:
             env, login, sample = provision(cluster, root)
+            if args.export_seed:
+                export_synthetic_seed(cluster, root, sample, args.export_seed.resolve())
+                return
             process = subprocess.Popen(["node", str(SCRIPTS / "serve.mjs"), directory, str(DIST), str(port)],
                                        cwd=BACKEND, start_new_session=True,
                                        env={**REHEARSAL["ENV"], **env, "MONEYMIND_STATEMENT_PYTHON": str(python)})

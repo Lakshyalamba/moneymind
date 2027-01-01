@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiMessage, browserAuth, logout } from '../../utils/auth';
+import { hostedPortfolio } from '../../utils/portfolioMode';
 import GoogleOAuthButton from './GoogleOAuthButton';
 import { AuthFrame, PasswordField } from './AuthFrame';
 import { Notice } from '../../components/ui/Elements';
@@ -60,13 +61,13 @@ function Login() {
 
   return (
     <AuthFrame title="Sign in to MoneyMind" subtitle="Open your personal finance workspace."
-      footer={<>New to MoneyMind? <Link to="/signup">Create an account</Link></>}>
+      footer={hostedPortfolio ? 'Use the credentials issued for your synthetic demo account.'
+        : <>New to MoneyMind? <Link to="/signup">Create an account</Link></>}>
       {message && <Notice tone={messageType === 'error' ? 'error' : undefined} status={messageType !== 'error'}>{message}</Notice>}
-      {search.get('google') === 'failed' && (
+      {!hostedPortfolio && search.get('google') === 'failed' && (
         <p role="alert">Google sign-in could not complete. Try again or sign in with your password to link Google from your profile.</p>
       )}
-      <GoogleOAuthButton />
-      <div className="auth-divider">or continue with email</div>
+      {!hostedPortfolio && <><GoogleOAuthButton /><div className="auth-divider">or continue with email</div></>}
 
       {session === 'logout-unconfirmed' && (
         <div role="alert">

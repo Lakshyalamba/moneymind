@@ -5,6 +5,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { FaCamera, FaUser, FaEnvelope, FaPhone, FaInfoCircle, FaCheckCircle, FaExclamationCircle, FaChartLine, FaCalendarAlt, FaExchangeAlt, FaSave, FaTimes, FaEdit } from 'react-icons/fa';
 import { apiRequest, API_BASE_URL } from '../../utils/auth';
 import { startGoogleAuthorization } from './googleAuthorization';
+import { hostedPortfolio } from '../../utils/portfolioMode';
 import { useTranslation } from '../../utils/LanguageContext';
 
 import '../../styles/profile.css';
@@ -235,7 +236,7 @@ function Profile() {
         )}
       </div>
 
-      <section className="profile-form-card" aria-labelledby="google-link-heading">
+      {!hostedPortfolio && <section className="profile-form-card" aria-labelledby="google-link-heading">
         <h2 id="google-link-heading">Link Google</h2>
         <p>Confirm your MoneyMind password to add Google as a sign-in method for this account.</p>
         {search.get('google') === 'linked' && <p role="status">Google is linked to this account.</p>}
@@ -248,7 +249,7 @@ function Profile() {
             value={linkPassword} disabled={linkPending} onChange={event => setLinkPassword(event.target.value)} />
           <button type="submit" className="profile-edit-btn" disabled={linkPending}>Link Google</button>
         </form>
-      </section>
+      </section>}
 
       <div className="profile-stats-row">
         <div className="profile-stat-card">

@@ -536,3 +536,23 @@ Draft PR #2 checked the accepted P7 tree at `36720c00cc47b5b74fff16b5bb30520b502
 The fixture now uses the real claim and settlement functions with unrelated rows locked by a separate fixture transaction. It verifies that the exact retry survives restore, stays unclaimable until due, then settles on attempt two with the same event and delivery IDs. Recurrence recovery rejects stale settlement and leaves one posting. A focused challenge preserved four older eligible deliveries. Both full disposable rehearsals passed 275 tests with no skips and 93.26% line coverage, including the original 19 seed records and exact totals. All ten migrations and both lockfiles match the accepted tree.
 
 This correction affects the rehearsal and its evidence. It can be reverted without database changes. A normal push and hosted rerun await approval. Production release remains blocked.
+
+## D3 hosted portfolio runtime preparation
+
+The portfolio branch starts at merged main `d09f4344fb2cae41da77efd02b59685d4e371253`. D3 prepares a digest-pinned Render image, an isolated Neon bootstrap and synthetic export, and a manual Netlify artifact. The profile keeps production session controls and tool quotas. It disables public signup, Google sign-in, PDF uploads, and webhook routes, and selects only the existing Controlled Copilot. Production migration and hosted worker entry points remain blocked.
+
+The PostgreSQL 16.15 rehearsal passed 279 backend tests with no skips and 93.25% line coverage. Frontend tests passed 39. Offline Chromium verified the landing disclosure, invite-only sign-in and signup redirect. The Linux amd64 Docker smoke used a 512 MB limit and an isolated TLS PostgreSQL container. Fresh schema provisioning, restricted grants, synthetic restore, two-owner isolation, production cookies and CSRF, CSV confirmation replay, controlled Copilot, forecasting and simulation passed. Hosted cold starts, proxy behavior and usage quotas remain to be verified.
+
+CodeQL reported zero errors and 41 findings. Redacted Gitleaks, the npm audits and extractor Bandit passed. The final Debian 13 runtime excludes Python packaging tools. Trivy found no critical or language-package issues and reported 54 high-severity Debian package findings across 17 vulnerability IDs, without an available fix reported for those entries. Triage is pending before registry publication.
+
+Independent acceptance and explicit approvals for registry publication, the fresh hosted database, Render startup and Netlify cutover are next. Roll back by retaining the prior Netlify release and compatible Render image and preserving database state. Historical TiDB containment and production release remain separate. [Hosted portfolio runbook](HOSTED_PORTFOLIO.md)
+
+## Independent D3 local acceptance
+
+The 25 submitted paths matched the requested baseline on `feat/hosted-portfolio-demo`. The review switched the release image to pinned Alpine and recorded the disposition of all 17 Debian advisories. It tightened the TLS target allowlist and runtime grants, and routed bare `/api` through Netlify before the SPA fallback. Two builds matched the packaged application and extractor. Unfiltered Trivy and redacted Gitleaks passed. A disposable TLS PostgreSQL rehearsal verified fresh-only setup and seed, restricted grants, invite-only access, two-owner isolation, quotas, and the controlled Copilot and financial workflows.
+
+Local engineering and scoped container security passed. Hosted acceptance still requires approved Neon initialization and a Render and Netlify rehearsal. Production release and historical credential containment remain separate. [Acceptance evidence](HOSTED_PORTFOLIO_ACCEPTANCE.md) · [Runbook](HOSTED_PORTFOLIO.md)
+
+## D6.1 hosted client quotas
+
+The D6 two-network login check exposed a shared ingress bucket. The accepted image used the default Render socket peer for IP quotas. D6.1 adds a Netlify Edge Function and a portfolio-only authenticated ingress boundary, preserving the existing PostgreSQL quotas and authentication policy. The original draft’s two-owner check verified account, transaction, import, Copilot and session-context isolation with the original INR 86,041.49 balance intact. Corrected hosted ingress verification and cutover require separate approval. [Ingress evidence and rollout](HOSTED_PORTFOLIO_INGRESS.md)
