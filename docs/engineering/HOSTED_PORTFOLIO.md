@@ -4,6 +4,31 @@ This profile is for invited reviewers using synthetic financial data on a dedica
 
 The API still runs in production mode with host-only Secure cookies, CSRF proofs, owner-scoped queries and PostgreSQL quotas. Copilot uses the existing labelled Controlled provider and a 20-second maximum request budget. It makes no Gemini calls. Public registration, Google sign-in, the legacy advisor API, PDF uploads, outbound webhooks and background workers are unavailable. Manual recurrence, CSV/JSON review and confirmation, forecasts and read-only simulation remain available. Share the generated sign-in privately with a reviewer. Keep the demo limited to synthetic data and retire access when review ends.
 
+## Current deployment
+
+The restricted synthetic portfolio went live on January 1, 2027 at 04:29 UTC. The original site returned HTTP 200 and Netlify confirmed that deploy `6b36a1c9cf1c2bc7a7ecc4b7` is the active production deploy with automatic builds stopped. The deploy retains its original `deploy-preview` context in Netlify metadata. The owner signed in on the production origin and confirmed the upgraded dashboard and expected synthetic balance of INR 86,041.49. [Live portfolio](https://moneymind-personalfinance.netlify.app/) · [Published Netlify deploy](https://app.netlify.com/projects/moneymind-personalfinance/deploys/6b36a1c9cf1c2bc7a7ecc4b7)
+
+The deployed source is `acfd51969dcf0e26d93676db9764f58a5f3c0950`. The reviewed Render deploy `dep-dcra6tcipgvc73dqsc40` uses `ghcr.io/lakshyalamba/moneymind-portfolio@sha256:45e70d983e1818115e9b5da34a95bc1349f6aa6f1017645d6977ca9ad9494424`. GitHub reports both PRs #12 and #11 merged at `b485ccbcd745f25ed66c6b385fe6be6f3b3794e2`, which has the same source tree as the deployed revision. [PR #12](https://github.com/Lakshyalamba/moneymind/pull/12) · [PR #11](https://github.com/Lakshyalamba/moneymind/pull/11) · [Render deploy](https://dashboard.render.com/web/srv-dcr89nv40ujc73ejmo60/deploys/dep-dcra6tcipgvc73dqsc40)
+
+### Hosted acceptance results
+
+| Scope | Verified result |
+| --- | --- |
+| D4 database | All ten Prisma migrations applied to the dedicated Neon portfolio database. Restricted grants, pooled TLS, synthetic restore and eight denied runtime operations were verified. |
+| D6 hosted draft | Two synthetic owners remained isolated across accounts, transactions, statement imports, Copilot and session context. CSV confirmation and replay produced one posting. Controlled Copilot, the seven-day forecast and a read-only Digital Twin scenario passed. The API blocked signup, Google OAuth, legacy advisor, PDF extraction and webhooks. |
+| D6.1 corrected draft | Signed ingress, unsigned direct backend denial, forged-header rejection, secure host-only cookies, CSRF, refresh rotation, sign-out and `no-store` passed. Both login aliases shared the Wi-Fi client's quota. In the same window, the cellular hotspot request passed the quota check and reached CSRF validation. Render logs matched all three request IDs. |
+| D7 live origin | Both `/api/health/ready` and `/api/v1/health/ready` returned HTTP 200 with `no-store` and reported PostgreSQL and the quota store available. The owner confirmed successful sign-in and the original reviewer’s balance. |
+
+### Rollback
+
+With owner approval, open [Netlify deploy `6b32420fe4d6fcdf3271f39b`](https://app.netlify.com/projects/moneymind-personalfinance/deploys/6b32420fe4d6fcdf3271f39b) and choose **Options → Publish deploy** to restore the previous frontend. Keep builds stopped. Verify the production pointer and public HTTPS against that deployment's baseline.
+
+If a backend rollback is needed and separately approved, confirm schema compatibility and that Render can still pull the private image. Restore `ghcr.io/lakshyalamba/moneymind-portfolio@sha256:e06501293e8fc32988f50aa8d78984cbdc2d45448188fd8df20a9ca206188da8` with its matching proxy and origin settings. Verify both readiness aliases against the restored configuration. Preserve Neon data and grants during either rollback.
+
+### Commercial production limitations
+
+Access is invite-only and uses synthetic data. Controlled Copilot makes zero live Gemini calls. Public signup, Google sign-in, the legacy advisor API, public PDF uploads, background workers and outbound webhooks remain disabled. Free-tier cold starts and usage limits remain operating constraints. Commercial release remains blocked on historical credential incident closure and the remaining release gates for hosted isolation, database adoption and grants, backup and restore, monitoring and TLS. [Release checklist](RELEASE_CHECKLIST.md) · [Credential incident](CREDENTIAL_INCIDENT.md)
+
 ## 1. Build and verify the release
 
 From a clean reviewed checkout, run the following on a trusted machine. Pin the actual accepted Git revision when publishing. The Linux amd64 image uses digest-pinned Alpine bases, explicitly versioned OS updates, the checked-in npm lockfiles, Node 22.23.1, npm 10.9.8 and hash-pinned pypdf. It assembles the runtime through the existing release manifest verifier. Docker inputs exclude dotenv files, generated dependencies and Git metadata.
